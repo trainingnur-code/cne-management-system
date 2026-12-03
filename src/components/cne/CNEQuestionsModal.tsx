@@ -918,6 +918,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
       return;
     }
 
+    const newlyReviewed = validFinalized.filter(q => /^(q_ai_|q_bank_)/i.test(String(q.id || '')) &&
+      persistedQuestionSnapshotRef.current.get(String(q.id || '')) !== editableQuestionFingerprint(q));
+    if (newlyReviewed.length && !window.confirm(`Confirm educator review of ${newlyReviewed.length} finalized AI/Question Bank item(s): stem, each answer option, correct key, rationale and source. AI source review is not clinical approval.`)) return;
     savingRef.current = true;
     setIsSaving(true);
     try {

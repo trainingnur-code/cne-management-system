@@ -3,7 +3,7 @@ import {
   Archive, Award, BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronLeft,
   ChevronRight, ClipboardCheck, ClipboardList, FileSpreadsheet, FileText,
   GraduationCap, House, Images, MoreHorizontal, UsersRound,
-  ShieldCheck
+  Activity, ShieldCheck
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { SessionUser, ViewMode } from '../types';
@@ -34,6 +34,7 @@ const adminItems: SidebarItem[] = [
   { id: 'admin-deleted-cne-archive', label: 'Deleted CNE Archive', icon: Archive },
   { id: 'admin-content', label: 'Admin Content', icon: FileText },
   { id: 'admin-roles', label: 'Roles & Permissions', icon: ShieldCheck },
+  { id: 'admin-system-health', label: 'System Health', icon: Activity },
   { id: 'admin-ward-level-cne-outcome', label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet }
 ];
 const preferenceKey = 'cne.desktopSidebar.collapsed.v1';
@@ -133,7 +134,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
     <aside id="cne-desktop-sidebar" aria-label="Desktop application sidebar"
       data-collapsed={collapsed ? 'true' : 'false'}
       className={`cne-desktop-sidebar sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-r border-slate-200 bg-gradient-to-b from-teal-50/70 via-white to-slate-50 shadow-sm md:flex ${collapsed ? 'w-[68px]' : 'w-[224px]'}`}>
-      <div className="flex min-h-[66px] items-center justify-center border-b border-slate-100 px-2">
+      <div className="flex min-h-[56px] items-center justify-center border-b border-slate-100 px-2">
         <div role="img" aria-label="CNE Portal" title="CNE Portal"
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100">
           <GraduationCap className="h-6 w-6" aria-hidden="true" />

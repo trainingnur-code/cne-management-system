@@ -18,14 +18,15 @@ export type ViewMode =
   | 'admin-teaching-modes'
   | 'admin-ward-level-cne-outcome'
   | 'admin-cne-attendance-analysis'
-  | 'admin-deleted-cne-archive';
+  | 'admin-deleted-cne-archive'
+  | 'admin-system-health';
 
 /** Admin-only read-only archive. No restore or permanent-purge endpoint exists. */
 export interface DeletedCNEArchiveRecord {
   cneId: string; topic: string; cneType: string; area: string;
   fromDate: string; toDate: string; status: string;
   deletedAt: string; deletedBy: string; deleteReason: string;
-  teachingMode: string; kayakalpModule?: string; kayakalpOtherDetail?: string; internalResourcePersons: string; externalResourcePersons: string;
+  teachingMode: string; kayakalpModule?: string; internalResourcePersons: string; externalResourcePersons: string;
 }
 export interface DeletedCNEArchivePage {
   records: DeletedCNEArchiveRecord[]; total: number; page: number;
@@ -212,9 +213,7 @@ export interface CNERecord {
   resourcePersonName?: string;
   externalResourcePersons?: string[]; // Outside resource persons without employee ID
   modeOfTeaching: string;
-  kayakalpModuleId?: string;
   kayakalpModule?: string;
-  kayakalpOtherDetail?: string;
   description?: string;
   status: CNEStatus;
   cneType?: CNEType;
@@ -286,9 +285,7 @@ export interface WardLevelScheduleRow {
   resourcePersonName?: string;
   externalResourcePersons?: string[];
   modeOfTeaching: string;
-  kayakalpModuleId?: string;
   kayakalpModule?: string;
-  kayakalpOtherDetail?: string;
   description?: string;
   adminRemarks?: string;
 }

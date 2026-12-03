@@ -10,15 +10,16 @@
  * source before execution to detect an incomplete manual paste.
  *
  * Usage:
- *   node scripts/verify-all.js                  # core suites + integrated material-only checks
+ *   node scripts/verify-all.js                  # all core, focused, clinical, performance-first and timezone checks
  *   node scripts/verify-all.js --suite security  # one named suite
- *   node scripts/verify-timezone-cross-module.cjs # timezone regression
+ *   node scripts/verify-all.js --suite timezone # timezone regression
+ *   node scripts/verify-all.js --suite performance-first # targeted performance-first checks
  *
  * Do not place verification code in browser bundles or Apps Script.
  */
 
 import { execFileSync } from 'node:child_process';
-import { createHash, createHmac } from 'node:crypto';
+import { createHash, createHmac, pbkdf2Sync, randomUUID } from 'node:crypto';
 import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import vm from 'node:vm';
@@ -1461,7 +1462,7 @@ const suites = [
     originalFilename: "verify-security-and-access.js",
     mode: "module",
     expectedChecks: 30,
-    sha256: "2dd5ec350f20afeb92a4543dcd8896465bef646ead1ae03063cba7fa11904c20",
+    sha256: "ee5cf610550e9f5edbfc6ca4c156f4610a44cc8c3bebbfd22d4bf06ae73d5e4d",
     source: `/**
  * Security & Access Verification Suite
  *
@@ -2449,7 +2450,8 @@ runTest('Registered-email password OTP flow is rate-limited, hashed, single-use,
     'Password setup must require a valid, unconsumed verified OTP challenge'
   );
   assert.ok(
-    setPasswordSection.includes('upsertPasswordCredential(employeeId, newPassword)') &&
+    setPasswordSection.includes('upsertPasswordCredential(employeeId, newPassword, prepared)') &&
+    setPasswordSection.includes('cnePreparePassword_(newPassword)') &&
     setPasswordSection.includes("'Status':'CONSUMED'"),
     'Setting a password must update the versioned credential and consume the OTP challenge exactly once'
   );
@@ -10917,6 +10919,116 @@ function runSuite(suite) {
   });
 }
 
+
+// Performance-first targeted behavioral checks (formerly verify-performance-first.mjs).
+async function runPerformanceFirstChecks() {
+  const require = createRequire(import.meta.url);
+  const ts = require('typescript');
+  const root = new URL('../', import.meta.url);
+  const read = name => readFileSync(new URL(name,root),'utf8');
+  const loadTs = async name => {
+    const code = ts.transpileModule(read(name), {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+    return import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  };
+  let passed=0;
+  const test=async(name,fn)=>{await fn();passed++;console.log('PASS: '+name);};
+  const gas=read('Code.gs');
+  const ctx={console,ContentService:{MimeType:{JSON:'JSON'},createTextOutput:body=>({body,setMimeType(){return this;}})}};
+  vm.createContext(ctx);vm.runInContext(gas,ctx,{timeout:12000});
+  let routerCalls=0;
+  ctx.handleRequest=(event,method)=>{routerCalls++;return {method};};
+  const decode=x=>JSON.parse(x.body);
+  await test('HTTP GET liveness bypasses API router',()=>{assert.equal(decode(ctx.doGet({parameter:{}})).success,true);assert.equal(routerCalls,0);});
+  await test('GET action and URL credentials rejected',()=>{assert.equal(decode(ctx.doGet({parameter:{action:'login',token:'test'}})).errorCode,'METHOD_NOT_ALLOWED');assert.equal(routerCalls,0);});
+  await test('POST malformed or URL-parameter request rejected',()=>{assert.equal(decode(ctx.doPost({postData:{contents:'not JSON'},parameter:{}})).errorCode,'INVALID_REQUEST');assert.equal(decode(ctx.doPost({postData:{contents:'{"action":"login"}'},parameter:{token:'test'}})).errorCode,'INVALID_REQUEST');assert.equal(routerCalls,0);});
+  await test('Existing text/plain JSON action uses POST router',()=>{assert.equal(ctx.doPost({postData:{contents:'{"action":"getAreas"}'},parameter:{}}).method,'POST');assert.equal(routerCalls,1);});
+  let opens=0, sheetReads=0;
+  const tables={};
+  const names=ctx.CNE_SHEET_HEADERS;
+  for(const [name,columns] of Object.entries(names))tables[name]=[Array.from(columns)];
+  const add=(name,values)=>tables[name].push(tables[name][0].map(h=>values[h]??''));
+  add('CNE_Schedule',{CNE_ID:'ACTIVE'});add('Deleted_Archive',{CNE_ID:'ARCHIVED'});
+  add('CNE_Participants',{Participant_ID:'P1',CNE_ID:'ACTIVE'});add('CNE_Participants',{Participant_ID:'P2',CNE_ID:'ARCHIVED'});
+  add('Material_List',{CNE_ID:'ARCHIVED',Indexing_Status:'PENDING'});add('Material_List',{CNE_ID:'ACTIVE',Indexing_Status:'FAILED'});
+  const ss={getSheetByName(name){sheetReads++;const rows=tables[name];if(!rows)return null;return {getName:()=>name,getLastRow:()=>rows.length,getLastColumn:()=>rows[0].length,getRange(r,c,h,w){return {getValues:()=>rows.slice(r-1,r-1+h).map(row=>row.slice(c-1,c-1+w))};}};}};
+  ctx.getSpreadsheet=()=>{opens++;return ss;};
+  ctx.PropertiesService={getScriptProperties:()=>({getProperty:()=> 'TEST_SECRET_DO_NOT_RETURN'})};
+  ctx.MailApp={getRemainingDailyQuota:()=>123};
+  await test('System Health is server-admin-only; denied requests do not open Sheet',()=>{assert.equal(ctx.handleGetSystemHealth_({},null).errorCode,'UNAUTHORIZED');assert.equal(ctx.handleGetSystemHealth_({full:true},{employeeId:'E1',role:'EMPLOYEE'}).errorCode,'FORBIDDEN');assert.equal(opens,0);});
+  await test('Basic System Health opens database but reads no worksheet',()=>{const r=ctx.handleGetSystemHealth_({full:false},{employeeId:'E1',role:'ADMIN'});assert(r.success);assert.equal(opens,1);assert.equal(sheetReads,0);assert(r.data.checks.some(x=>x.status==='NOT_CHECKED'));});
+  await test('Full System Health keeps archived materials separate and secrets out',()=>{const r=ctx.handleGetSystemHealth_({full:true},{employeeId:'E1',role:'ADMIN'});assert(r.success);const checks=Array.from(r.data.checks);assert.equal(checks.find(x=>x.name==='Schema').status,'OK');assert.equal(checks.find(x=>x.name==='Attendance references').status,'OK');assert(checks.find(x=>x.name==='Archived material').detail.includes('Historical pending/review: 1'));assert(checks.find(x=>x.name==='Material processing').detail.includes('active failed: 1'));assert(checks.find(x=>x.name==='Email quota').detail.includes('123'));assert.equal(checks.find(x=>x.name==='Backup status').status,'NOT_CHECKED');assert(!JSON.stringify(r).includes('TEST_SECRET_DO_NOT_RETURN'));assert(!JSON.stringify(r).includes('P1'));});
+  const cache=await loadTs('src/services/memoryCache.ts');
+  const timing=await loadTs('src/services/apiTiming.ts');
+  const deferred=()=>{let resolve;let promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
+  const ok=(data)=>({success:true,data});
+  await test('Identical scoped reads are single-flight',async()=>{cache.clearMemoryCache();let calls=0;const d=deferred();const first=cache.readMemoryCached('A','u',{},1000,()=>{calls++;return d.promise;});const second=cache.readMemoryCached('A','u',{},1000,()=>{calls++;return d.promise;});d.resolve(ok(1));await Promise.all([first,second]);assert.equal(calls,1);assert.deepEqual(cache.peekMemoryResponse('A','u',{}),ok(1));});
+  await test('Target invalidation does not discard unrelated in-flight read',async()=>{cache.clearMemoryCache();const a=deferred(),b=deferred();const pa=cache.readMemoryCached('A','u',{},1000,()=>a.promise),pb=cache.readMemoryCached('B','u',{},1000,()=>b.promise);cache.invalidateMemoryCache('A');a.resolve(ok('stale'));b.resolve(ok('fresh'));await Promise.all([pa,pb]);assert.equal(cache.peekMemoryResponse('A','u',{}),null);assert.deepEqual(cache.peekMemoryResponse('B','u',{}),ok('fresh'));});
+  await test('Old response cannot overwrite fresh result after invalidation',async()=>{cache.clearMemoryCache();const old=deferred(),fresh=deferred();const p=cache.readMemoryCached('A','u',{},1000,()=>old.promise);cache.invalidateMemoryCache('A');const q=cache.readMemoryCached('A','u',{},1000,()=>fresh.promise);fresh.resolve(ok(2));await q;old.resolve(ok(1));await p;assert.deepEqual(cache.peekMemoryResponse('A','u',{}),ok(2));});
+  await test('Full cache clear prevents stale session repopulation',async()=>{cache.clearMemoryCache();const d=deferred();const p=cache.readMemoryCached('A','old',{},1000,()=>d.promise);cache.clearMemoryCache();d.resolve(ok('old'));await p;assert.equal(cache.peekMemoryResponse('A','old',{}),null);});
+  await test('Failed cache reads are never retained',async()=>{cache.clearMemoryCache();await cache.readMemoryCached('A','u',{},1000,async()=>({success:false}));assert.equal(cache.peekMemoryResponse('A','u',{}),null);});
+  await test('API timing is bounded, excludes deferred flows and rejects old session samples',()=>{timing.clearApiTimings();const generation=timing.apiTimingGeneration();for(let i=0;i<110;i++)timing.recordApiTiming('getAreas',i,10,true,generation);timing.recordApiTiming('getQuizHome',1,1,true,generation);assert.equal(timing.getApiTimings().length,100);assert(!timing.getApiTimings().some(t=>t.action.includes('Quiz')));timing.clearApiTimings();timing.recordApiTiming('getAreas',1,1,true,generation);assert.equal(timing.getApiTimings().length,0);});
+  console.log(`PERFORMANCE-FIRST TARGETED CHECKS: ${passed}/${passed} PASS`);
+}
+
+// Authentication V2 runtime tests: mocked service boundaries, real cryptographic operations.
+async function runAuthenticationV2Checks() {
+  const settings={SESSION_SECRET:'QR_ONLY_TEST_SECRET',LOGIN_SESSION_SECRET_V2:'LOGIN_ONLY_TEST_SECRET',PASSWORD_PEPPER:'TEST_PEPPER',OTP_SECRET:'OTP_TEST',AUTH_CREDENTIALS_V2_MIGRATED:'YES'};
+  let propertiesReads=0, sheetReads=0, lockHeld=false, writes=0;
+  const props={getProperties(){propertiesReads++;return {...settings};},getProperty:k=>settings[k]||null,setProperty(k,v){settings[k]=String(v);},deleteProperty(k){delete settings[k];}};
+  const ctx={console,Date,PropertiesService:{getScriptProperties:()=>props},
+    Utilities:{getUuid:randomUUID,Charset:{UTF_8:'UTF-8'},DigestAlgorithm:{SHA_256:'SHA_256'},
+      computeDigest:(_a,m)=>Array.from(createHash('sha256').update(m).digest()),
+      computeHmacSha256Signature:(m,k)=>Array.from(createHmac('sha256',k).update(m).digest()),
+      base64EncodeWebSafe:v=>Buffer.from(v,'utf8').toString('base64url'),base64DecodeWebSafe:v=>Array.from(Buffer.from(v,'base64url')),newBlob:v=>({getDataAsString:()=>Buffer.from(v).toString('utf8')})},
+    LockService:{getScriptLock:()=>({waitLock(){assert(!lockHeld);lockHeld=true;},releaseLock(){assert(lockHeld);lockHeld=false;}})},Logger:{log:()=>{}}};
+  vm.createContext(ctx);vm.runInContext(readFileSync(join(ROOT_DIR,'Code.gs'),'utf8'),ctx);
+  ctx.logPerf=()=>{};ctx.logAuditAction=()=>{};
+  const denied=()=>{sheetReads++;throw new Error('Unexpected authentication sheet read');};
+  ctx.getAuthCredentialRecord=denied;ctx.getUserRoleInfo=denied;ctx.findOfficerByIdFresh_=denied;
+  let count=0;
+  const check=(name,fn)=>{fn();count++;console.log('PASS: '+name);};
+  const cred={employeeId:'E1',passwordHash:'stored',passwordSalt:'salt',accountStatus:'ACTIVE',passwordVersion:1};
+  const role={role:'ADMIN',assignedAreas:[]};
+  const issue=id=>ctx.generateSessionToken(id,{...cred,employeeId:id},role);
+  const verify=(t,id)=>{ctx._cneAuthSettings=null;return ctx.verifySession(t,id);};
+  const revoke=(mode,id,session)=>{lockHeld=true;try{ctx.cneRevokeLoginSessions_(mode,id,session);}finally{lockHeld=false;}};
+  let token1=issue('E1'),token2=issue('E1'),other=issue('E2');
+  check('Request-local security snapshot validates signed role without additional property or Sheet reads',()=>{ctx._cneAuthSettings=null;ctx.ensureRuntimeSecurityState_();const before=propertiesReads;assert(ctx.verifySession(token1,'E1'));assert(ctx.verifySession(token2,'E1'));assert.equal(propertiesReads,before);assert.equal(sheetReads,0);});
+  check('QR key cannot forge login token and login key cannot forge participant token',()=>{const p=token1.split(':');p[4]=createHmac('sha256',settings.SESSION_SECRET).update(p.slice(0,4).join(':')).digest('hex');assert.equal(verify(p.join(':'),'E1'),null);const qr=ctx.generatePostTestParticipantVerificationToken('CNE-1','E1','INTERNAL','Name');assert(ctx.verifyPostTestParticipantVerificationToken(qr,'CNE-1'));const q=qr.split('|');q[5]=createHmac('sha256',settings.LOGIN_SESSION_SECRET_V2).update(q.slice(0,5).join('|')).digest('hex');assert.equal(ctx.verifyPostTestParticipantVerificationToken(q.join('|'),'CNE-1'),null);});
+  const qr=ctx.generatePostTestParticipantVerificationToken('CNE-1','E1','INTERNAL','Name');
+  check('Single-session logout revokes only the current nonce',()=>{revoke('CURRENT','E1',verify(token1,'E1'));assert.equal(verify(token1,'E1'),null);assert(verify(token2,'E1'));assert(verify(other,'E2'));});
+  check('Employee revocation rejects old tokens and allows new login in same millisecond',()=>{revoke('EMPLOYEE','E1',null);assert.equal(verify(token2,'E1'),null);assert(verify(other,'E2'));token2=issue('E1');assert(verify(token2,'E1'));revoke('EMPLOYEE','E1',null);assert.equal(verify(token2,'E1'),null);token2=issue('E1');assert(verify(token2,'E1'));});
+  check('Global revocation rejects all old login tokens, preserves QR participant verification',()=>{revoke('ALL','',null);assert.equal(verify(other,'E2'),null);assert.equal(verify(token2,'E1'),null);assert(ctx.verifyPostTestParticipantVerificationToken(qr,'CNE-1'));token2=issue('E1');assert(verify(token2,'E1'));assert.equal(settings.SESSION_SECRET,'QR_ONLY_TEST_SECRET');});
+  check('Revoked session admitted earlier is rejected by a fresh protected mutation check',()=>{const old=verify(token2,'E1');revoke('EMPLOYEE','E1',null);assert.equal(ctx.refreshMutationSession(old).errorCode,'UNAUTHORIZED');});
+  check('Administrative revocation denied to ordinary users before service or Sheet work',()=>{const before=propertiesReads;assert.equal(ctx.handleSessionSecurityAction_({},null,'ALL').errorCode,'UNAUTHORIZED');assert.equal(ctx.handleSessionSecurityAction_({confirmation:'LOG OUT ALL'},{employeeId:'E1',role:'EMPLOYEE'},'ALL').errorCode,'FORBIDDEN');assert.equal(propertiesReads,before);assert.equal(sheetReads,0);});
+  check('Global emergency logout requires exact confirmation',()=>{assert.equal(ctx.handleSessionSecurityAction_({}, {employeeId:'E1',role:'ADMIN'},'ALL').success,false);assert(!lockHeld);});
+  check('Expired nonce and employee markers are pruned only on revocation; live markers retained',()=>{settings.CNE_AUTH_NONCE_V2_EXPIRED=String(Date.now()-1);settings.CNE_AUTH_EMP_V2_EXPIRED=String(Date.now()-90000000);settings.CNE_AUTH_NONCE_V2_LIVE=String(Date.now()+50000);revoke('EMPLOYEE','E3',null);assert(!settings.CNE_AUTH_NONCE_V2_EXPIRED);assert(!settings.CNE_AUTH_EMP_V2_EXPIRED);assert(settings.CNE_AUTH_NONCE_V2_LIVE);});
+  // Real full-cost PBKDF2, independently compared to native Node crypto, plus legacy format verification.
+  const key='a'.repeat(64),salt='b'.repeat(32),start=Date.now();
+  const digest=ctx.cnePbkdf2_(key,salt,600000),elapsed=Date.now()-start;
+  check('600000-iteration PBKDF2-SHA256 agrees with Node crypto reference',()=>{assert.equal(digest,pbkdf2Sync(Buffer.from(key,'hex'),Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex'));});
+  const oldHash=ctx.computePasswordHash('Oldpass123',salt);
+  check('Legacy salted-peppered password verification preserved; unknown formats fail closed',()=>{assert(ctx.cneVerifyPassword_('Oldpass123',{passwordHash:oldHash,passwordSalt:salt}));assert(!ctx.cneVerifyPassword_('Wrongpass123',{passwordHash:oldHash,passwordSalt:salt}));assert(!ctx.cneVerifyPassword_('Oldpass123',{passwordHash:'pbkdf2-sha256$1$'+digest,passwordSalt:salt}));});
+  const pwd='Newpass123',peppered=createHmac('sha256',settings.PASSWORD_PEPPER).update('CNE-password-v2:'+pwd).digest();
+  const native='pbkdf2-sha256$600000$'+pbkdf2Sync(peppered,Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex');
+  check('Versioned peppered password verifies native reference at full work factor',()=>{assert(ctx.cneVerifyPassword_(pwd,{passwordHash:native,passwordSalt:salt}));});
+  // Verify actual login transaction with stubbed expensive crypto, not stubbed lock/state logic.
+  let live={...cred,passwordHash:oldHash,passwordSalt:salt,failedLoginCount:0,lockedUntil:'',rowIndex:2};
+  const officer={employeeId:'E1',name:'Test Employee',designation:'Nurse'};
+  ctx.findOfficerByIdTargeted_=()=>officer;ctx.findOfficerByIdFresh_=()=>officer;ctx.getUserRoleInfo=()=>role;
+  ctx.getAuthCredentialRecord=()=>({...live});ctx.getAuthCredentialsSheet=()=>({});ctx.clearCredentialSecurityCache=()=>{};
+  ctx.cneUpdateHeaderFields_=(_sh,_row,changes)=>{assert(lockHeld);writes++;for(const [key,val] of Object.entries(changes)){const mapping={Password_Hash:'passwordHash',Password_Salt:'passwordSalt',Failed_Login_Count:'failedLoginCount',Locked_Until:'lockedUntil'};if(mapping[key])live[mapping[key]]=val;}};
+  ctx.cneVerifyPassword_=(password)=>{assert(!lockHeld,'hashing held global lock');return password==='Oldpass123';};
+  ctx.cnePreparePassword_=()=>{assert(!lockHeld,'migration held global lock');return {hash:native,salt};};
+  check('Successful legacy login upgrades hash under lock only after expensive work outside lock',()=>{const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert(r.success);assert.equal(live.passwordHash,native);assert.equal(live.passwordVersion,1);assert(!lockHeld);assert(writes>0);});
+  check('Five failures still lock an account for fifteen minutes',()=>{for(let i=0;i<5;i++){const r=ctx.handleLogin({employeeId:'E1',password:'Wrong'});assert.equal(r.errorCode,i===4?'RATE_LIMITED':'INVALID_CREDENTIALS');}assert.equal(live.failedLoginCount,5);assert(new Date(live.lockedUntil).getTime()>Date.now());ctx.cneVerifyPassword_=()=>{throw new Error('Locked account must not hash');};assert.equal(ctx.handleLogin({employeeId:'E1',password:'Oldpass123'}).errorCode,'RATE_LIMITED');});
+  check('Credential change during outside-lock password verification prevents stale login',()=>{live.lockedUntil='';live.failedLoginCount=0;ctx.cneVerifyPassword_=()=>{assert(!lockHeld);live.passwordVersion++;return true;};const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert.equal(r.errorCode,'AUTH_STATE_CHANGED');});
+  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');const app=readFileSync(join(ROOT_DIR,'src/App.tsx'),'utf8');
+  check('Password change, OTP setup and admin reset revoke before credential writes; role mutations revoke affected employee',()=>{const part=(a,b)=>source.slice(source.indexOf('function '+a+'('),source.indexOf('function '+b+'('));assert(part('upsertPasswordCredential','handleLogin').includes("cneRevokeLoginSessions_('EMPLOYEE',cleanId,null)"));assert(part('handleChangePassword','getOtpChallengeById').includes('upsertPasswordCredential(empId, newPassword, prepared)'));assert(part('handleSetPasswordWithOtp','handleAdminResetPassword').includes('upsertPasswordCredential(employeeId, newPassword, prepared)'));assert(part('handleAdminResetPassword','handleGetAreas').includes("cneRevokeLoginSessions_('EMPLOYEE',targetEmpId,null)"));assert(part('handleUpdateRole','removeScriptCacheEntry_').includes("cneRevokeLoginSessions_('EMPLOYEE',employeeId,null)"));});
+  check('Frontend synchronizes storage logout and invalid responses without adding network polling',()=>{assert(app.includes("window.addEventListener('storage', onStorage)"));assert(app.includes('CNE_SESSION_CHANGED_EVENT'));assert(api.includes("this.executeAction('logoutSession')"));assert(api.includes('this.getSessionUser()?.token !== session.token'));assert(api.includes('clearSessionMemory()'));});
+  console.log(`AUTHENTICATION V2 CHECKS: ${count}/${count} PASS; full-cost local PBKDF2 ${elapsed} ms (not Apps Script)`);
+}
+
 // Run any test category from the same file, including timezone workers.
 const specialSuitePos = process.argv.indexOf('--suite');
 const specialSuiteName = specialSuitePos >= 0 ? process.argv[specialSuitePos + 1] : null;
@@ -10932,6 +11044,14 @@ function runFocusedOnly(name, checks) {
 }
 if (process.argv.includes('--tz-run') || specialSuiteName === 'timezone') {
   runTimezoneVerification();
+  process.exit(0);
+}
+if (specialSuiteName === 'authentication-v2') {
+  await runAuthenticationV2Checks();
+  process.exit(0);
+}
+if (specialSuiteName === 'performance-first') {
+  await runPerformanceFirstChecks();
   process.exit(0);
 }
 if (specialSuiteName === 'material-ai') {
@@ -12182,7 +12302,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       let calendarReturnState = null;
       const notices = [];
       const window = {scrollTo: () => {}};
-      const ApiService = {logout: () => {}};
+      const ApiService = {logout: () => {}, signOut: async () => ({success:true}), getSessionUser: () => null};
       const ADMIN_VIEWS = ['admin-content','admin-roles','admin-reports','admin-areas','admin-teaching-modes','admin-ward-level-cne-outcome'];
       const writeViewToUrl = () => {};
       const setUser = value => {user = value};
@@ -16280,7 +16400,7 @@ if (passed === selected.length && selected.some(s => s.id === 'security' || s.id
     computeHmacSha256Signature: (input, secret) => Array.from(createHmac('sha256', secret).update(input).digest())
   };
   const ctx = { console, Buffer, Date, Number, Utilities: util,
-    PropertiesService: { getScriptProperties: () => ({ getProperty: () => 'SESSION_TEST_SECRET' }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({LOGIN_SESSION_SECRET_V2:'SESSION_TEST_SECRET'}) }) },
     logPerf: () => {} };
   vm.createContext(ctx);
   vm.runInContext(gas, ctx, { timeout: 20000 });
@@ -16969,9 +17089,11 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       Object.entries(updates).forEach(([name,value])=>{sh.rows[r-1][sh.rows[0].indexOf(name)]=value;});
     };
     ctx.invalidateUserRoleCache=id=>revoked.push(id);
+    const revocationProperties={};
+    ctx.PropertiesService={getScriptProperties:()=>({getProperties:()=>({...revocationProperties}),setProperties:values=>Object.assign(revocationProperties,values),deleteProperty:k=>delete revocationProperties[k]})};
     ctx.CacheService={getScriptCache:()=>({remove(){},put(){}})};
     ctx.logAuditAction=(...args)=>audit.push(args);
-    return {ctx,calls,audit,revoked,area,modes,roles,schedule};
+    return {ctx,calls,audit,revoked,area,modes,roles,schedule,revocationProperties};
   }
   check('Adjacent same-column rename writes group into exact vertical ranges',()=>{
     const {ctx}=fixture();
@@ -17012,6 +17134,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     const res=f.ctx.handleUpdateArea({oldName:'Ward A',name:'Ward Alpha'}, {employeeId:'ADMIN'});
     assert.equal(res.success,true,JSON.stringify(res));
     assert.equal(f.area.rows[1][0],'Ward Alpha');
+    assert(f.revocationProperties.CNE_AUTH_EMP_V2_E1 && f.revocationProperties.CNE_AUTH_EMP_V2_E2 && f.revocationProperties.CNE_AUTH_EMP_V2_E4 && !f.revocationProperties.CNE_AUTH_EMP_V2_E3);
     assert.deepEqual(f.roles.rows.slice(1).map(x=>x[4]),['Ward Alpha','Ward Alpha, Ward B','Ward B','Ward Alpha']);
     assert.deepEqual(f.schedule.rows.slice(1).map(x=>x[0]),['Ward Alpha','Ward Alpha','Ward B','Ward Alpha']);
     assert.deepEqual(JSON.parse(f.schedule.rows[1][2]),['Ward Alpha','Ward B']);
@@ -18535,5 +18658,8 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
 }
 
 if (passed !== selected.length || focusedPassed !== focusedChecks.length) process.exit(1);
-if (process.argv.includes('--with-timezone')) runTimezoneVerification();
+// Full verification includes the new behavioral checks and timezone suite by default.
+if (!wantedSuite) await runPerformanceFirstChecks();
+if (!wantedSuite) await runAuthenticationV2Checks();
+if (!wantedSuite || process.argv.includes('--with-timezone')) runTimezoneVerification();
 

@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { ViewMode, SessionUser } from './types';
-import { ApiService } from './services/api';
+import { ApiService, CNE_SESSION_STORAGE_KEY, CNE_SESSION_CHANGED_EVENT } from './services/api';
 import { ToastProvider, useToast } from './components/Toast';
 import { Navbar } from './components/Navbar';
 import { DesktopSidebar } from './components/DesktopSidebar';
@@ -24,6 +24,7 @@ const QuizPage = lazy(() => import('./components/QuizPage').then((m) => ({ defau
 const AdminRoles = lazy(() => import('./components/AdminRoles').then((m) => ({ default: m.AdminRoles })));
 const AdminReports = lazy(() => import('./components/AdminReports').then((m) => ({ default: m.AdminReports })));
 const AdminCNEAttendanceAnalysis = lazy(() => import('./components/AdminCNEAttendanceAnalysis').then((m) => ({ default: m.AdminCNEAttendanceAnalysis })));
+const AdminSystemHealth = lazy(() => import('./components/AdminSystemHealth').then(m => ({default:m.AdminSystemHealth})));
 const AdminDeletedCNEArchive = lazy(() => import('./components/AdminDeletedCNEArchive').then((m) => ({ default: m.AdminDeletedCNEArchive })));
 const AdminContent = lazy(() => import('./components/AdminContent').then((m) => ({ default: m.AdminContent })));
 const AdminWardLevelCneOutcome = lazy(() => import('./components/AdminWardLevelCneOutcome').then((m) => ({ default: m.AdminWardLevelCneOutcome })));
@@ -65,20 +66,38 @@ const AppContent: React.FC = () => {
     return scheduleIdlePrefetch(Boolean(user && user.employeeId));
   }, [user?.employeeId]);
 
-  // Server expiry is authoritative. This lightweight browser check updates the
-  // visible login state after expiry even if the employee leaves the tab open.
+  // Synchronize storage changes, explicit logout and server rejection without network polling.
   useEffect(() => {
-    if (!user?.employeeId) return;
-    const checkExpiry = () => {
-      if (ApiService.getSessionUser()) return;
-      setUser(null);
+    const applySession = () => {
+      const next = ApiService.getSessionUser();
+      if (next?.token === user?.token) return;
+      ApiService.clearSessionMemory();
+      setUser(next);
+      setIsLoginOpen(false);
+      setIsChangePasswordOpen(false);
+      setIsForgotPasswordOpen(false);
+      setPendingGuestView(null);
       setActiveView('dashboard');
       writeViewToUrl('dashboard', true);
-      info('Your 24-hour session has ended. Please log in again.', 'Session Expired');
+      setRequestedFullCneId(null);
+      setCalendarReturnState(null);
+      if (!next && user) info('Your session has ended. Please log in again.', 'Session Ended');
     };
-    const interval = window.setInterval(checkExpiry, 60 * 1000);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === CNE_SESSION_STORAGE_KEY || event.key === null) applySession();
+    };
+    const checkExpiry = () => { if (user && !ApiService.getSessionUser()) applySession(); };
+    // Existing local expiry check; no calls to Apps Script.
+    const interval = user ? window.setInterval(checkExpiry, 60 * 1000) : undefined;
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(CNE_SESSION_CHANGED_EVENT, applySession);
     window.addEventListener('focus', checkExpiry);
-    return () => { window.clearInterval(interval); window.removeEventListener('focus', checkExpiry); };
+    return () => {
+      if (interval !== undefined) window.clearInterval(interval);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(CNE_SESSION_CHANGED_EVENT, applySession);
+      window.removeEventListener('focus', checkExpiry);
+    };
   }, [user?.employeeId, user?.token, info]);
 
 
@@ -158,7 +177,11 @@ const AppContent: React.FC = () => {
   };
 
   const handleLogout = () => {
-    ApiService.logout();
+    void ApiService.signOut().then(result => {
+      if (!result.success && !ApiService.getSessionUser()) info('Local sign-out completed. Server invalidation was not confirmed; use emergency logout if needed.', 'Session Security');
+    }).catch(() => {
+      if (!ApiService.getSessionUser()) info('Local sign-out completed. Server invalidation was not confirmed.', 'Session Security');
+    });
     setUser(null);
     setIsLoginOpen(false);
     setPendingGuestView(null);
@@ -284,6 +307,8 @@ const AppContent: React.FC = () => {
           {activeView === 'admin-cne-attendance-analysis' && user?.role === 'ADMIN' && (
             <AdminCNEAttendanceAnalysis user={user} />
           )}
+
+          {activeView === 'admin-system-health' && user?.role === 'ADMIN' && <AdminSystemHealth user={user} />}
 
           {activeView === 'admin-deleted-cne-archive' && user?.role === 'ADMIN' && (
             <AdminDeletedCNEArchive user={user} />

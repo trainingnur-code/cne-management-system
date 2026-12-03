@@ -4,6 +4,7 @@ interface MaterialReviewBatch {
 }
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
 import { getIndiaTodayIsoDate } from '../utils';
+import { recordApiTiming, getApiTimings, clearApiTimings, apiTimingGeneration } from './apiTiming';
 import { readMemoryCached, invalidateMemoryCache, clearMemoryCache, peekMemoryResponse, getMemoryCacheStats } from './memoryCache';
 import {
   ApiResponse,
@@ -64,6 +65,8 @@ const _cneInterestStatusCache = new Map<string, CneInterestStatusResponse>();
 const STORAGE_KEYS = {
   SESSION: 'cne_session_user'
 };
+export const CNE_SESSION_STORAGE_KEY = STORAGE_KEYS.SESSION;
+export const CNE_SESSION_CHANGED_EVENT = 'cne:session-changed';
 
 /**
  * Public QR Post-Test identity flow.
@@ -654,6 +657,7 @@ export class ApiService {
   }
 
   static getMemoryUsage() { return getMemoryCacheStats(); }
+  static getApiTimings() { return getApiTimings(); }
 
   static async executeAction<T = any>(
     action: string,
@@ -676,6 +680,8 @@ export class ApiService {
         : {})
     };
 
+    const timingStarted = performance.now();
+    const timingGeneration = apiTimingGeneration();
     // Explicit SERVER_BUSY means the Apps Script mutation lock was NOT acquired,
     // so no protected mutation was committed. A small jittered retry is therefore
     // safe and prevents brief lock contention from surfacing to users. We do NOT
@@ -720,8 +726,13 @@ export class ApiService {
             continue;
           }
 
-          // Check for session expiry/invalid token
-          if (result.errorCode === 'UNAUTHORIZED' && session) {
+          recordApiTiming(action, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration);
+          // An old request must not clear a newer login or publish old private data.
+          const independentQr = ['getPostTestQuestions','submitPostTest','getPostTestSubmissionResult'].includes(action) && !!params.qrToken;
+          if (action !== 'logoutSession' && shouldSendSession && session && !independentQr && this.getSessionUser()?.token !== session.token) {
+            return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};
+          }
+          if (result.errorCode === 'UNAUTHORIZED' && session && shouldSendSession && this.getSessionUser()?.token === session.token) {
             this.logout();
           }
           // Any successful CNE mutation invalidates shared, personally scoped data.
@@ -735,21 +746,22 @@ export class ApiService {
           }
           if (result.success && result.data && isPublicCacheableAction(action)) {
             try {
-              localStorage.setItem(`cne_cache_${action}`, JSON.stringify(result.data));
+              // Gallery management metadata is admin-only; persist only display fields.
+              const publicData = action === 'getGallery' && Array.isArray(result.data)
+                ? result.data.map(({id,title,description,date,imageUrl,isActive}: GalleryItem) => ({id,title,description,date,imageUrl,isActive}))
+                : result.data;
+              localStorage.setItem(`cne_cache_${action}`, JSON.stringify(publicData));
             } catch (e) {}
           }
           return result as ApiResponse<T>;
         }
 
+        recordApiTiming(action, performance.now() - timingStarted, null, false, timingGeneration);
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
           console.warn(`[CNE Service] HTTP ${response.status} on ${action}. Serving cached public dataset.`);
-          try {
-            const cached = localStorage.getItem(`cne_cache_${action}`);
-            if (cached) {
-              return { success: true, data: JSON.parse(cached), message: 'Loaded from local cache' } as ApiResponse<T>;
-            }
-          } catch (e) {}
+          const cached = action === 'getGallery' && session?.role === 'ADMIN' ? null : this.getCachedData<T>(action);
+          if (cached !== null) return {success:true,data:cached,message:'Loaded from local cache'};
         }
 
         return {
@@ -761,15 +773,12 @@ export class ApiService {
         if (timeoutId) clearTimeout(timeoutId);
         console.warn(`[CNE Service] Network notice executing ${action} against ${apiUrl}:`, err);
         const isTimeout = err?.name === 'AbortError';
+        recordApiTiming(action, performance.now() - timingStarted, null, false, timingGeneration);
 
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
-          try {
-            const cached = localStorage.getItem(`cne_cache_${action}`);
-            if (cached) {
-              return { success: true, data: JSON.parse(cached), message: 'Loaded from local cache' } as ApiResponse<T>;
-            }
-          } catch (e) {}
+          const cached = action === 'getGallery' && session?.role === 'ADMIN' ? null : this.getCachedData<T>(action);
+          if (cached !== null) return {success:true,data:cached,message:'Loaded from local cache'};
         }
 
         return {
@@ -952,7 +961,24 @@ export class ApiService {
     return this.executeAction('adminResetPassword', { targetEmployeeId });
   }
 
+  static async signOut(): Promise<ApiResponse> {
+    const pending = this.getSessionUser() ? this.executeAction('logoutSession') : Promise.resolve({success:true} as ApiResponse);
+    this.logout();
+    return pending;
+  }
+
+  // Clears the local tab's private memory even when another tab already removed storage.
+  static clearSessionMemory() {
+    clearApiTimings();
+    clearMemoryCache();
+    clearMasterMemoryCache();
+    _cneInterestStatusCache.clear();
+    purgeNonPublicCaches();
+  }
+
   static logout() {
+    const hadSession = !!localStorage.getItem(STORAGE_KEYS.SESSION);
+    clearApiTimings();
     clearMemoryCache();
     clearMasterMemoryCache();
     _cneInterestStatusCache.clear();
@@ -967,6 +993,7 @@ export class ApiService {
       keysToRemove.forEach((k) => localStorage.removeItem(k));
     } catch {}
     localStorage.removeItem(STORAGE_KEYS.SESSION);
+    if (hadSession && typeof window !== 'undefined') window.dispatchEvent(new Event(CNE_SESSION_CHANGED_EVENT));
   }
 
   static getSessionUser(): SessionUser | null {
@@ -986,10 +1013,10 @@ export class ApiService {
           this.logout();
           return null;
         }
-        localStorage.removeItem(STORAGE_KEYS.SESSION);
+        this.logout();
       }
     } catch (e) {
-      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      this.logout();
       console.error('Failed to parse session user', e);
     }
     return null;
@@ -1004,6 +1031,7 @@ export class ApiService {
     const prevEmpId = previousSession?.employeeId ? previousSession.employeeId.trim().toUpperCase() : '';
     const nextEmpId = user.employeeId.trim().toUpperCase();
     if (!prevEmpId || prevEmpId !== nextEmpId || previousSession?.token !== user.token) {
+      clearApiTimings();
       clearMemoryCache();
       purgeNonPublicCaches();
       _cneInterestStatusCache.clear();
@@ -1018,7 +1046,9 @@ export class ApiService {
     if (!actionOrKey) clearMemoryCache();
     else if (['getCNERecords', 'getProgramImpact', 'getWardLevelCneOutcomeReport'].includes(actionOrKey)) {
       ['getCNEScheduleAll', 'getMyCNERecordsPage', 'getHomeDashboard', 'getCNEActivityProgress',
-       'getCNEParticipants', 'getCNEQuestions', 'getReferenceMaterial', 'getLearningResource'].forEach(invalidateMemoryCache);
+       'getCNEParticipants', 'getCNEQuestions', 'getReferenceMaterial', 'getLearningResource',
+       'getCNESchedulePage', 'getCNECalendarMonth', 'getProgramImpact', 'getCNEAttendanceSessions',
+       'getCNEAttendanceAnalysis', 'getWardLevelCneOutcomeReport', 'getCNEAnalytics', 'getDeletedCNEArchivePage'].forEach(invalidateMemoryCache);
     } else invalidateMemoryCache(actionOrKey);
     clearMasterMemoryCache(actionOrKey);
     try {
@@ -1048,7 +1078,13 @@ export class ApiService {
       const cacheKey = `cne_cache_${action.trim()}`;
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
-        return JSON.parse(cached) as T;
+        const data = JSON.parse(cached);
+        if (action === 'getGallery' && Array.isArray(data)) {
+          const publicData = data.map(({id,title,description,date,imageUrl,isActive}: GalleryItem) => ({id,title,description,date,imageUrl,isActive}));
+          try { localStorage.setItem(cacheKey, JSON.stringify(publicData)); } catch {}
+          return publicData as T;
+        }
+        return data as T;
       }
     } catch {
       // Ignore cache retrieval errors
@@ -1423,7 +1459,7 @@ export class ApiService {
    * Gallery & Drive Images
    */
   static async getGallery(): Promise<ApiResponse<GalleryItem[]>> {
-    return this.executeAction<GalleryItem[]>('getGallery');
+    return this.cachedRead<GalleryItem[]>('getGallery', {}, 2 * 60 * 1000);
   }
 
   static async uploadImage(
@@ -1432,15 +1468,21 @@ export class ApiService {
     description?: string,
     date?: string
   ): Promise<ApiResponse<{ id: string; imageUrl: string; fileId?: string }>> {
-    return this.executeAction('uploadImage', { base64Image, title, description, date });
+    const res = await this.executeAction<{id:string;imageUrl:string;fileId?:string}>('uploadImage', { base64Image, title, description, date });
+    if (res.success) this.invalidateCache('getGallery');
+    return res;
   }
 
   static async updateGalleryItem(id: string, data: Partial<GalleryItem>): Promise<ApiResponse> {
-    return this.executeAction('updateGalleryItem', { id, ...data });
+    const res = await this.executeAction('updateGalleryItem', { id, ...data });
+    if (res.success) this.invalidateCache('getGallery');
+    return res;
   }
 
   static async deleteGalleryItem(id: string): Promise<ApiResponse> {
-    return this.executeAction('deleteGalleryItem', { id });
+    const res = await this.executeAction('deleteGalleryItem', { id });
+    if (res.success) this.invalidateCache('getGallery');
+    return res;
   }
 
   /**
@@ -1484,7 +1526,7 @@ export class ApiService {
    * Chairperson photo (public read-only; source is CHAIRPERSON_PHOTO Script Property)
    */
   static async getChairpersonPhoto(): Promise<ApiResponse<{ photoUrl: string }>> {
-    return this.executeAction<{ photoUrl: string }>('getChairpersonPhoto');
+    return this.cachedRead<{ photoUrl: string }>('getChairpersonPhoto', {}, 2 * 60 * 1000);
   }
 
   /**

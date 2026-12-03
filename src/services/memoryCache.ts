@@ -19,6 +19,7 @@ type Entry = {
 const entries = new Map<string, Entry>(); // Map insertion order is LRU.
 const inFlight = new Map<string, Promise<unknown>>();
 let invalidationGeneration = 0;
+const actionGenerations = new Map<string, number>();
 let approximateBytes = 0;
 
 const groupFor = (action: string) => action === 'getCNEActivityProgress' ? 'progress' :
@@ -53,6 +54,7 @@ function evictToBudget(): void {
 /** Clear all retained responses and prevent in-flight responses from repopulating it. */
 export function clearMemoryCache(): void {
   invalidationGeneration += 1;
+  actionGenerations.clear();
   entries.clear();
   inFlight.clear();
   approximateBytes = 0;
@@ -63,7 +65,8 @@ export function clearMemoryCache(): void {
 /** Invalidate an API action across all keys / parameters and all users. */
 export function invalidateMemoryCache(action?: string): void {
   if (!action) { clearMemoryCache(); return; }
-  invalidationGeneration += 1;
+  // Invalidate only the affected action, not unrelated in-flight reads.
+  actionGenerations.set(action, (actionGenerations.get(action) || 0) + 1);
   for (const [key, entry] of entries) {
     if (entry.action === action) remove(key);
   }
@@ -100,9 +103,10 @@ export async function readMemoryCached<T extends { success: boolean }>(
   const pending = inFlight.get(key);
   if (pending) return pending as Promise<T>;
   const revision = invalidationGeneration;
+  const actionRevision = actionGenerations.get(action) || 0;
   const promise = (async () => {
     const response = await loader();
-    if (response && response.success && invalidationGeneration === revision) {
+    if (response && response.success && invalidationGeneration === revision && (actionGenerations.get(action) || 0) === actionRevision) {
       try {
         const body = JSON.stringify(response);
         // UTF-16 upper-bound approximation, with a maximum single payload size.

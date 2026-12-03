@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  LayoutDashboard, Award, Calendar, Sparkles, ShieldCheck,
+  LayoutDashboard, Award, Calendar, Sparkles, Activity, ShieldCheck,
   BarChart3, FileText, BookOpen, Images, ChevronDown,
   FileSpreadsheet, ClipboardCheck, MoreHorizontal
 } from 'lucide-react';
@@ -36,6 +36,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({ user, activeView, onSele
   const controlCenterItems: NavItem[] = [
     { id: 'admin-content' as ViewMode, label: 'Admin Content', icon: FileText },
     { id: 'admin-roles' as ViewMode, label: 'Roles & Permissions', icon: ShieldCheck },
+    { id: 'admin-system-health' as ViewMode, label: 'System Health', icon: Activity },
     { id: 'admin-ward-level-cne-outcome' as ViewMode, label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet }
   ];
   const primaryTabs = staffTabs.slice(0, 5);

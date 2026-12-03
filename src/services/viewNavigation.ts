@@ -3,7 +3,7 @@ import type { ViewMode } from '../types';
 
 export const ADMIN_VIEWS: readonly ViewMode[] = [
   'admin-content', 'admin-roles', 'admin-reports', 'admin-areas',
-  'admin-teaching-modes', 'admin-ward-level-cne-outcome', 'admin-cne-attendance-analysis', 'admin-deleted-cne-archive'
+  'admin-teaching-modes', 'admin-ward-level-cne-outcome', 'admin-cne-attendance-analysis', 'admin-deleted-cne-archive', 'admin-system-health'
 ];
 const ROUTES: readonly ViewMode[] = [
   'dashboard', 'calendar', 'cne-schedule', 'my-cne-records',
