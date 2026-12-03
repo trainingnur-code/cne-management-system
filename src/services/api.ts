@@ -1,0 +1,2226 @@
+interface MaterialReviewBatch {
+  done:boolean; status:'PENDING'|'SUCCESS'|'NEEDS_REVIEW'; reviewedCount:number; totalChunks:number;
+  flaggedCount?:number; fileId?:string; indexedAt?:string; retryDelayMs?:number; progress?:ProcessingProgress|null;
+}
+import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
+import { getIndiaTodayIsoDate } from '../utils';
+import { readMemoryCached, invalidateMemoryCache, clearMemoryCache, peekMemoryResponse, getMemoryCacheStats } from './memoryCache';
+import {
+  ApiResponse,
+  Area,
+  TeachingMode,
+  KayakalpModule,
+  CNERecord,
+  ProgramImpactStats,
+  HomeDashboardData,
+  Employee,
+  GalleryItem,
+  NewsEventItem,
+  QuickLinkItem,
+  RoleMapping,
+  SessionUser,
+  UserRole,
+  CoordinatorDeskInfo,
+  CNEQuestion,
+  CNEReferenceBankItem,
+  CNEReferenceMaterial,
+  CNELearningResourceMetadata,
+  CNENursingReferenceResource,
+  CNENursingReferenceDriveFile,
+  CNENursingReferenceIndexStatus,
+  CNEAiQuotaInfo,
+  CNEParticipantsSummary,
+  CNEActivityProgress,
+  PostTestSubmissionResult,
+  SheetAuditItem,
+  WardLevelCneOutcomeRow,
+  CneInterestRegistration,
+  CneInterestStatusResponse,
+  CneInterestedParticipantsResponse,
+  CNEAnalytics,
+  CNEAttendanceSessionsResult, CNEAttendanceAnalysisResult,
+  DeletedCNEArchivePage, DeletedCNEArchiveDetails,
+  QuizHomeData, QuizAttempt, QuizQuestion, QuizResult, QuizHistoryItem, ClinicalInsight
+} from '../types';
+import {
+  INITIAL_AREAS,
+  INITIAL_CNE_RECORDS,
+  INITIAL_UPCOMING_CLASSES,
+  INITIAL_GALLERY,
+  INITIAL_NEWS_EVENTS,
+  INITIAL_QUICK_LINKS,
+  INITIAL_COORDINATOR_DESK,
+  INITIAL_PROGRAM_IMPACT
+} from './initialData';
+
+let _inMemoryCNERecords: CNERecord[] = [...INITIAL_CNE_RECORDS, ...INITIAL_UPCOMING_CLASSES];
+let _inMemoryAreas: Area[] = [...INITIAL_AREAS];
+let _inMemoryCoordinatorDesk: CoordinatorDeskInfo = { ...INITIAL_COORDINATOR_DESK };
+let _inMemoryNews: NewsEventItem[] = [...INITIAL_NEWS_EVENTS];
+let _inMemoryQuickLinks: QuickLinkItem[] = [...INITIAL_QUICK_LINKS];
+let _inMemoryGallery: GalleryItem[] = [...INITIAL_GALLERY];
+const _cneInterestStatusCache = new Map<string, CneInterestStatusResponse>();
+
+const STORAGE_KEYS = {
+  SESSION: 'cne_session_user'
+};
+
+/**
+ * Public QR Post-Test identity flow.
+ *
+ * INTERNAL participants identify themselves with Employee ID only. The backend
+ * resolves the registered EmailID from Officers data and sends the OTP there.
+ * EXTERNAL participants supply Name + Email and prove ownership of that email.
+ */
+export type PostTestOtpRequest =
+  | {
+      qrToken: string;
+      participantType: 'INTERNAL';
+      employeeId: string;
+    }
+  | {
+      qrToken: string;
+      participantType: 'EXTERNAL';
+      name: string;
+      email: string;
+    };
+
+export type PostTestOtpVerificationRequest =
+  | {
+      qrToken: string;
+      participantType: 'INTERNAL';
+      employeeId: string;
+      challengeId: string;
+      otp: string;
+    }
+  | {
+      qrToken: string;
+      participantType: 'EXTERNAL';
+      name: string;
+      email: string;
+      challengeId: string;
+      otp: string;
+    };
+
+export interface PostTestOtpRequestData {
+  challengeId: string;
+  participantType: 'INTERNAL' | 'EXTERNAL';
+  maskedEmail: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+}
+
+export interface PostTestParticipantVerificationData {
+  cneId: string;
+  participantType: 'INTERNAL' | 'EXTERNAL';
+  participantId: string;
+  participantName: string;
+  employeeId?: string;
+  designation?: string;
+  email?: string;
+  maskedEmail?: string;
+  verificationToken: string;
+}
+
+export interface PasswordOtpRequestData {
+  challengeId: string;
+  maskedEmail: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+  employeeName?: string;
+}
+
+export interface PasswordOtpVerificationData {
+  verificationToken: string;
+  expiresInSeconds: number;
+}
+
+export interface PasswordSetupResult {
+  passwordVersion: number;
+}
+
+/**
+ * Explicit allowlist of genuinely public, non-sensitive CMS/display actions
+ * permitted to persist in browser localStorage for UI hydration and offline fallback.
+ */
+const PUBLIC_CACHEABLE_ACTIONS: ReadonlySet<string> = new Set([
+  'getCoordinatorDesk',
+  'getNewsEvents',
+  'getQuickLinks',
+  'getGallery'
+]);
+
+/**
+ * Truly public endpoints should not carry a logged-in user's session token.
+ * This avoids unnecessary verifySession / credential-state work on public CMS reads.
+ * Actions whose response changes by identity (for example getCNERecords and
+ * getProgramImpact) are intentionally excluded.
+ */
+const PUBLIC_UNAUTHENTICATED_ACTIONS: ReadonlySet<string> = new Set([
+  'login',
+  'requestPasswordOtp',
+  'verifyPasswordOtp',
+  'setPasswordWithOtp',
+  'requestPostTestOtp',
+  'verifyPostTestOtp',
+  'getAreas',
+  'getTeachingModes',
+  'getKayakalpModules',
+  'getCoordinatorDesk',
+  'getNewsEvents',
+  'getQuickLinks',
+  'getChairpersonPhoto'
+]);
+
+const MASTER_MEMORY_TTL_MS = 10 * 60 * 1000;
+let _cachedAreasMem: { data: Area[]; expiresAt: number } | null = null;
+let _inFlightAreasPromise: Promise<ApiResponse<Area[]>> | null = null;
+let _cachedTeachingModesMem: { data: TeachingMode[]; expiresAt: number } | null = null;
+let _cachedKayakalpModules: { data: KayakalpModule[]; expiresAt: number } | null = null;
+let _inFlightTeachingModesPromise: Promise<ApiResponse<TeachingMode[]>> | null = null;
+let _inFlightKayakalpModules: Promise<ApiResponse<KayakalpModule[]>> | null = null;
+
+function clearMasterMemoryCache(actionOrKey?: string): void {
+  if (!actionOrKey || actionOrKey === 'getAreas') {
+    _cachedAreasMem = null;
+    _inFlightAreasPromise = null;
+  }
+  if (!actionOrKey || actionOrKey === 'getTeachingModes') {
+    _cachedTeachingModesMem = null;
+    _inFlightTeachingModesPromise = null;
+  }
+  if (!actionOrKey || actionOrKey === 'getKayakalpModules') {
+    _cachedKayakalpModules = null;
+    _inFlightKayakalpModules = null;
+  }
+}
+
+/**
+ * Explicit denylist of protected, user-specific, management, participant,
+ * question/answer-key, token, and quota read actions that must NEVER be
+ * written to or served from browser localStorage.
+ */
+const NEVER_CACHEABLE_PROTECTED_ACTIONS: ReadonlySet<string> = new Set([
+  'getCNEQuestions',
+  'getPostTestQuestions',
+  'getCNEQuestionImage',
+  'uploadCNEQuestionImage',
+  'getPostTestSubmissionResult',
+  'requestPostTestOtp',
+  'verifyPostTestOtp',
+  'requestPasswordOtp',
+  'verifyPasswordOtp',
+  'setPasswordWithOtp',
+  'getCNEParticipants',
+  'getRoles',
+  'getQRToken',
+  'getAiQuota',
+  'getCNEActivityProgress',
+  'getLearningResource',
+  'getReferenceMaterial',
+  'getCNERecords',
+  'getMyCNERecordsPage',
+  'getCNESchedulePage',
+  'getCNEScheduleAll',
+  'getWardLevelCneOutcomeReport',
+  'getCNEAnalytics',
+  'getCNEAttendanceSessions',
+  'getCNEAttendanceAnalysis',
+  'getCNECalendarMonth',
+  'getCNEScheduleById',
+  'getProgramImpact',
+  'getAreas',
+  'getTeachingModes',
+  'getKayakalpModules',
+  'getOfficersDropdown',
+  'listLearningResources',
+  'downloadLearningResource',
+  'listNursingReferenceResources',
+  'downloadNursingReferenceResource',
+  'registerCneInterest',
+  'withdrawCneInterest',
+  'getMyCneInterestStatus',
+  'getCneInterestedParticipants'
+]);
+
+export function isPublicCacheableAction(action: string): boolean {
+  if (!action || typeof action !== 'string') return false;
+  const normalized = action.trim();
+  if (!normalized || NEVER_CACHEABLE_PROTECTED_ACTIONS.has(normalized)) {
+    return false;
+  }
+  return PUBLIC_CACHEABLE_ACTIONS.has(normalized);
+}
+
+function purgeNonPublicCaches(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('cne_cache_')) {
+        const actionName = k.slice('cne_cache_'.length);
+        if (!isPublicCacheableAction(actionName)) {
+          keysToRemove.push(k);
+        }
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {}
+}
+
+const RECOGNIZED_USER_ROLES: ReadonlySet<string> = new Set([
+  'ADMIN',
+  'AREA_INCHARGE',
+  'EMPLOYEE'
+]);
+
+function isMockOrInvalidToken(token: unknown): boolean {
+  if (typeof token !== 'string') return true;
+  const trimmed = token.trim();
+  if (!trimmed) return true;
+  const prefixPreview = 'preview' + '-token-';
+  const prefixMock = 'mock' + '_token_';
+  return trimmed.startsWith(prefixPreview) || trimmed.startsWith(prefixMock);
+}
+
+function isValidAuthenticatedSessionUser(user: any): user is SessionUser {
+  if (!user || typeof user !== 'object') return false;
+  const empId = typeof user.employeeId === 'string' ? user.employeeId.trim() : '';
+  const role = typeof user.role === 'string' ? user.role.trim().toUpperCase() : '';
+  if (!empId) return false;
+  if (!RECOGNIZED_USER_ROLES.has(role)) return false;
+  if (isMockOrInvalidToken(user.token)) return false;
+  return true;
+}
+
+// Actively purge legacy mock credential storage, fake preview/mock sessions, non-public caches, or environment mode flags from browser storage
+try {
+  localStorage.removeItem('cne_user_creds');
+  localStorage.removeItem('CNE_ENVIRONMENT_MODE');
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith('CNE_CUSTOM_APPS_SCRIPT')) {
+      localStorage.removeItem(k);
+    }
+  }
+  purgeNonPublicCaches();
+  const rawStoredSession = localStorage.getItem(STORAGE_KEYS.SESSION);
+  if (rawStoredSession) {
+    try {
+      const parsedSession = JSON.parse(rawStoredSession);
+      const storedToken = String(parsedSession?.token || '').trim();
+      if (
+        storedToken.startsWith('preview-token-') ||
+        storedToken.startsWith('mock_token_') ||
+        !isValidAuthenticatedSessionUser(parsedSession)
+      ) {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+      }
+    } catch {
+      localStorage.removeItem(STORAGE_KEYS.SESSION);
+    }
+  }
+} catch (e) {}
+
+/**
+ * Safely normalize Duration to standard HH:MM:SS duration string.
+ * Duration in Google Sheets can be returned as:
+ * 1. Formatted display string from getDisplayValues() (e.g. "1:00:00", "1:30:00", "0:30:00", "15:00:00")
+ * 2. Date object from getValues() (e.g. Sat Dec 30 1899 01:30:00 GMT+...)
+ * 3. Numeric serial fraction of a day (e.g. 1/24 = 0.041666... for 1 hr, 1.5/24 = 0.0625 for 1.5 hrs)
+ * 4. Existing string representation or ISO/Date string
+ * Note: Duration can exceed 24 hours (e.g. 25:00:00, 120:00:00). It must NEVER be converted to a JavaScript Date object.
+ */
+export function formatDurationValue(rawValue: any, displayValue?: any): string {
+  const secondsToDuration = (totalSeconds: number): string => {
+    if (!Number.isFinite(totalSeconds) || totalSeconds < 0) return '';
+    const rounded = Math.round(totalSeconds);
+    const hours = Math.floor(rounded / 3600);
+    const minutes = Math.floor((rounded % 3600) / 60);
+    const seconds = rounded % 60;
+    const hh = hours < 10 ? `0${hours}` : String(hours);
+    const mm = minutes < 10 ? `0${minutes}` : String(minutes);
+    const ss = seconds < 10 ? `0${seconds}` : String(seconds);
+    return `${hh}:${mm}:${ss}`;
+  };
+
+  const parseColonDuration = (value: any): string => {
+    if (value === null || value === undefined) return '';
+    const str = String(value).trim();
+    if (!str) return '';
+    const match = str.match(/^(\d+):([0-5]?\d)(?::([0-5]?\d))?$/);
+    if (!match) return '';
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    const seconds = match[3] === undefined ? 0 : Number(match[3]);
+    if (!Number.isFinite(hours) || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59) return '';
+    return secondsToDuration((hours * 3600) + (minutes * 60) + seconds);
+  };
+
+  // 1. Prefer a valid Google Sheets display value when it is already a duration string.
+  // Plain decimal display values are intentionally not used here because raw numeric Sheet
+  // values are day fractions (for example, 0.0625 = 1.5 hours).
+  const displayDuration = parseColonDuration(displayValue);
+  if (displayDuration) return displayDuration;
+
+  // 2. Google Sheets stores time/duration-formatted numeric cells as day fractions.
+  if (typeof rawValue === 'number' && Number.isFinite(rawValue) && rawValue >= 0) {
+    return secondsToDuration(rawValue * 86400);
+  }
+
+  // 3. Strings may be HH:MM[:SS] or decimal hours (for example, "1.5" = 01:30:00).
+  if (typeof rawValue === 'string') {
+    const str = rawValue.trim();
+    if (!str) return '';
+
+    const stringDuration = parseColonDuration(str);
+    if (stringDuration) return stringDuration;
+
+    const decimalHoursMatch = str.match(/^(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)?$/i);
+    if (decimalHoursMatch) {
+      const decimalHours = Number(decimalHoursMatch[1]);
+      if (Number.isFinite(decimalHours) && decimalHours >= 0) {
+        return secondsToDuration(decimalHours * 3600);
+      }
+    }
+
+    // Google Sheets/Apps Script can sometimes serialize time cells as 1899/GMT date strings.
+    if (str.includes('1899') || str.includes('GMT')) {
+      const parsedDate = new Date(str);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        return secondsToDuration(
+          (parsedDate.getHours() * 3600) +
+          (parsedDate.getMinutes() * 60) +
+          parsedDate.getSeconds()
+        );
+      }
+    }
+  }
+
+  // 4. Google Sheets can also return an actual Date object for time-formatted cells under 24 hours.
+  if (Object.prototype.toString.call(rawValue) === '[object Date]' || rawValue instanceof Date) {
+    const d = rawValue as Date;
+    if (!Number.isNaN(d.getTime())) {
+      return secondsToDuration(
+        (d.getHours() * 3600) +
+        (d.getMinutes() * 60) +
+        d.getSeconds()
+      );
+    }
+  }
+
+  // Missing or invalid duration must never fabricate training time.
+  return '';
+}
+
+
+export class ApiService {
+  static getClinicalInsightsAdmin(): Promise<ApiResponse<{insights:ClinicalInsight[]}>> {return this.executeAction('getClinicalInsightsAdmin');}
+  static getClinicalInsightImage(insightId:string): Promise<ApiResponse<{insightId:string;mimeType:string;base64Data:string}>> {return this.executeAction('getClinicalInsightImage',{insightId});}
+  static uploadClinicalInsightImage(base64Data:string,mimeType:string): Promise<ApiResponse<{imageFileId:string}>> {return this.executeAction('uploadClinicalInsightImage',{base64Data,mimeType});}
+  static saveClinicalInsight(data:{insightId?:string;imageFileId:string;displayOrder:number;active:boolean;mode?:string;overrideDate?:string}): Promise<ApiResponse<{insightId:string;saved:boolean}>> {return this.executeAction('saveClinicalInsight',data);}
+  static syncClinicalInsightFolder(): Promise<ApiResponse<{added:number;scanned:number;requiresReview:boolean}>> {return this.executeAction('syncClinicalInsightFolder');}
+  static getQuizMyHistory(offset:number): Promise<ApiResponse<{items:QuizHistoryItem[];hasMore:boolean}>> {return this.executeAction('getQuizMyHistory',{offset});}
+  static getQuizHome(): Promise<ApiResponse<QuizHomeData>> {return this.executeAction('getQuizHome');}
+  static getQuizHomeCore(): Promise<ApiResponse<Pick<QuizHomeData, 'activeAttempt'>>> {return this.executeAction('getQuizHomeCore');}
+  static getQuizHomeDashboard(): Promise<ApiResponse<Omit<QuizHomeData, 'activeAttempt'>>> {return this.executeAction('getQuizHomeDashboard');}
+  static startQuizScored(units:string[], questionCount:number,responseFormat:string='ALL'): Promise<ApiResponse<QuizAttempt>> {return this.executeAction('startQuizScored',{units,questionCount,responseFormat});}
+  static getQuizScoredBatch(attemptId:string,start:number): Promise<ApiResponse<{questions:QuizQuestion[];start:number;total:number}>> {return this.executeAction('getQuizScoredBatch',{attemptId,start});}
+  static saveQuizScoredBatch(attemptId:string,start:number,answers:string[]): Promise<ApiResponse<{saved:boolean;committedCount:number;alreadySaved:boolean}>> {return this.executeAction('saveQuizScoredBatch',{attemptId,start,answers});}
+  static cancelQuizScored(attemptId:string): Promise<ApiResponse<{cancelled:boolean}>> {return this.executeAction('cancelQuizScored',{attemptId});}
+  static completeQuizScored(attemptId:string): Promise<ApiResponse<QuizResult>> {return this.executeAction('completeQuizScored',{attemptId});}
+  static getQuizScoredResult(attemptId:string): Promise<ApiResponse<QuizResult>> {return this.executeAction('getQuizScoredResult',{attemptId});}
+  static getQuizPracticeQuestion(units:string[],exclude:string[],answeredCount:number,lastImageAt:number,unitCounts:Record<string,number>,responseFormat:string='ALL'): Promise<ApiResponse<QuizQuestion>> {return this.executeAction('getQuizPracticeQuestion',{units,exclude,answeredCount,lastImageAt,unitCounts,responseFormat});}
+  static getQuizPracticeBatch(units:string[],exclude:string[],answeredCount:number,lastImageAt:number,unitCounts:Record<string,number>,responseFormat:string='ALL',formatCounts:Record<string,number>={}): Promise<ApiResponse<{questions:QuizQuestion[];exhausted:boolean;lastImageAt:number;unitCounts:Record<string,number>;formatCounts:Record<string,number>}>> {return this.executeAction('getQuizPracticeBatch',{units,exclude,answeredCount,lastImageAt,unitCounts,responseFormat,formatCounts});}
+  static getQuizImage(questionId:string,attemptId?:string): Promise<ApiResponse<{mimeType:string;base64Data:string}>> {return this.executeAction('getQuizImage',{questionId,attemptId});}
+
+  /**
+   * Get configured Google Apps Script Web App URL
+   */
+  static getAppsScriptUrl(): string {
+    const envUrl = (import.meta as any).env?.VITE_APPS_SCRIPT_URL;
+    if (envUrl && typeof envUrl === 'string' && envUrl.trim() !== '') {
+      const trimmed = envUrl.trim();
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return trimmed;
+        }
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  }
+
+  private static executeLocalMockAction<T = any>(
+    action: string,
+    _params: Record<string, any> = {},
+    session: SessionUser | null
+  ): ApiResponse<T> {
+    switch (action) {
+      case 'login':
+      case 'changePassword':
+      case 'requestPasswordOtp':
+      case 'verifyPasswordOtp':
+      case 'setPasswordWithOtp':
+      case 'adminResetPassword':
+        return {
+          success: false,
+          errorCode: 'BACKEND_NOT_CONFIGURED',
+          message: 'CNE authentication service is not configured. Please contact the system administrator.'
+        };
+
+      // Protected / Security-Sensitive & Mutation Actions — Fail Closed without Google Apps Script
+      case 'getClinicalInsightsAdmin':
+      case 'getClinicalInsightImage':
+      case 'uploadClinicalInsightImage':
+      case 'saveClinicalInsight':
+      case 'syncClinicalInsightFolder':
+      case 'getQuizMyHistory':
+      case 'getQuizHome':
+      case 'startQuizScored':
+      case 'getQuizScoredBatch':
+      case 'saveQuizScoredBatch':
+      case 'cancelQuizScored':
+      case 'completeQuizScored':
+      case 'getQuizScoredResult':
+      case 'getQuizPracticeBatch':
+      case 'getQuizPracticeQuestion':
+      case 'getQuizImage':
+      case 'getWardStaffCounts':
+      case 'getOfficersDropdown':
+      case 'getRoles':
+      case 'updateRole':
+      case 'addArea':
+      case 'updateArea':
+      case 'createCNE':
+      case 'addUnscheduledCNE':
+      case 'addWardLevelSchedule':
+      case 'getWardLevelScheduleSubmissionStatus':
+      case 'updateCNE':
+      case 'finalizeCNE':
+      case 'cancelCNE':
+      case 'deleteCNE':
+      case 'setupAndVerifyCNESheets':
+      case 'addManualParticipants':
+      case 'removeManualParticipant':
+      case 'getCNEParticipants':
+      case 'submitPostTest':
+      case 'getPostTestSubmissionResult':
+      case 'getPostTestQuestions':
+      case 'requestPostTestOtp':
+      case 'verifyPostTestOtp':
+      case 'getQRToken':
+      case 'saveCNEQuestions':
+      case 'getCNEQuestions':
+      case 'searchCNEReferenceQuestions':
+      case 'importCNEReferenceQuestion':
+      case 'uploadCNEQuestionImage':
+      case 'getCNEQuestionImage':
+      case 'generateCNEQuestions':
+      case 'getCNEAiMaterialStatus':
+      case 'getCNEAiGenerationProgress':
+      case 'getAiQuota':
+      case 'saveReferenceMaterial':
+      case 'uploadLearningResource':
+      case 'deleteLearningResource':
+      case 'deleteNursingReferenceResource':
+      case 'updateCoordinatorDesk':
+      case 'uploadImage':
+      case 'updateGalleryItem':
+      case 'deleteGalleryItem':
+      case 'addNewsEvent':
+      case 'updateNewsEvent':
+      case 'deleteNewsEvent':
+      case 'addQuickLink':
+      case 'updateQuickLink':
+      case 'deleteQuickLink':
+      case 'registerCneInterest':
+      case 'withdrawCneInterest':
+      case 'getMyCneInterestStatus':
+      case 'getCneInterestedParticipants':
+        return {
+          success: false,
+          errorCode: 'BACKEND_NOT_CONFIGURED',
+          message: 'CNE backend service is not configured. Please contact the system administrator.'
+        };
+
+      // Read-only public preview content
+      case 'getCNERecords':
+        return { success: true, data: [..._inMemoryCNERecords] as any };
+
+      case 'getAreas':
+        return { success: true, data: [..._inMemoryAreas] as any };
+
+      case 'getKayakalpModules':
+        return { success: false, errorCode: 'BACKEND_NOT_CONFIGURED', message: 'Kayakalp master is unavailable without the Apps Script backend.' };
+
+      case 'getTeachingModes':
+        return {
+          success: true,
+          data: [
+            { name: 'Case Study Presentation', status: 'ACTIVE' },
+            { name: 'Demonstration', status: 'ACTIVE' },
+            { name: 'Hands-on Training', status: 'ACTIVE' },
+            { name: 'Lecture Cum Discussion', status: 'ACTIVE' },
+            { name: 'Simulation', status: 'ACTIVE' },
+            { name: 'Workshop', status: 'ACTIVE' }
+          ] as any
+        };
+
+      case 'getNewsEvents':
+        return { success: true, data: [..._inMemoryNews] as any };
+
+      case 'getQuickLinks':
+        return { success: true, data: [..._inMemoryQuickLinks] as any };
+
+      case 'getProgramImpact': {
+        const stats: ProgramImpactStats = {
+          ...INITIAL_PROGRAM_IMPACT,
+          scope: session && session.employeeId ? 'user' : 'institutional'
+        };
+        return { success: true, data: stats as any };
+      }
+
+      case 'getHomeDashboard': {
+        const stats: ProgramImpactStats = {
+          ...INITIAL_PROGRAM_IMPACT,
+          scope: session && session.employeeId ? 'user' : 'institutional'
+        };
+        const dashboard: HomeDashboardData = {
+          upcomingClasses: [..._inMemoryCNERecords].filter((c) => String(c.status || '').toLowerCase() === 'scheduled'),
+          newsEvents: [..._inMemoryNews],
+          quickLinks: [..._inMemoryQuickLinks],
+          coordinatorDesk: { ..._inMemoryCoordinatorDesk },
+          impactStats: stats,
+          chairpersonPhotoUrl: ''
+        };
+        return { success: true, data: dashboard as any };
+      }
+
+      case 'getChairpersonPhoto':
+        return { success: true, data: { photoUrl: '' } as any };
+
+      case 'getCoordinatorDesk':
+        return { success: true, data: _inMemoryCoordinatorDesk as any };
+
+      case 'getGallery':
+        return { success: true, data: [..._inMemoryGallery] as any };
+
+      case 'getWardLevelCneOutcomeReport': {
+        if (!session || session.role !== 'ADMIN') {
+          return {
+            success: false,
+            errorCode: 'FORBIDDEN',
+            message: 'Permission denied. Only Administrators can view Ward-Level CNE Outcome.'
+          };
+        }
+        return {
+          success: true,
+          data: generateLocalWardLevelCneOutcomeReport(_params) as any
+        };
+      }
+
+      default:
+        return {
+          success: false,
+          errorCode: 'BACKEND_NOT_CONFIGURED',
+          message: 'CNE backend service is not configured. Please contact the system administrator.'
+        };
+    }
+  }
+
+  /**
+   * Central Action Executor:
+   * Connects to Google Apps Script Web App when configured, or fails closed for
+   * authentication and mutations when unconfigured.
+   */
+  /** Only whitelisted small read responses are cached, per signed session. */
+  private static cachedRead<T>(action: string, params: Record<string, any>, ttlMs: number, forceFresh = false, backendParams?: Record<string, any>): Promise<ApiResponse<T>> {
+    const session = this.getSessionUser();
+    const scope = session ? `${session.employeeId.toUpperCase()}:${session.token}` : 'PUBLIC';
+    if (forceFresh) this.invalidateCache(action);
+    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, () => this.executeAction<T>(action, backendParams || params));
+  }
+
+  static getSharedSchedule(): CNERecord[] | null {
+    const session = this.getSessionUser();
+    if (!session) return null;
+    const response = peekMemoryResponse<ApiResponse<{ records: CNERecord[]; total: number }>>(
+      'getCNEScheduleAll', `${session.employeeId.toUpperCase()}:${session.token}`, {}
+    );
+    return response?.success && Array.isArray(response.data?.records) ? response.data.records : null;
+  }
+
+  static getMemoryUsage() { return getMemoryCacheStats(); }
+
+  static async executeAction<T = any>(
+    action: string,
+    params: Record<string, any> = {}
+  ): Promise<ApiResponse<T>> {
+    const apiUrl = this.getAppsScriptUrl();
+    const session = this.getSessionUser();
+
+    // If backend URL is not configured, fail closed for authentication & mutations
+    if (!apiUrl) {
+      return this.executeLocalMockAction<T>(action, params, session);
+    }
+
+    const shouldSendSession = !PUBLIC_UNAUTHENTICATED_ACTIONS.has(action);
+    const payload = {
+      action,
+      ...params,
+      ...(shouldSendSession && session?.token
+        ? { token: session.token, loggedInEmployeeId: session.employeeId }
+        : {})
+    };
+
+    // Explicit SERVER_BUSY means the Apps Script mutation lock was NOT acquired,
+    // so no protected mutation was committed. A small jittered retry is therefore
+    // safe and prevents brief lock contention from surfacing to users. We do NOT
+    // retry network/timeout failures because their server-side outcome is ambiguous.
+    const maxServerBusyRetries = 2;
+
+    for (let busyAttempt = 0; busyAttempt <= maxServerBusyRetries; busyAttempt += 1) {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+      try {
+        const controller = new AbortController();
+        const timeoutMs = (
+          action === 'uploadClinicalInsightImage' ||
+          action === 'uploadLearningResource' ||
+          action === 'uploadNursingReferenceResource' ||
+          action === 'indexNursingReferenceResource'
+        ) ? 120000 : action === 'runGeminiMaterialReviewBatch'
+          ? 150000 : action === 'reindexLearningResource'
+          ? 180000 : action === 'generateCNEQuestions'
+          ? (params?.phase === 'PLAN' ? 150000 : 305000) : 45000;
+        timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'text/plain;charset=utf-8'
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+
+        if (timeoutId) clearTimeout(timeoutId);
+        timeoutId = undefined;
+
+        if (response.ok) {
+          const result = await response.json();
+
+          if (result?.errorCode === 'SERVER_BUSY' && busyAttempt < maxServerBusyRetries) {
+            const baseDelayMs = 180 * Math.pow(2, busyAttempt);
+            const jitterMs = Math.floor(Math.random() * 180);
+            await new Promise(resolve => setTimeout(resolve, baseDelayMs + jitterMs));
+            continue;
+          }
+
+          // Check for session expiry/invalid token
+          if (result.errorCode === 'UNAUTHORIZED' && session) {
+            this.logout();
+          }
+          // Any successful CNE mutation invalidates shared, personally scoped data.
+          // This is intentionally conservative: stale attendance / scores are worse
+          // than an extra read after an edit. A mutating getQRToken is included.
+          const cneMutation = /^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete|reindex)/i.test(action) &&
+            /(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action);
+          if (result.success && (cneMutation || action === 'updateArea' || action === 'updateTeachingMode' ||
+              (action === 'getQRToken' && !params.checkOnly))) {
+            this.invalidateCache('getCNERecords');
+          }
+          if (result.success && result.data && isPublicCacheableAction(action)) {
+            try {
+              localStorage.setItem(`cne_cache_${action}`, JSON.stringify(result.data));
+            } catch (e) {}
+          }
+          return result as ApiResponse<T>;
+        }
+
+        // Only explicitly allowlisted public CMS actions may fall back to cached browser data
+        if (isPublicCacheableAction(action)) {
+          console.warn(`[CNE Service] HTTP ${response.status} on ${action}. Serving cached public dataset.`);
+          try {
+            const cached = localStorage.getItem(`cne_cache_${action}`);
+            if (cached) {
+              return { success: true, data: JSON.parse(cached), message: 'Loaded from local cache' } as ApiResponse<T>;
+            }
+          } catch (e) {}
+        }
+
+        return {
+          success: false,
+          errorCode: 'HTTP_ERROR',
+          message: `Server returned HTTP error status ${response.status}. Please check Google Apps Script deployment.`
+        };
+      } catch (err: any) {
+        if (timeoutId) clearTimeout(timeoutId);
+        console.warn(`[CNE Service] Network notice executing ${action} against ${apiUrl}:`, err);
+        const isTimeout = err?.name === 'AbortError';
+
+        // Only explicitly allowlisted public CMS actions may fall back to cached browser data
+        if (isPublicCacheableAction(action)) {
+          try {
+            const cached = localStorage.getItem(`cne_cache_${action}`);
+            if (cached) {
+              return { success: true, data: JSON.parse(cached), message: 'Loaded from local cache' } as ApiResponse<T>;
+            }
+          } catch (e) {}
+        }
+
+        return {
+          success: false,
+          errorCode: 'BACKEND_UNAVAILABLE',
+          message: isTimeout
+            ? 'Backend connection timed out. Please check your internet connection or Google Apps Script performance.'
+            : 'Backend connection is unavailable. Please check your network and Google Apps Script configuration.'
+        };
+      }
+    }
+
+    return {
+      success: false,
+      errorCode: 'SERVER_BUSY',
+      message: 'Server is temporarily busy. Please try again.'
+    };
+  }
+
+  /**
+   * Authentication (Strictly Authoritative Google Apps Script Only)
+   */
+  static async login(employeeId: string, password: string): Promise<ApiResponse<SessionUser>> {
+    const cleanEmpId = (employeeId || '').trim();
+    const cleanPass = (password || '').trim();
+
+    if (!cleanEmpId || !cleanPass) {
+      return { success: false, message: 'Please enter both your Employee ID and Password.' };
+    }
+
+    if (!this.getAppsScriptUrl()) {
+      return {
+        success: false,
+        errorCode: 'BACKEND_NOT_CONFIGURED',
+        message: 'CNE authentication service is not configured. Please contact the system administrator.'
+      };
+    }
+
+    const previousSession = this.getSessionUser();
+    const res = await this.executeAction<SessionUser>('login', {
+      employeeId: cleanEmpId,
+      password: cleanPass
+    });
+
+    if (res.success && isValidAuthenticatedSessionUser(res.data)) {
+      const prevEmpId = previousSession?.employeeId ? previousSession.employeeId.trim().toUpperCase() : '';
+      const nextEmpId = res.data.employeeId.trim().toUpperCase();
+      if (!prevEmpId || prevEmpId !== nextEmpId) {
+        purgeNonPublicCaches();
+      }
+      this.saveSessionUser(res.data);
+      return res;
+    }
+
+    if (res.success && !isValidAuthenticatedSessionUser(res.data)) {
+      return {
+        success: false,
+        errorCode: 'INVALID_SESSION_RESPONSE',
+        message: 'Authentication failed: invalid session response from server.'
+      };
+    }
+
+    return res;
+  }
+
+  static async changePassword(currentPassword: string, newPassword: string): Promise<ApiResponse<SessionUser>> {
+    if (!this.getAppsScriptUrl()) {
+      return {
+        success: false,
+        errorCode: 'BACKEND_NOT_CONFIGURED',
+        message: 'CNE authentication service is not configured. Please contact the system administrator.'
+      };
+    }
+
+    const res = await this.executeAction<SessionUser>('changePassword', {
+      currentPassword,
+      newPassword
+    });
+    if (res.success && isValidAuthenticatedSessionUser(res.data)) {
+      this.saveSessionUser(res.data);
+    }
+    return res;
+  }
+
+  /**
+   * Begin Create / Reset Password flow.
+   * Employee enters only Employee ID; backend resolves the registered email from Officers data.
+   */
+  static async requestPasswordOtp(employeeId: string): Promise<ApiResponse<PasswordOtpRequestData>> {
+    const cleanEmpId = String(employeeId || '').trim().toUpperCase();
+    if (!cleanEmpId) {
+      return { success: false, message: 'Employee ID is required.' };
+    }
+    if (!this.getAppsScriptUrl()) {
+      return {
+        success: false,
+        errorCode: 'BACKEND_NOT_CONFIGURED',
+        message: 'CNE authentication service is not configured. Please contact the system administrator.'
+      };
+    }
+    return this.executeAction<PasswordOtpRequestData>('requestPasswordOtp', {
+      employeeId: cleanEmpId
+    });
+  }
+
+  /**
+   * Verify the 6-digit password-setup OTP returned for a specific challenge.
+   * The resulting short-lived verification token is required to create/reset the password.
+   */
+  static async verifyPasswordOtp(
+    employeeId: string,
+    challengeId: string,
+    otp: string
+  ): Promise<ApiResponse<PasswordOtpVerificationData>> {
+    const cleanEmpId = String(employeeId || '').trim().toUpperCase();
+    const cleanChallengeId = String(challengeId || '').trim();
+    const cleanOtp = String(otp || '').trim();
+
+    if (!cleanEmpId || !cleanChallengeId || !/^\d{6}$/.test(cleanOtp)) {
+      return {
+        success: false,
+        message: 'Employee ID, OTP challenge, and a valid 6-digit verification code are required.'
+      };
+    }
+    if (!this.getAppsScriptUrl()) {
+      return {
+        success: false,
+        errorCode: 'BACKEND_NOT_CONFIGURED',
+        message: 'CNE authentication service is not configured. Please contact the system administrator.'
+      };
+    }
+    return this.executeAction<PasswordOtpVerificationData>('verifyPasswordOtp', {
+      employeeId: cleanEmpId,
+      challengeId: cleanChallengeId,
+      otp: cleanOtp
+    });
+  }
+
+  /**
+   * Create or reset the employee password after registered-email OTP verification.
+   */
+  static async setPasswordWithOtp(
+    employeeId: string,
+    verificationToken: string,
+    newPassword: string
+  ): Promise<ApiResponse<PasswordSetupResult>> {
+    const cleanEmpId = String(employeeId || '').trim().toUpperCase();
+    const cleanVerificationToken = String(verificationToken || '').trim();
+    const password = String(newPassword || '');
+
+    if (!cleanEmpId || !cleanVerificationToken || !password) {
+      return {
+        success: false,
+        message: 'Employee ID, verified OTP session, and new password are required.'
+      };
+    }
+    if (!this.getAppsScriptUrl()) {
+      return {
+        success: false,
+        errorCode: 'BACKEND_NOT_CONFIGURED',
+        message: 'CNE authentication service is not configured. Please contact the system administrator.'
+      };
+    }
+    return this.executeAction<PasswordSetupResult>('setPasswordWithOtp', {
+      employeeId: cleanEmpId,
+      verificationToken: cleanVerificationToken,
+      newPassword: password
+    });
+  }
+
+
+  static async adminResetPassword(targetEmployeeId: string): Promise<ApiResponse> {
+    if (!this.getAppsScriptUrl()) {
+      return {
+        success: false,
+        errorCode: 'BACKEND_NOT_CONFIGURED',
+        message: 'CNE authentication service is not configured. Please contact the system administrator.'
+      };
+    }
+    return this.executeAction('adminResetPassword', { targetEmployeeId });
+  }
+
+  static logout() {
+    clearMemoryCache();
+    clearMasterMemoryCache();
+    _cneInterestStatusCache.clear();
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('cne_cache_')) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+    localStorage.removeItem(STORAGE_KEYS.SESSION);
+  }
+
+  static getSessionUser(): SessionUser | null {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.SESSION);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (isValidAuthenticatedSessionUser(parsed)) {
+          const segments = String(parsed.token).split(':');
+          const issued = Number(segments[1]);
+          if (segments.length === 5 && /^[0-9a-f]{32}~[A-Za-z0-9_\-=]+$/.test(segments[2]) &&
+              Number.isSafeInteger(issued) && issued <= Date.now() + 300000 &&
+              Date.now() - issued < 24 * 60 * 60 * 1000) {
+            return parsed;
+          }
+          // Old seven-day tokens need a new login to obtain signed role claims.
+          this.logout();
+          return null;
+        }
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+      }
+    } catch (e) {
+      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      console.error('Failed to parse session user', e);
+    }
+    return null;
+  }
+
+
+  static saveSessionUser(user: SessionUser) {
+    if (!isValidAuthenticatedSessionUser(user)) {
+      return;
+    }
+    const previousSession = this.getSessionUser();
+    const prevEmpId = previousSession?.employeeId ? previousSession.employeeId.trim().toUpperCase() : '';
+    const nextEmpId = user.employeeId.trim().toUpperCase();
+    if (!prevEmpId || prevEmpId !== nextEmpId || previousSession?.token !== user.token) {
+      clearMemoryCache();
+      purgeNonPublicCaches();
+      _cneInterestStatusCache.clear();
+    }
+    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(user));
+  }
+
+  /**
+   * Invalidate cached datasets stored in localStorage
+   */
+  static invalidateCache(actionOrKey?: string) {
+    if (!actionOrKey) clearMemoryCache();
+    else if (['getCNERecords', 'getProgramImpact', 'getWardLevelCneOutcomeReport'].includes(actionOrKey)) {
+      ['getCNEScheduleAll', 'getMyCNERecordsPage', 'getHomeDashboard', 'getCNEActivityProgress',
+       'getCNEParticipants', 'getCNEQuestions', 'getReferenceMaterial', 'getLearningResource'].forEach(invalidateMemoryCache);
+    } else invalidateMemoryCache(actionOrKey);
+    clearMasterMemoryCache(actionOrKey);
+    try {
+      if (!actionOrKey) {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('cne_cache_')) {
+            keysToRemove.push(k);
+          }
+        }
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
+        return;
+      }
+      localStorage.removeItem(`cne_cache_${actionOrKey}`);
+    } catch {}
+  }
+
+  /**
+   * Safe read from local storage cache for instant UI hydration (strictly public allowlisted CMS actions only)
+   */
+  static getCachedData<T = any>(action: string, _specificKey?: string): T | null {
+    if (!isPublicCacheableAction(action)) {
+      return null;
+    }
+    try {
+      const cacheKey = `cne_cache_${action.trim()}`;
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        return JSON.parse(cached) as T;
+      }
+    } catch {
+      // Ignore cache retrieval errors
+    }
+    return null;
+  }
+
+  /**
+   * Master Data APIs
+   */
+  static async getOfficersDropdown(params?: { cneId?: string }): Promise<ApiResponse<Employee[]>> {
+    return this.executeAction<Employee[]>('getOfficersDropdown', params);
+  }
+
+  static async getAreas(forceFresh = false): Promise<ApiResponse<Area[]>> {
+    if (forceFresh) this.invalidateCache('getAreas');
+    const now = Date.now();
+    if (_cachedAreasMem && _cachedAreasMem.expiresAt > now) {
+      return { success: true, data: _cachedAreasMem.data.map((a) => ({ ...a })) };
+    }
+    if (_inFlightAreasPromise) {
+      return _inFlightAreasPromise;
+    }
+    _inFlightAreasPromise = this.executeAction<Area[]>('getAreas', forceFresh ? { forceFresh: true } : undefined)
+      .then((res) => {
+        if (res.success && Array.isArray(res.data)) {
+          _cachedAreasMem = {
+            data: res.data.map((a) => ({ ...a })),
+            expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
+          };
+        }
+        return res;
+      })
+      .finally(() => {
+        _inFlightAreasPromise = null;
+      });
+    return _inFlightAreasPromise;
+  }
+
+  static async addArea(name: string): Promise<ApiResponse> {
+    const res = await this.executeAction('addArea', { name });
+    if (res.success) {
+      this.invalidateCache('getAreas');
+      if (Array.isArray(res.data)) {
+        _cachedAreasMem = {
+          data: res.data.map((a: Area) => ({ ...a })),
+          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
+        };
+      }
+    }
+    return res;
+  }
+
+  static async updateArea(oldName: string, name: string, status: 'ACTIVE' | 'INACTIVE'): Promise<ApiResponse> {
+    const res = await this.executeAction('updateArea', { oldName, name, status });
+    if (res.success) {
+      this.invalidateCache('getAreas');
+      // Renaming an Area also updates CNE_Schedule and Role rows on the server.
+      // Drop shared Calendar/Schedule, personalized records, Home and Progress
+      // immediately instead of waiting for their browser-memory TTLs.
+      this.invalidateCache('getCNERecords');
+      if (Array.isArray(res.data)) {
+        _cachedAreasMem = {
+          data: res.data.map((a: Area) => ({ ...a })),
+          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
+        };
+      }
+    }
+    return res;
+  }
+
+  static async getKayakalpModules(forceFresh = false): Promise<ApiResponse<KayakalpModule[]>> {
+    if (forceFresh) this.invalidateCache('getKayakalpModules');
+    if (_cachedKayakalpModules && _cachedKayakalpModules.expiresAt > Date.now()) {
+      return { success:true, data:_cachedKayakalpModules.data.map(m=>({...m})) };
+    }
+    if (_inFlightKayakalpModules) return _inFlightKayakalpModules;
+    _inFlightKayakalpModules = this.executeAction<KayakalpModule[]>('getKayakalpModules')
+      .then(res => {
+        if (res.success && Array.isArray(res.data)) {
+          _cachedKayakalpModules = {data:res.data.map(m=>({...m})),expiresAt:Date.now()+MASTER_MEMORY_TTL_MS};
+        }
+        return res;
+      }).finally(() => { _inFlightKayakalpModules = null; });
+    return _inFlightKayakalpModules;
+  }
+
+  static async addKayakalpModule(name:string):Promise<ApiResponse<KayakalpModule[]>> {
+    const res=await this.executeAction<KayakalpModule[]>('addKayakalpModule',{name});
+    if(res.success)this.invalidateCache('getKayakalpModules');
+    return res;
+  }
+
+  static async updateKayakalpModule(id:string,name:string,status:'ACTIVE'|'INACTIVE',displayOrder:number):Promise<ApiResponse<KayakalpModule[]>> {
+    const res=await this.executeAction<KayakalpModule[]>('updateKayakalpModule',{id,name,status,displayOrder});
+    if(res.success)this.invalidateCache('getKayakalpModules');
+    return res;
+  }
+
+  static async getTeachingModes(): Promise<ApiResponse<TeachingMode[]>> {
+    const now = Date.now();
+    if (_cachedTeachingModesMem && _cachedTeachingModesMem.expiresAt > now) {
+      return { success: true, data: _cachedTeachingModesMem.data.map((m) => ({ ...m })) };
+    }
+    if (_inFlightTeachingModesPromise) {
+      return _inFlightTeachingModesPromise;
+    }
+    _inFlightTeachingModesPromise = this.executeAction<TeachingMode[]>('getTeachingModes')
+      .then((res) => {
+        if (res.success && Array.isArray(res.data)) {
+          _cachedTeachingModesMem = {
+            data: res.data.map((m) => ({ ...m })),
+            expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
+          };
+        }
+        return res;
+      })
+      .finally(() => {
+        _inFlightTeachingModesPromise = null;
+      });
+    return _inFlightTeachingModesPromise;
+  }
+
+  static async addTeachingMode(name: string): Promise<ApiResponse> {
+    const res = await this.executeAction('addTeachingMode', { name });
+    if (res.success) {
+      this.invalidateCache('getTeachingModes');
+      if (Array.isArray(res.data)) {
+        _cachedTeachingModesMem = {
+          data: res.data.map((m: TeachingMode) => ({ ...m })),
+          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
+        };
+      }
+    }
+    return res;
+  }
+
+  static async updateTeachingMode(oldName: string, name: string, status: 'ACTIVE' | 'INACTIVE'): Promise<ApiResponse> {
+    const res = await this.executeAction('updateTeachingMode', { oldName, name, status });
+    if (res.success) {
+      this.invalidateCache('getTeachingModes');
+      this.invalidateCache('getCNERecords');
+      if (Array.isArray(res.data)) {
+        _cachedTeachingModesMem = {
+          data: res.data.map((m: TeachingMode) => ({ ...m })),
+          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
+        };
+      }
+    }
+    return res;
+  }
+
+  static async getRoles(): Promise<ApiResponse<RoleMapping[]>> {
+    const res = await this.executeAction<RoleMapping[]>('getRoles');
+    if (res.success && Array.isArray(res.data)) {
+      res.data = res.data.map((r: any) => {
+        let assignedAreas: string[] = [];
+        if (Array.isArray(r.assignedAreas) && r.assignedAreas.length > 0) {
+          assignedAreas = r.assignedAreas.map((a: any) => String(a).trim()).filter(Boolean);
+        } else {
+          const raw = r.area || r.departmentarea || r.department || r.ward || '';
+          if (typeof raw === 'string' && raw.trim()) {
+            assignedAreas = raw.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+          }
+        }
+        const cleanAreas = Array.from(new Set(assignedAreas));
+        const rawRole = (r.role || 'EMPLOYEE') as UserRole;
+        const effectiveRole: UserRole = rawRole; // Assigned wards do not grant AREA_INCHARGE privileges.
+        return {
+          ...r,
+          employeeId: String(r.employeeId || '').trim(),
+          role: effectiveRole,
+          assignedAreas: cleanAreas,
+          area: cleanAreas.join(', ') || r.area || ''
+        };
+      });
+    }
+    return res;
+  }
+
+  static async updateRole(
+    employeeId: string,
+    role: UserRole,
+    assignedAreasOrArea?: string[] | string,
+    name?: string,
+    designation?: string
+  ): Promise<ApiResponse> {
+    const rawAreas: string[] = Array.isArray(assignedAreasOrArea)
+      ? assignedAreasOrArea.map((s) => String(s).trim()).filter(Boolean)
+      : (typeof assignedAreasOrArea === 'string' && assignedAreasOrArea.trim()
+          ? assignedAreasOrArea.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean)
+          : []);
+
+    // For ADMIN, assignedAreas should be empty; for non-admin, keep assigned areas
+    const assignedAreas = role === 'ADMIN' ? [] : rawAreas;
+    const effectiveRole: UserRole = role; // Only the explicit role selection grants management authority.
+    const areaString = assignedAreas.join(', ');
+
+    const res = await this.executeAction('updateRole', {
+      employeeId,
+      role: effectiveRole,
+      assignedAreas,
+      area: areaString,
+      department: areaString,
+      name,
+      designation
+    });
+
+    if (res.success) {
+      try {
+        localStorage.removeItem('cne_cache_getRoles');
+      } catch {}
+    }
+
+    return res;
+  }
+
+  /**
+   * Unified Authoritative CNE APIs (Operating on 'CNE Schedule')
+   */
+  static async getCNERecords(params?: { status?: string; cneType?: string; area?: string; myRecordsOnly?: boolean; scope?: string }): Promise<ApiResponse<CNERecord[]>> {
+    return this.executeAction<CNERecord[]>('getCNERecords', params);
+  }
+
+  /** Personal completed CNE history: authorized server filtering, page and full-filter totals. */
+  static async getMyCNERecordsPage(params: {page:number;pageSize?:number;search?:string;fromDate?:string;toDate?:string}): Promise<ApiResponse<{
+    records:CNERecord[];total:number;page:number;pageSize:number;hasMore:boolean;participantSeconds:number;resourcePersonSeconds:number
+  }>> {
+    return this.cachedRead<{records:CNERecord[];total:number;page:number;pageSize:number;hasMore:boolean;participantSeconds:number;resourcePersonSeconds:number}>('getMyCNERecordsPage', params, 2 * 60 * 1000);
+  }
+
+
+  /** Admin-only, reporting-period aggregates. Never persists employee-level data in browser storage. */
+  static async getCNEAnalytics(params: {fromDate: string; toDate: string; search?: string; includeEmployees?: boolean}): Promise<ApiResponse<CNEAnalytics>> {
+    return this.executeAction<CNEAnalytics>('getCNEAnalytics', params);
+  }
+
+  /** Admin-only multi-CNE selection options. Never stored in persistent browser storage. */
+  static async getCNEAttendanceSessions(params?: {
+    snapshot?: boolean; page?: number; pageSize?: number;
+    search?: string; cneType?: string; area?: string; mode?: string;
+    resourcePerson?: string; fromDate?: string; toDate?: string;
+    status?: 'Completed' | 'Scheduled' | 'ALL';
+  }): Promise<ApiResponse<CNEAttendanceSessionsResult>> {
+    // Completed-only metadata; browser-memory cache is scoped to the signed-in
+    // session, never localStorage. Explicit Refresh or mutations invalidate it.
+    return this.cachedRead<CNEAttendanceSessionsResult>('getCNEAttendanceSessions', params || {}, 2 * 60 * 1000);
+  }
+
+  /** Admin-only confirmed-attendance frequencies across explicit CNE IDs. */
+  static async getCNEAttendanceAnalysis(params: {
+    cneIds: string[]; page?: number; pageSize?: number;
+    participantSearch?: string; minAttended?: number; maxAttended?: number;
+    attendanceSource?: string; snapshot?: boolean;
+  }): Promise<ApiResponse<CNEAttendanceAnalysisResult>> {
+    // Only bounded snapshots are cached, in signed-in browser memory. The
+    // existing page-based endpoint remains available for older callers.
+    if (params.snapshot === true)
+      return this.cachedRead<CNEAttendanceAnalysisResult>('getCNEAttendanceAnalysis', params, 2 * 60 * 1000);
+    return this.executeAction<CNEAttendanceAnalysisResult>('getCNEAttendanceAnalysis', params);
+  }
+
+  /** Admin-only, read-only Deleted CNE Archive. Never caches personal results. */
+  static async getDeletedCNEArchivePage(params: {
+    page: number; pageSize?: number; snapshot?: boolean; search?: string; cneType?: string;
+    area?: string; originalStatus?: string; deletedFrom?: string; deletedTo?: string;
+  }): Promise<ApiResponse<DeletedCNEArchivePage>> {
+    return this.executeAction<DeletedCNEArchivePage>('getDeletedCNEArchivePage', params);
+  }
+
+  static async getDeletedCNEArchiveDetails(params: {
+    cneId: string; participantPage?: number; participantPageSize?: number;
+  }): Promise<ApiResponse<DeletedCNEArchiveDetails>> {
+    return this.executeAction<DeletedCNEArchiveDetails>('getDeletedCNEArchiveDetails', params);
+  }
+
+  // Schedule-specific server-side status/date/search and historical pagination.
+  // These identity-scoped responses are never stored in localStorage.
+  static async getCNESchedulePage(params: {
+    status: 'Scheduled' | 'Completed' | 'Canceled' | 'ALL';
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): Promise<ApiResponse<{ records: CNERecord[]; total: number; page: number; pageSize: number; hasMore: boolean }>> {
+    return this.executeAction('getCNESchedulePage', params);
+  }
+
+  /** One short-lived authorized Schedule dataset shared in browser RAM across views; never persisted. */
+  static async getCNEScheduleAll(forceFresh = false): Promise<ApiResponse<{records: CNERecord[]; total: number}>> {
+    return this.cachedRead<{records:CNERecord[];total:number}>('getCNEScheduleAll', {}, 3 * 60 * 1000, forceFresh);
+  }
+
+  static async getCNECalendarMonth(year: number, month: number): Promise<ApiResponse<CNERecord[]>> {
+    return this.executeAction<CNERecord[]>('getCNECalendarMonth', { year, month });
+  }
+
+  static async getCNEScheduleById(cneId: string): Promise<ApiResponse<CNERecord>> {
+    return this.executeAction('getCNEScheduleById', { cneId });
+  }
+
+  static async createCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
+    const res = await this.executeAction<{ cneId: string }>('createCNE', cneData);
+    if (res.success) {
+      this.invalidateCache('getCNERecords');
+      this.invalidateCache('getProgramImpact');
+      this.invalidateCache('getCNEAttendanceSessions');
+      this.invalidateCache('getCNEAttendanceAnalysis');
+    }
+    return res;
+  }
+
+  static async addUnscheduledCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
+    return this.createCNE({ ...cneData, isUnscheduled: true, status: 'Completed' });
+  }
+
+  static async updateCNE(cneId: string, cneData: Partial<CNERecord>): Promise<ApiResponse> {
+    const res = await this.executeAction('updateCNE', { ...cneData, cneId });
+    if (res.success) {
+      this.invalidateCache('getCNERecords');
+      this.invalidateCache('getProgramImpact');
+      this.invalidateCache('getCNEAttendanceSessions');
+      this.invalidateCache('getCNEAttendanceAnalysis');
+    }
+    return res;
+  }
+
+
+
+  static async getWardStaffCounts(): Promise<ApiResponse<Record<string, number | null>>> {
+    return this.executeAction<Record<string, number | null>>('getWardStaffCounts');
+  }
+
+  static async getWardLevelScheduleSubmissionStatus(
+    submissionId: string
+  ): Promise<ApiResponse<{ status: 'COMMITTED' | 'NOT_FOUND' | 'IN_PROGRESS'; count?: number; createdIds?: string[]; recovered?: boolean }>> {
+    const res = await this.executeAction<{ status: 'COMMITTED' | 'NOT_FOUND' | 'IN_PROGRESS'; count?: number; createdIds?: string[]; recovered?: boolean }>('getWardLevelScheduleSubmissionStatus', { submissionId });
+    if (res.success && res.data?.status === 'COMMITTED') {
+      this.invalidateCache('getCNERecords');
+      this.invalidateCache('getProgramImpact');
+      this.invalidateCache('getWardLevelCneOutcomeReport');
+      this.invalidateCache('getCNEAttendanceSessions');
+      this.invalidateCache('getCNEAttendanceAnalysis');
+    }
+    return res;
+  }
+
+  static async addWardLevelSchedule(
+    schedules: any[],
+    submissionId: string
+  ): Promise<ApiResponse<{ count: number; createdIds: string[]; createdClasses?: string[]; recovered?: boolean; status?: string }>> {
+    const res = await this.executeAction<{ count: number; createdIds: string[]; createdClasses?: string[]; recovered?: boolean; status?: string }>('addWardLevelSchedule', {
+      schedules,
+      submissionId
+    });
+    if (res.success) {
+      this.invalidateCache('getCNERecords');
+      this.invalidateCache('getProgramImpact');
+      this.invalidateCache('getWardLevelCneOutcomeReport');
+      this.invalidateCache('getCNEAttendanceSessions');
+      this.invalidateCache('getCNEAttendanceAnalysis');
+    }
+    return res;
+  }
+
+  static async setupAndVerifyCNESheets(): Promise<ApiResponse<{ results?: Record<string, string>; auditReport?: SheetAuditItem[] }> & { auditReport?: SheetAuditItem[] }> {
+    return this.executeAction('setupAndVerifyCNESheets');
+  }
+
+  /**
+   * Gallery & Drive Images
+   */
+  static async getGallery(): Promise<ApiResponse<GalleryItem[]>> {
+    return this.executeAction<GalleryItem[]>('getGallery');
+  }
+
+  static async uploadImage(
+    base64Image: string,
+    title: string,
+    description?: string,
+    date?: string
+  ): Promise<ApiResponse<{ id: string; imageUrl: string; fileId?: string }>> {
+    return this.executeAction('uploadImage', { base64Image, title, description, date });
+  }
+
+  static async updateGalleryItem(id: string, data: Partial<GalleryItem>): Promise<ApiResponse> {
+    return this.executeAction('updateGalleryItem', { id, ...data });
+  }
+
+  static async deleteGalleryItem(id: string): Promise<ApiResponse> {
+    return this.executeAction('deleteGalleryItem', { id });
+  }
+
+  /**
+   * News & Events APIs
+   */
+  static async getNewsEvents(): Promise<ApiResponse<NewsEventItem[]>> {
+    return this.executeAction<NewsEventItem[]>('getNewsEvents');
+  }
+
+  static async addNewsEvent(item: Partial<NewsEventItem>): Promise<ApiResponse<{ id: string }>> {
+    const res = await this.executeAction<{ id: string }>('addNewsEvent', item);
+    if (res.success) {
+      this.invalidateCache('getNewsEvents');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  static async updateNewsEvent(id: string, data: Partial<NewsEventItem>): Promise<ApiResponse> {
+    const res = await this.executeAction('updateNewsEvent', { id, ...data });
+    if (res.success) {
+      this.invalidateCache('getNewsEvents');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  static async deleteNewsEvent(id: string): Promise<ApiResponse> {
+    const res = await this.executeAction('deleteNewsEvent', { id });
+    if (res.success) {
+      this.invalidateCache('getNewsEvents');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  /**
+   * Chairperson photo (public read-only; source is CHAIRPERSON_PHOTO Script Property)
+   */
+  static async getChairpersonPhoto(): Promise<ApiResponse<{ photoUrl: string }>> {
+    return this.executeAction<{ photoUrl: string }>('getChairpersonPhoto');
+  }
+
+  /**
+   * CNE Coordinator Desk APIs
+   */
+  static async getCoordinatorDesk(): Promise<ApiResponse<CoordinatorDeskInfo>> {
+    return this.executeAction<CoordinatorDeskInfo>('getCoordinatorDesk');
+  }
+
+  static async updateCoordinatorDesk(data: Partial<CoordinatorDeskInfo>): Promise<ApiResponse<CoordinatorDeskInfo>> {
+    const res = await this.executeAction<CoordinatorDeskInfo>('updateCoordinatorDesk', data);
+    if (res.success) {
+      this.invalidateCache('getCoordinatorDesk');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  /**
+   * Quick Links APIs
+   */
+  static async getQuickLinks(): Promise<ApiResponse<QuickLinkItem[]>> {
+    return this.executeAction<QuickLinkItem[]>('getQuickLinks');
+  }
+
+  static async addQuickLink(item: Partial<QuickLinkItem>): Promise<ApiResponse<{ id: string }>> {
+    const res = await this.executeAction<{ id: string }>('addQuickLink', item);
+    if (res.success) {
+      this.invalidateCache('getQuickLinks');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  static async updateQuickLink(id: string, data: Partial<QuickLinkItem>): Promise<ApiResponse> {
+    const res = await this.executeAction('updateQuickLink', { id, ...data });
+    if (res.success) {
+      this.invalidateCache('getQuickLinks');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  static async deleteQuickLink(id: string): Promise<ApiResponse> {
+    const res = await this.executeAction('deleteQuickLink', { id });
+    if (res.success) {
+      this.invalidateCache('getQuickLinks');
+      // The Home bootstrap embeds this content as well as the standalone API.
+      this.invalidateCache('getHomeDashboard');
+    }
+    return res;
+  }
+
+  /**
+   * Optimized home bootstrap: one Apps Script request returns all homepage datasets.
+   * This avoids multiple network round-trips / Apps Script executions on first render.
+   */
+  static async getHomeDashboard(forceFresh = false): Promise<ApiResponse<HomeDashboardData>> {
+    // A user-triggered refresh bypasses both browser memory and the backend's
+    // short-lived Program Impact cache. Normal navigation keeps both caches.
+    const res = await this.cachedRead<HomeDashboardData>(
+      'getHomeDashboard', {}, 2 * 60 * 1000, forceFresh,
+      forceFresh ? { forceFresh: true } : undefined
+    );
+    // Home already has a lightweight server bootstrap. Reuse the shared CNE
+    // records if Calendar/Schedule loaded them, without initiating an extra API.
+    const schedule = this.getSharedSchedule();
+    if (res.success && res.data && schedule) {
+      const today = getIndiaTodayIsoDate();
+      const relevant = schedule.filter((r) => String(r.status || '').toLowerCase() === 'scheduled' &&
+        String(r.fromDate || r.date || '').slice(0, 10) === today);
+      // The server supplies the same scope and today filter. Only replace the
+      // already-loaded schedule preview, not impact aggregates or other content.
+      res.data = { ...res.data, upcomingClasses: relevant };
+    }
+    if (res.success && res.data) {
+      try {
+        localStorage.setItem('cne_cache_getNewsEvents', JSON.stringify(res.data.newsEvents || []));
+        localStorage.setItem('cne_cache_getQuickLinks', JSON.stringify(res.data.quickLinks || []));
+        localStorage.setItem('cne_cache_getCoordinatorDesk', JSON.stringify(res.data.coordinatorDesk || INITIAL_COORDINATOR_DESK));
+      } catch {}
+    }
+    return res;
+  }
+
+  /**
+   * CNE Program Impact (Adaptive: Institutional when unauthenticated, Personal when logged in)
+   */
+  static async getProgramImpact(): Promise<ApiResponse<ProgramImpactStats>> {
+    return this.executeAction<ProgramImpactStats>('getProgramImpact');
+  }
+
+
+
+  /**
+   * Part 1C: Authoritative Google Apps Script Gemini MCQ Generation
+   * Invokes Gemini directly inside Google Apps Script using UrlFetchApp.
+   * Atomically checks quota, retrieves evidence, generates 5 MCQs, persists them, and commits quota.
+   */
+  static async searchCNEReferenceQuestions(cneId: string, searchConcept?: string): Promise<ApiResponse<CNEReferenceBankItem[]>> {
+    return this.executeAction<CNEReferenceBankItem[]>('searchCNEReferenceQuestions',{cneId, searchConcept:searchConcept?.trim() || ''});
+  }
+  static async importCNEReferenceQuestion(cneId:string, questionId:string): Promise<ApiResponse<{questionId:string;sourceQuestionId:string;isFinalized:boolean}>> {
+    return this.executeAction('importCNEReferenceQuestion',{cneId,questionId,confirmReview:true});
+  }
+
+  static async uploadCNEQuestionImage(params: {cneId:string;mimeType:string;base64Data:string}): Promise<ApiResponse<{imageFileId:string;mimeType:string}>> {
+    return this.executeAction('uploadCNEQuestionImage', params);
+  }
+  static async getCNEQuestionImage(params: {cneId:string;questionId?:string;sourceQuestionId?:string;qrToken?:string;participantVerificationToken?:string}): Promise<ApiResponse<{mimeType:string;base64Data:string}>> {
+    return this.executeAction('getCNEQuestionImage', params);
+  }
+
+  static async generateCNEQuestions(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
+    return this.executeAction<CNEQuestion[]>('generateCNEQuestions', { cneId });
+  }
+
+  // Planning and final generation are deliberately separate network requests.
+  // The server holds the reservation/blueprint; the client never supplies evidence,
+  // answer keys, or the quota reservation token for a resumed job.
+  static async planCNEAiGeneration(cneId: string, selectedMaterialImageIds: string[] = []): Promise<ApiResponse<{phase: string}>> {
+    return this.executeAction<{phase: string}>('generateCNEQuestions', {cneId, phase: 'PLAN', selectedMaterialImageIds});
+  }
+
+  static async finishCNEAiGeneration(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
+    return this.executeAction<CNEQuestion[]>('generateCNEQuestions', {cneId, phase: 'FINISH'});
+  }
+
+  static async getCNEAiJobStatus(cneId: string): Promise<ApiResponse<{state:string; updatedAt?:number; message?:string; canResume?:boolean; lastErrorCode?:string}>> {
+    return this.executeAction('getCNEAiJobStatus', {cneId});
+  }
+
+  static async getCNEAiMaterialStatus(cneId: string): Promise<ApiResponse<{cneId: string; hasOwnMaterial: boolean; status: string; message: string; indexCount: number; warningCount?:number; excludedCount?:number; fidelityWarnings?:string;reviewedCount?:number;totalChunks?:number;flaggedCount?:number;reviewFlagDetails?:string}>> {
+    return this.executeAction('getCNEAiMaterialStatus', { cneId });
+  }
+
+  static async extractCNEMaterialImages(cneId: string): Promise<ApiResponse<{imageCount:number;warnings:string[];sourceDriveFileId:string}>> {
+    return this.executeAction('extractCNEMaterialImages', {cneId,uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'});
+  }
+
+  static async getCNEAiMaterialImages(cneId: string): Promise<ApiResponse<{images:{imageFileId:string;sourcePage:number;imageKind:string;caption:string;mimeType:string;size:number}[];sourceDriveFileId:string;materialReady:boolean}>> {
+    return this.executeAction('getCNEAiMaterialImages',{cneId});
+  }
+
+  static async getCNEAiMaterialImage(cneId: string,imageFileId:string): Promise<ApiResponse<{mimeType:string;base64Data:string}>> {
+    return this.executeAction('getCNEAiMaterialImage',{cneId,imageFileId});
+  }
+
+  static async reindexLearningResource(cneId: string, uploaderResponsibilityAccepted: boolean): Promise<ApiResponse<{chunksCount?: number; indexingStatus?: 'SUCCESS'|'PENDING'; reviewedCount?:number; totalChunks?:number; warningCount?: number; excludedCount?: number; fidelityWarnings?: string[]; fileId?:string; indexedAt?:string}>> {
+    return this.executeAction('reindexLearningResource', { cneId, requireGeminiReview:true,
+      uploaderDeclaration: uploaderResponsibilityAccepted ? 'I_ACCEPT_RESPONSIBILITY' : undefined });
+  }
+
+  static async runGeminiMaterialReviewBatch(cneId:string, expectedFileId?:string,expectedIndexedAt?:string): Promise<ApiResponse<MaterialReviewBatch>> {
+    return this.executeAction('runGeminiMaterialReviewBatch',{cneId,expectedFileId,expectedIndexedAt});
+  }
+
+  /** Each request is an independent, bounded execution. Only the server advances
+   * the persistent model cursor. Never retry an uncertain transport outcome blindly. */
+  static async completeCNEMaterialTextReview(cneId:string,onProgress?:(done:number,total:number)=>void,onDetail?:(progress:ProcessingProgress)=>void,source?:{fileId?:string;indexedAt?:string}): Promise<ApiResponse<MaterialReviewBatch>> {
+    let active=true, expectedFileId=source?.fileId, expectedIndexedAt=source?.indexedAt, polling=false, latest=0, reviewed=0;
+    const report=(done:number,total:number)=>{reviewed=Math.max(reviewed,done);onProgress?.(reviewed,total);};
+    const started=Date.now();
+    const poll=async()=>{
+      if(!active||polling||!onDetail)return;
+      polling=true;
+      try {
+        const res=await this.getCNEAiGenerationProgress(cneId,'MATERIAL_INDEXING');
+        const p=res.data;
+        if(active&&res.success&&p&&Number(p.updatedAt||0)>=started&&Number(p.updatedAt||0)>=latest&&(!expectedFileId||p.fileId===expectedFileId)&&(!expectedIndexedAt||p.indexedAt===expectedIndexedAt)){
+          latest=Number(p.updatedAt||0);onDetail(p);
+          if(typeof p.reviewedCount==='number'&&typeof p.totalChunks==='number')report(p.reviewedCount,p.totalChunks);
+        }
+      }catch(e){/* Progress reads are advisory. */}finally{polling=false;}
+    };
+    const timer=setInterval(()=>{void poll();},4500);
+    try {
+      for(let n=0;n<250;n++){
+        const result=await this.runGeminiMaterialReviewBatch(cneId,expectedFileId,expectedIndexedAt);
+        if(!result.success)return result;
+        const info=result.data;
+        if(!info)return {success:false,errorCode:'AI_INDEX_INVALID_RESPONSE',message:'Material review returned no progress information.'};
+        expectedFileId=info.fileId||expectedFileId;expectedIndexedAt=info.indexedAt||expectedIndexedAt;
+        report(info.reviewedCount,info.totalChunks);
+        if(info.progress&&Number(info.progress.updatedAt||0)>=latest&&info.progress.fileId===expectedFileId&&info.progress.indexedAt===expectedIndexedAt){latest=Number(info.progress.updatedAt||0);onDetail?.(info.progress);}
+        if(info.done){
+          if(info.status!=='SUCCESS')return {success:false,errorCode:'GEMINI_CLINICAL_CONTENT_UNCERTAIN',message:result.message||'Gemini found uncertain material. Please upload a clearer file.',data:info};
+          return result;
+        }
+        // Long provider cooldowns remain persisted server-side; user can resume
+        // later instead of keeping a modal running indefinitely.
+        const wait=Math.max(0,Number(info.retryDelayMs)||0);
+        if(wait>60000)return {success:false,errorCode:'AI_RATE_LIMITED',message:'Gemini requested a longer cooldown. Reviewed chunks and the next model are saved. Resume later.',data:info};
+        if(wait)await new Promise<void>(resolve=>setTimeout(resolve,wait+100));
+      }
+      return {success:false,errorCode:'AI_INDEX_BATCH_LIMIT',message:'Material review requires more batches than expected. The saved progress is preserved.'};
+    } finally{active=false;clearInterval(timer);}
+  }
+
+  static async getCNEAiGenerationProgress(cneId: string,operation:'AI_QUESTION_GENERATION'|'MATERIAL_INDEXING'='AI_QUESTION_GENERATION'): Promise<ApiResponse<ProcessingProgress>> {
+    return this.executeAction('getCNEAiGenerationProgress', { cneId,operation });
+  }
+
+  /**
+   * AI Quota Lifecycle & Concurrency APIs (Authoritative Google Apps Script)
+   */
+  static async getAiQuota(cneId: string): Promise<ApiResponse<CNEAiQuotaInfo>> {
+    return this.executeAction<CNEAiQuotaInfo>('getAiQuota', { cneId });
+  }
+
+  /**
+   * Topic Reference Material APIs
+   */
+  static async saveReferenceMaterial(params: {
+    cneId: string;
+    unifiedContent?: string;
+    referenceText?: string;
+    linkUrl?: string;
+    syllabus?: string;
+  }): Promise<ApiResponse> {
+    return this.executeAction('saveReferenceMaterial', params);
+  }
+
+  static async getReferenceMaterial(cneId: string): Promise<ApiResponse<CNEReferenceMaterial>> {
+    return this.cachedRead<CNEReferenceMaterial>('getReferenceMaterial', { cneId }, 3 * 60 * 1000);
+  }
+
+  /**
+   * Upload CNE Learning Resource File (PDF, DOC, DOCX, PPT or PPTX; maximum 5 MB)
+   */
+  static async uploadLearningResource(params: {
+    cneId: string;
+    base64Data: string;
+    fileName: string;
+    fileType?: string;
+    extension?: string;
+    unifiedContent?: string;
+    referenceText?: string;
+    deferIndexing?: boolean;
+    uploaderDeclaration: 'I_ACCEPT_RESPONSIBILITY';
+  }): Promise<ApiResponse<CNELearningResourceMetadata>> {
+    return this.executeAction<CNELearningResourceMetadata>('uploadLearningResource', params);
+  }
+
+  /**
+   * Retrieve metadata for uploaded CNE learning resource
+   */
+  static async getLearningResource(cneId: string): Promise<ApiResponse<CNELearningResourceMetadata>> {
+    return this.cachedRead<CNELearningResourceMetadata>('getLearningResource', { cneId }, 3 * 60 * 1000);
+  }
+
+  /**
+   * Authoritatively and securely delete uploaded Learning Resource file and metadata
+   */
+  static async deleteLearningResource(cneId: string): Promise<ApiResponse<{
+    cneId: string;
+    deletedFileId: string;
+    deletedFileName: string;
+    updatedAt: string;
+    updatedBy: string;
+  }>> {
+    return this.executeAction<{
+      cneId: string;
+      deletedFileId: string;
+      deletedFileName: string;
+      updatedAt: string;
+      updatedBy: string;
+    }>('deleteLearningResource', { cneId });
+  }
+
+
+
+  /**
+   * Phase 3: List all CNE Learning Resources available to authenticated user
+   */
+  static async listLearningResources(): Promise<ApiResponse<CNELearningResourceMetadata[]>> {
+    return this.executeAction<CNELearningResourceMetadata[]>('listLearningResources');
+  }
+
+  /**
+   * Phase 3: Authoritatively download / stream Learning Resource file
+   */
+  static async downloadLearningResource(cneId: string): Promise<ApiResponse<{
+    cneId: string;
+    fileName: string;
+    fileType: string;
+    mimeType: string;
+    fileBase64: string;
+  }>> {
+    return this.executeAction<{
+      cneId: string;
+      fileName: string;
+      fileType: string;
+      mimeType: string;
+      fileBase64: string;
+    }>('downloadLearningResource', { cneId });
+  }
+
+  /**
+   * Phase 4B: List all registered nursing reference library resources (Open RN)
+   * and available Drive files in the approved Open RN reference folder.
+   */
+  static async listNursingReferenceResources(): Promise<ApiResponse<{
+    resources: CNENursingReferenceResource[];
+    driveFiles: CNENursingReferenceDriveFile[];
+  }>> {
+    return this.executeAction<{
+      resources: CNENursingReferenceResource[];
+      driveFiles: CNENursingReferenceDriveFile[];
+    }>('listNursingReferenceResources');
+  }
+
+  /**
+   * Phase 4B: Index an approved Open RN nursing reference resource by Drive File ID.
+   * Strictly Admin-only.
+   */
+  // Library PDF browsing/download remains available. Its historical AI indexing
+  // and upload endpoints have been retired; only uploaded CNE material is indexed.
+  static async deleteNursingReferenceResource(params: {
+    driveFileId: string;
+  }): Promise<ApiResponse<{
+    message?: string;
+  }>> {
+    return this.executeAction<{
+      message?: string;
+    }>('deleteNursingReferenceResource', params);
+  }
+
+  /**
+   * Securely download or stream a Nursing Reference Library file.
+   */
+  static async downloadNursingReferenceResource(params: {
+    driveFileId?: string;
+    resourceId?: string;
+  }): Promise<ApiResponse<{
+    resourceId?: string;
+    resourceTitle: string;
+    authorOrganization?: string;
+    fileName: string;
+    fileType: string;
+    mimeType: string;
+    fileBase64: string;
+  }>> {
+    return this.executeAction<{
+      resourceId?: string;
+      resourceTitle: string;
+      authorOrganization?: string;
+      fileName: string;
+      fileType: string;
+      mimeType: string;
+      fileBase64: string;
+    }>('downloadNursingReferenceResource', params);
+  }
+
+  /**
+   * CNE Activity Progress (Real data check across Material, Questions, QR, Participants, Post-Test, Finalization)
+   */
+  static async getCNEActivityProgress(cneId: string, forceFresh = false): Promise<ApiResponse<CNEActivityProgress>> {
+    return this.cachedRead<CNEActivityProgress>('getCNEActivityProgress', { cneId }, 60 * 1000, forceFresh, { cneId, forceFresh });
+  }
+
+  /**
+   * Question Set Management & Locking APIs
+   */
+  static async saveCNEQuestions(params: {
+    cneId: string;
+    questions: CNEQuestion[];
+  }): Promise<ApiResponse<{ totalQuestions: number; finalizedCount: number; readyForPostTest: boolean }>> {
+    return this.executeAction('saveCNEQuestions', params);
+  }
+
+  static async getCNEQuestions(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
+    return this.cachedRead<CNEQuestion[]>('getCNEQuestions', { cneId }, 3 * 60 * 1000);
+  }
+
+  /**
+   * QR Code Generation & Resolution APIs
+   */
+  static async getQRToken(cneId: string, options?: { checkOnly?: boolean }): Promise<ApiResponse<{ hasQR?: boolean; qrToken: string; cneId: string; topic: string; finalizedCount: number }>> {
+    return this.executeAction<{ hasQR?: boolean; qrToken: string; cneId: string; topic: string; finalizedCount: number }>('getQRToken', {
+      cneId,
+      checkOnly: options?.checkOnly ?? false
+    });
+  }
+
+
+
+  /**
+   * Participant Post-Test APIs
+   *
+   * Public QR participants use a two-step email OTP flow:
+   * 1) requestPostTestOtp()
+   *    - INTERNAL: Employee ID -> registered Officers data EmailID
+   *    - EXTERNAL: Name + Email
+   * 2) verifyPostTestOtp()
+   *    -> returns a short-lived CNE-bound participant verification token.
+   *
+   * That token must then be supplied to getPostTestQuestions() and
+   * submitPostTest(). The server remains authoritative for identity, CNE status,
+   * OTP validity, and duplicate-submission protection.
+   */
+  static async requestPostTestOtp(
+    params: PostTestOtpRequest
+  ): Promise<ApiResponse<PostTestOtpRequestData>> {
+    return this.executeAction<PostTestOtpRequestData>('requestPostTestOtp', params);
+  }
+
+  static async verifyPostTestOtp(
+    params: PostTestOtpVerificationRequest
+  ): Promise<ApiResponse<PostTestParticipantVerificationData>> {
+    return this.executeAction<PostTestParticipantVerificationData>('verifyPostTestOtp', params);
+  }
+
+
+  static async getPostTestQuestions(params: {
+    cneId?: string;
+    qrToken?: string;
+    employeeId?: string;
+    participantVerificationToken?: string;
+  }): Promise<ApiResponse<{
+    alreadySubmitted: boolean;
+    submission?: any;
+    recoveredResult?: PostTestSubmissionResult;
+    cneId: string;
+    topic: string;
+    area: string;
+    participantType?: 'INTERNAL' | 'EXTERNAL';
+    participantName?: string;
+    questions?: CNEQuestion[];
+  }>> {
+    return this.executeAction('getPostTestQuestions', params);
+  }
+
+  /** Read-only: result for the OTP-verified or authenticated participant only. */
+  static async getPostTestSubmissionResult(params: {
+    cneId?: string;
+    qrToken?: string;
+    participantVerificationToken?: string;
+  }): Promise<ApiResponse<PostTestSubmissionResult>> {
+    return this.executeAction<PostTestSubmissionResult>('getPostTestSubmissionResult', params);
+  }
+
+  static async submitPostTest(params: {
+    cneId?: string;
+    qrToken?: string;
+    employeeId?: string;
+    participantVerificationToken?: string;
+    answers: Record<string, string>;
+  }): Promise<ApiResponse<PostTestSubmissionResult>> {
+    return this.executeAction<PostTestSubmissionResult>('submitPostTest', params);
+  }
+
+  /**
+   * Participant Management APIs
+   */
+  static async addManualParticipants(params: {
+    cneId: string;
+    reason?: string;
+    participants: Array<{
+      employeeId?: string;
+      name?: string;
+      designation?: string;
+      department?: string;
+      remarks?: string;
+    }>;
+  }): Promise<ApiResponse<{ count?: number; addedCount?: number }>> {
+    const response=await this.executeAction<{ count?: number; addedCount?: number }>('addManualParticipants', params);
+    if(response.success)this.invalidateParticipantViews();
+    return response;
+  }
+
+  static async removeManualParticipant(params: {cneId:string;participantId:string;reason?:string}): Promise<ApiResponse> {
+    const response=await this.executeAction('removeManualParticipant',params);
+    if(response.success)this.invalidateParticipantViews();
+    return response;
+  }
+
+  private static invalidateParticipantViews(): void {
+    ['getCNEParticipants','getCNERecords','getCNESchedulePage','getCNEScheduleAll',
+      'getMyCNERecordsPage','getCNEAnalytics','getCNEAttendanceSessions','getCNEAttendanceAnalysis',
+      'getProgramImpact','getWardLevelCneOutcomeReport'].forEach(
+      action=>this.invalidateCache(action));
+  }
+
+  static async getCNEParticipants(cneId: string): Promise<ApiResponse<CNEParticipantsSummary>> {
+    return this.cachedRead<CNEParticipantsSummary>('getCNEParticipants', { cneId }, 2 * 60 * 1000);
+  }
+
+  /**
+   * CNE Lifecycle Completion & Cancellation APIs
+   */
+  static async finalizeCNE(cneId: string, remarks?: string): Promise<ApiResponse<{ cneId: string }>> {
+    const res = await this.executeAction<{ cneId: string }>('finalizeCNE', { cneId, remarks });
+    if (res.success) {
+      this.invalidateCache('getCNERecords');
+      this.invalidateCache('getProgramImpact');
+      this.invalidateCache('getCNEAttendanceSessions');
+      this.invalidateCache('getCNEAttendanceAnalysis');
+    }
+    return res;
+  }
+
+  static async cancelCNE(cneId: string, remarks?: string): Promise<ApiResponse> {
+    const res = await this.executeAction('cancelCNE', { cneId, remarks });
+    if (res.success) {
+      this.invalidateCache('getCNERecords');
+      this.invalidateCache('getProgramImpact');
+      this.invalidateCache('getCNEAttendanceSessions');
+      this.invalidateCache('getCNEAttendanceAnalysis');
+    }
+    return res;
+  }
+
+  /**
+   * Admin-Only: Delete CNE from active schedule with audit archive
+   */
+  static async deleteCNE(
+    cneId: string,
+    reason: string,
+    confirmationCneId: string
+  ): Promise<ApiResponse<{ cneId?: string }>> {
+    const res = await this.executeAction<{ cneId?: string }>('deleteCNE', {
+      cneId,
+      reason,
+      confirmationCneId
+    });
+    if (res.success) {
+      // Deleting a CNE affects schedule, calendar, My Records, staff hours,
+      // participant counts, analytics and Home. No sensitive data is persisted.
+      this.invalidateParticipantViews();
+      ['getCNECalendarMonth', 'getHomeDashboard', 'getCNEActivityProgress',
+       'getCNERecords', 'getCNEScheduleAll', 'getCNESchedulePage',
+       'getMyCNERecordsPage', 'getProgramImpact', 'getWardLevelCneOutcomeReport',
+       'getCNEAttendanceSessions', 'getCNEAttendanceAnalysis',
+       'getCNEAnalytics', 'getCNEParticipants'].forEach(action => this.invalidateCache(action));
+    }
+    return res;
+  }
+
+  /**
+   * Admin-Only: Ward-Level CNE Outcome Report API
+   */
+  static async getWardLevelCneOutcomeReport(params?: {
+    fromDate?: string;
+    toDate?: string;
+    search?: string;
+    allDates?: boolean;
+  }): Promise<ApiResponse<WardLevelCneOutcomeRow[]>> {
+    return this.executeAction<WardLevelCneOutcomeRow[]>(
+      'getWardLevelCneOutcomeReport',
+      params || {}
+    );
+  }
+
+  /**
+   * CNE Expression of Interest: Register employee interest for upcoming Scheduled CNE
+   */
+  static async registerCneInterest(
+    cneId: string
+  ): Promise<ApiResponse<{ cneId: string; employeeId: string; status: 'INTERESTED'; alreadyRegistered?: boolean }>> {
+    const cleanCneId = String(cneId || '').trim().toUpperCase();
+    const res = await this.executeAction<{ cneId: string; employeeId: string; status: 'INTERESTED'; alreadyRegistered?: boolean }>(
+      'registerCneInterest',
+      { cneId: cleanCneId }
+    );
+    if (res.success) {
+      const session = this.getSessionUser();
+      const empId = session?.employeeId ? session.employeeId.trim().toUpperCase() : '';
+      if (empId) {
+        _cneInterestStatusCache.delete(`${empId}:${cleanCneId}`);
+      }
+    }
+    return res;
+  }
+
+  /**
+   * CNE Expression of Interest: Withdraw employee interest before CNE starts
+   */
+  static async withdrawCneInterest(
+    cneId: string
+  ): Promise<ApiResponse<{ cneId: string; employeeId: string; status: 'WITHDRAWN' }>> {
+    const cleanCneId = String(cneId || '').trim().toUpperCase();
+    const res = await this.executeAction<{ cneId: string; employeeId: string; status: 'WITHDRAWN' }>(
+      'withdrawCneInterest',
+      { cneId: cleanCneId }
+    );
+    if (res.success) {
+      const session = this.getSessionUser();
+      const empId = session?.employeeId ? session.employeeId.trim().toUpperCase() : '';
+      if (empId) {
+        _cneInterestStatusCache.delete(`${empId}:${cleanCneId}`);
+      }
+    }
+    return res;
+  }
+
+  /**
+   * CNE Expression of Interest: Check current authenticated employee's interest status.
+   * Scoped securely to current authenticated employee to prevent cross-account cache leakage.
+   */
+  static async getMyCneInterestStatus(
+    cneId: string,
+    forceFresh = false
+  ): Promise<ApiResponse<CneInterestStatusResponse>> {
+    const session = this.getSessionUser();
+    const empId = session?.employeeId ? session.employeeId.trim().toUpperCase() : '';
+    if (!empId) {
+      return { success: true, data: { status: null, isInterested: false } };
+    }
+    const cleanCneId = String(cneId || '').trim().toUpperCase();
+    const cacheKey = `${empId}:${cleanCneId}`;
+
+    if (!forceFresh && _cneInterestStatusCache.has(cacheKey)) {
+      return { success: true, data: _cneInterestStatusCache.get(cacheKey)! };
+    }
+    const res = await this.executeAction<CneInterestStatusResponse>(
+      'getMyCneInterestStatus',
+      { cneId: cleanCneId }
+    );
+    if (res.success && res.data) {
+      _cneInterestStatusCache.set(cacheKey, res.data);
+    }
+    return res;
+  }
+
+  /**
+   * CNE Expression of Interest: Organizer view of interested staff
+   * Authorized for ADMIN, Area Incharge for concerned area, and assigned Resource Person
+   */
+  static async getCneInterestedParticipants(
+    cneId: string
+  ): Promise<ApiResponse<CneInterestedParticipantsResponse>> {
+    return this.executeAction<CneInterestedParticipantsResponse>(
+      'getCneInterestedParticipants',
+      { cneId }
+    );
+  }
+}
+
+function generateLocalWardLevelCneOutcomeReport(
+  params: Record<string, any> = {}
+): WardLevelCneOutcomeRow[] {
+  // Match the production endpoint: default to the current month in India.
+  const indiaToday = new Date(Date.now() + 330 * 60 * 1000);
+  const monthStart = `${indiaToday.getUTCFullYear()}-${String(indiaToday.getUTCMonth() + 1).padStart(2, '0')}-01`;
+  const monthEnd = `${indiaToday.getUTCFullYear()}-${String(indiaToday.getUTCMonth() + 1).padStart(2, '0')}-${String(new Date(Date.UTC(indiaToday.getUTCFullYear(), indiaToday.getUTCMonth() + 1, 0)).getUTCDate()).padStart(2, '0')}`;
+  const fromFilter = params.allDates === true ? '' : (params.fromDate || (!params.toDate ? monthStart : ''));
+  const toFilter = params.allDates === true ? '' : (params.toDate || (!params.fromDate ? monthEnd : ''));
+  const activeAreas = _inMemoryAreas.filter((a) => a.status === 'ACTIVE').map((a) => a.name);
+  const deptCnes = _inMemoryCNERecords.filter((c) => {
+    const isDept = c.cneType === 'WARD_LEVEL';
+    // Only the authoritative CNE Type determines Ward-Level Outcome eligibility.
+    if (!isDept) return false;
+    const cneDay = (c.fromDate || c.date || '').slice(0, 10);
+    if ((fromFilter || toFilter) && !cneDay) return false;
+    if (fromFilter && cneDay < fromFilter) return false;
+    if (toFilter && cneDay > toFilter) return false;
+    return true;
+  });
+
+  const normalizeKey = (s: string) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const cnesByArea: Record<string, typeof deptCnes> = {};
+  for (const c of deptCnes) {
+    const k = normalizeKey(c.area);
+    if (!cnesByArea[k]) cnesByArea[k] = [];
+    cnesByArea[k].push(c);
+  }
+
+  const rows: WardLevelCneOutcomeRow[] = [];
+  const processedKeys = new Set<string>();
+
+  for (const actName of activeAreas) {
+    const k = normalizeKey(actName);
+    processedKeys.add(k);
+    const list = cnesByArea[k] || [];
+    if (list.length === 0) {
+      rows.push({
+        area: actName,
+        cneId: '',
+        topic: '',
+        status: '',
+        remarks: '',
+        createdByName: '',
+        totalAllottedStaff: null,
+        internalAttendanceCount: null,
+        attendancePercentage: null,
+        postTestOutcomePercentage: null,
+        date: '',
+        activeArea: true
+      });
+    } else {
+      for (const c of list) {
+        const isCancelled = c.status === 'Canceled';
+        const isCompleted = c.status === 'Completed';
+        rows.push({
+          area: c.area,
+          cneId: c.cneId,
+          topic: c.topic,
+          status: c.status,
+          remarks: isCancelled ? (c.adminRemarks || c.remarks || '') : '',
+          createdByName: c.proposedByName || '',
+          totalAllottedStaff: c.totalAllottedStaff ?? null,
+          internalAttendanceCount: isCompleted ? (c.internalAttendanceCount ?? null) : null,
+          attendancePercentage: isCompleted ? (c.attendancePercentage ?? null) : null,
+          postTestOutcomePercentage: isCompleted ? (c.postTestOutcomePercentage ?? null) : null,
+          date: c.fromDate || c.date || '',
+          activeArea: true
+        });
+      }
+    }
+  }
+
+  for (const [k, list] of Object.entries(cnesByArea)) {
+    if (!processedKeys.has(k)) {
+      for (const c of list) {
+        const isCancelled = c.status === 'Canceled';
+        const isCompleted = c.status === 'Completed';
+        rows.push({
+          area: c.area,
+          cneId: c.cneId,
+          topic: c.topic,
+          status: c.status,
+          remarks: isCancelled ? (c.adminRemarks || c.remarks || '') : '',
+          createdByName: c.proposedByName || '',
+          totalAllottedStaff: c.totalAllottedStaff ?? null,
+          internalAttendanceCount: isCompleted ? (c.internalAttendanceCount ?? null) : null,
+          attendancePercentage: isCompleted ? (c.attendancePercentage ?? null) : null,
+          postTestOutcomePercentage: isCompleted ? (c.postTestOutcomePercentage ?? null) : null,
+          date: c.fromDate || c.date || ''
+        });
+      }
+    }
+  }
+
+  return rows;
+}

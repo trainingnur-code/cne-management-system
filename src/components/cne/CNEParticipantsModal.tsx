@@ -1,0 +1,782 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Users,
+  X,
+  Plus,
+  Minus,
+  UserCheck,
+  Loader2,
+  Search,
+  CheckCircle2,
+  AlertCircle, Trash2, ShieldCheck
+} from 'lucide-react';
+import { CNERecord, CNEParticipantsSummary, Employee, SessionUser, CNEParticipant } from '../../types';
+import { ApiService } from '../../services/api';
+import { useToast } from '../Toast';
+import { getCachedOfficers, loadOfficersSingleFlight } from '../../services/officerLoader';
+import { formatCneDateTimeDisplay } from '../../utils';
+
+interface CNEParticipantsModalProps {
+  cne: CNERecord;
+  isAuthorized: boolean;
+  user: SessionUser | null;
+  officersList?: Employee[];
+  onClose: () => void;
+  onUpdated?: () => void;
+}
+
+export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
+  cne,
+  isAuthorized,
+  user,
+  officersList = [],
+  onClose,
+  onUpdated
+}) => {
+  const cneId = cne.cneId || '';
+  const normalizedStatus = String(cne.status || 'Scheduled').trim().toLowerCase();
+  const isSessionClosed = normalizedStatus === 'completed' || normalizedStatus === 'canceled';
+  const isAdmin = user?.role === 'ADMIN';
+  const canModifyAttendance = isAuthorized && normalizedStatus !== 'canceled' &&
+    (normalizedStatus === 'scheduled' || (normalizedStatus === 'completed' && isAdmin));
+
+  const [summary, setSummary] = useState<CNEParticipantsSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [removingParticipant, setRemovingParticipant] = useState<CNEParticipant | null>(null);
+  const [removeReason, setRemoveReason] = useState('');
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [correctionReason, setCorrectionReason] = useState('');
+
+  // Multi-Select Participant State (based on AdminCNEData.tsx pattern)
+  const [isAddingManual, setIsAddingManual] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const participantsRequestRef = useRef(0);
+
+  // Officer list state & loading
+  const [internalOfficers, setInternalOfficers] = useState<Employee[]>(() => {
+    if (officersList && officersList.length > 0) return officersList;
+    const cached = getCachedOfficers();
+    return cached && cached.length > 0 ? cached : [];
+  });
+  const [isOfficersLoading, setIsOfficersLoading] = useState(false);
+  const [officersLoadError, setOfficersLoadError] = useState<string | null>(null);
+
+  // Internal Staff Multi-Select
+  const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
+
+  // External Participants
+  const [externalStaffList, setExternalStaffList] = useState<string[]>([]);
+  const [externalStaffInput, setExternalStaffInput] = useState('');
+
+  const { success, error, warning } = useToast();
+
+  useEffect(() => {
+    setSummary(null);
+    setSearchTerm('');
+    setIsAddingManual(false);
+    setSelectedStaffIds([]);
+    setExternalStaffList([]);
+    setExternalStaffInput('');
+    setStaffSearchQuery('');
+    loadParticipants();
+
+    return () => {
+      participantsRequestRef.current += 1;
+    };
+  }, [cneId]);
+
+  // Sync or lazy load officers when the Add In-Person Attendee form is opened
+  useEffect(() => {
+    if (officersList && officersList.length > 0) {
+      setInternalOfficers(officersList);
+      setIsOfficersLoading(false);
+      setOfficersLoadError(null);
+      return;
+    }
+
+    const cached = getCachedOfficers();
+    if (cached && cached.length > 0) {
+      setInternalOfficers(cached);
+      setIsOfficersLoading(false);
+      setOfficersLoadError(null);
+      return;
+    }
+
+    // Only load if form is opened by an authorized manager/RP and officers are not loaded yet
+    if (isAddingManual && canModifyAttendance) {
+      let cancelled = false;
+      setIsOfficersLoading(true);
+      setOfficersLoadError(null);
+
+      loadOfficersSingleFlight(false, cneId)
+        .then((officers) => {
+          if (!cancelled) {
+            if (officers && officers.length > 0) {
+              setInternalOfficers(officers);
+              setOfficersLoadError(null);
+            } else {
+              setOfficersLoadError('Unable to load staff directory.');
+            }
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            console.error('Error loading officers in CNEParticipantsModal:', err);
+            setOfficersLoadError('Failed to load staff directory. Please try again.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setIsOfficersLoading(false);
+          }
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [isAddingManual, officersList, canModifyAttendance, cneId]);
+
+  const effectiveOfficers = (officersList && officersList.length > 0)
+    ? officersList
+    : (internalOfficers.length > 0 ? internalOfficers : (getCachedOfficers() || []));
+
+  const loadParticipants = async () => {
+    const requestId = ++participantsRequestRef.current;
+    const requestedCneId = cneId;
+    setLoading(true);
+    try {
+      const res = await ApiService.getCNEParticipants(requestedCneId);
+      if (requestId !== participantsRequestRef.current || requestedCneId !== cneId) return;
+      if (res.success && res.data) {
+        setSummary(res.data);
+      } else {
+        setSummary(null);
+      }
+    } catch (e: any) {
+      if (requestId === participantsRequestRef.current && requestedCneId === cneId) {
+        console.warn('Failed to load participants:', e);
+        setSummary(null);
+      }
+    } finally {
+      if (requestId === participantsRequestRef.current && requestedCneId === cneId) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const existingEmpIds = new Set(
+    (summary?.participants || [])
+      .map((p) => (p.employeeId || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  const existingExternalNames = new Set(
+    (summary?.participants || [])
+      .filter((p) => !p.employeeId)
+      .map((p) => (p.name || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const filteredStaffOptions = effectiveOfficers.filter((o) => {
+    if (!staffSearchQuery.trim()) return true;
+    const q = staffSearchQuery.trim().toLowerCase();
+    return (
+      (o.employeeId || '').toLowerCase().includes(q) ||
+      (o.name || '').toLowerCase().includes(q) ||
+      (o.designation || '').toLowerCase().includes(q) ||
+      (o.department || '').toLowerCase().includes(q)
+    );
+  });
+
+  const toggleStaffSelection = (empId: string) => {
+    if (existingEmpIds.has(empId.toUpperCase())) return;
+    setSelectedStaffIds((prev) =>
+      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+    );
+  };
+
+  const handleAddExternalStaff = () => {
+    const trimmed = externalStaffInput.trim();
+    if (!trimmed) return;
+    if (
+      externalStaffList.some((s) => s.toLowerCase() === trimmed.toLowerCase()) ||
+      existingExternalNames.has(trimmed.toLowerCase())
+    ) {
+      warning(`Participant "${trimmed}" is already added.`);
+      return;
+    }
+    setExternalStaffList((prev) => [...prev, trimmed]);
+    setExternalStaffInput('');
+  };
+
+  const handleRemoveExternalStaff = (index: number) => {
+    setExternalStaffList((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSaveParticipants = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittingRef.current || isSubmitting || !canModifyAttendance) return;
+
+    if (normalizedStatus === 'completed' && !correctionReason.trim()) {
+      warning('Enter a reason for correcting completed CNE attendance.'); return;
+    }
+    if (selectedStaffIds.length === 0 && externalStaffList.length === 0) {
+      warning('Please select at least one internal staff member or add an external participant.');
+      return;
+    }
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
+
+    try {
+      const participantsToSubmit: Array<{
+        employeeId?: string;
+        name?: string;
+        designation?: string;
+        department?: string;
+        remarks?: string;
+      }> = [];
+
+      // 1. Internal staff
+      for (const empId of selectedStaffIds) {
+        const off = effectiveOfficers.find((o) => o.employeeId === empId);
+        participantsToSubmit.push({
+          employeeId: empId,
+          name: off ? off.name : empId,
+          designation: off?.designation || 'Staff Nurse',
+          department: off?.department || cne.area || '',
+          remarks: 'In-person attendee'
+        });
+      }
+
+      // 2. External participants
+      for (const extName of externalStaffList) {
+        participantsToSubmit.push({
+          name: extName,
+          designation: 'Guest / External Participant',
+          department: cne.area || '',
+          remarks: 'External attendee'
+        });
+      }
+
+      const res = await ApiService.addManualParticipants({
+        cneId,
+        reason: normalizedStatus === 'completed' ? correctionReason.trim() : undefined,
+        participants: participantsToSubmit
+      });
+
+      if (res.success) {
+        const count = res.data?.count || participantsToSubmit.length;
+        success(`Successfully recorded ${count} participant${count > 1 ? 's' : ''}.`);
+        setSelectedStaffIds([]);
+        setExternalStaffList([]);
+        setExternalStaffInput('');
+        setCorrectionReason('');
+        setIsAddingManual(false);
+        await loadParticipants();
+        if (onUpdated) onUpdated();
+      } else {
+        error(res.message || 'Failed to record participants. Please verify if they were already recorded.');
+      }
+    } catch (e: any) {
+      error(e?.message || 'Error occurred while saving attendance.');
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const removeManual = async () => {
+    if (!removingParticipant || isRemoving || !canModifyAttendance) return;
+    if (normalizedStatus === 'completed' && !removeReason.trim()) {
+      warning('A correction reason is required for completed CNE attendance.'); return;
+    }
+    setIsRemoving(true);
+    try {
+      const res = await ApiService.removeManualParticipant({
+        cneId, participantId: removingParticipant.id,
+        reason: normalizedStatus === 'completed' ? removeReason.trim() : undefined
+      });
+      if (!res.success) {error(res.message || 'Unable to remove manual participant.');return;}
+      success('Manual participant permanently removed.');
+      setRemovingParticipant(null);setRemoveReason('');
+      await loadParticipants();
+      onUpdated?.();
+    } catch (e: any) { error(e?.message || 'Unable to remove participant.'); }
+    finally {setIsRemoving(false);}
+  };
+
+  const filteredParticipants = (summary?.participants || []).filter((p) => {
+    if (!searchTerm.trim()) return true;
+    const term = searchTerm.trim().toLowerCase();
+    return (
+      p.employeeId?.toLowerCase().includes(term) ||
+      p.name?.toLowerCase().includes(term) ||
+      p.department?.toLowerCase().includes(term)
+    );
+  });
+
+  return (
+    <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
+      <div className="cne-modal-frame bg-white rounded-2xl w-full sm:w-[94vw] max-w-[1240px] h-[calc(100dvh-1rem)] sm:h-[85dvh] max-h-[900px] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+        {/* Header - simplified without Ward/Area and Class ID/CNE ID */}
+        <div className="px-3 sm:px-5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-slate-50/70">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                  Attendance &amp; Completion
+                </span>
+              </div>
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 mt-0.5 truncate max-w-2xl">
+                {cne.topic}
+              </h3>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 shrink-0">
+            {isSessionClosed && !canModifyAttendance && (
+              <span className="inline-flex items-center gap-1 text-[10px] text-slate-600 bg-slate-100 border border-slate-200 px-2 py-1 rounded-lg max-w-[210px] sm:max-w-none leading-tight" role="status">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Attendance is read-only because this CNE is {normalizedStatus === 'completed' ? 'finalized' : 'canceled'}.</span>
+                <span className="sm:hidden">Read-only: {normalizedStatus === 'completed' ? 'Finalized' : 'Canceled'}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Attendance and Completion"
+              className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 cursor-pointer transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Stats Summary Bar */}
+        <div className={`${isAddingManual ? 'hidden sm:grid' : 'grid'} grid-cols-2 sm:grid-cols-4 gap-2 px-3 sm:px-5 py-2 bg-slate-50 border-b border-slate-200 text-xs shrink-0`}>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-xs">
+            <span className="text-[10px] text-slate-500 font-medium">Total Attendees</span>
+            <p className="text-base font-bold text-slate-900 mt-0">
+              {summary?.attendedCount ?? 0}
+            </p>
+          </div>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-xs">
+            <span className="text-[10px] text-slate-500 font-medium">Post-Test Evaluated</span>
+            <p className="text-base font-bold text-indigo-700 mt-0">
+              {summary?.postTestCount || 0}
+            </p>
+          </div>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-xs">
+            <span className="text-[10px] text-slate-500 font-medium">Attendance without Post-Test</span>
+            <p className="text-base font-bold text-teal-700 mt-0">
+              {summary?.manualCount || 0}
+            </p>
+          </div>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-xs">
+            <span className="text-[10px] text-slate-500 font-medium">Average Score</span>
+            <p className="text-base font-bold text-emerald-700 mt-0">
+              {summary?.averageScore !== null && summary?.averageScore !== undefined ? `${summary.averageScore}%` : '—'}
+            </p>
+          </div>
+        </div>
+
+        {/* Action & Filter Bar */}
+        <div className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-white">
+          {!isAddingManual && <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Search by Employee ID, staff name, or department..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-8.5 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs focus:bg-white focus:ring-1 focus:ring-teal-500"
+            />
+          </div>}
+
+          {canModifyAttendance && (
+            <button
+              type="button"
+              onClick={() => setIsAddingManual(!isAddingManual)}
+              disabled={isSubmitting}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              {isAddingManual ? (
+                <>
+                  <Minus className="w-3.5 h-3.5" />
+                  <span>Close Form</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add In-Person Attendee</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Form: Add Participants (Multi-Select Staff & External) */}
+        {isAddingManual && canModifyAttendance && (
+          <form
+            id="cne-manual-attendance-form"
+            onSubmit={handleSaveParticipants}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 bg-teal-50/60 border-b border-teal-100 text-xs space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="font-bold text-teal-950 flex items-center gap-1.5">
+                <UserCheck className="w-4 h-4 text-teal-700" />
+                <span>Add In-Person Attendees to Roster</span>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                {selectedStaffIds.length + externalStaffList.length} participant{selectedStaffIds.length + externalStaffList.length === 1 ? '' : 's'} selected
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Internal Staff Multi-Select */}
+              <div className="space-y-2 flex flex-col">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <span>Internal Faculty &amp; Staff</span>
+                    {isOfficersLoading && (
+                      <Loader2 className="w-3 h-3 text-teal-600 animate-spin" />
+                    )}
+                  </label>
+                  <span className="text-[10px] text-slate-500">
+                    {selectedStaffIds.length} selected
+                  </span>
+                </div>
+
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Filter staff by name or employee ID..."
+                    value={staffSearchQuery}
+                    onChange={(e) => setStaffSearchQuery(e.target.value)}
+                    className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                  />
+                </div>
+
+                {/* Selected staff chips */}
+                {selectedStaffIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto p-1.5 bg-white rounded-lg border border-slate-200">
+                    {selectedStaffIds.map((id) => {
+                      const off = effectiveOfficers.find((o) => o.employeeId === id);
+                      return (
+                        <span
+                          key={id}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium bg-teal-50 text-teal-900 px-2 py-0.5 rounded-md border border-teal-200"
+                        >
+                          <span>{off ? off.name : id} <span className="text-[10px] text-teal-600 font-mono">({id})</span></span>
+                          <button
+                            type="button"
+                            onClick={() => toggleStaffSelection(id)}
+                            className="hover:text-rose-600 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Staff Selection List */}
+                <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white flex-1">
+                  {isOfficersLoading ? (
+                    <div className="p-4 flex flex-col items-center justify-center text-center space-y-2 text-slate-500">
+                      <Loader2 className="w-5 h-5 text-teal-600 animate-spin" />
+                      <span className="text-xs font-medium">Loading staff directory...</span>
+                    </div>
+                  ) : officersLoadError && effectiveOfficers.length === 0 ? (
+                    <div className="p-4 text-center text-rose-500 text-xs flex flex-col items-center justify-center space-y-1">
+                      <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+                      <span>{officersLoadError}</span>
+                    </div>
+                  ) : filteredStaffOptions.length === 0 ? (
+                    <div className="p-3 text-center text-slate-400 text-xs">No matching staff found</div>
+                  ) : (
+                    filteredStaffOptions.slice(0, 60).map((o) => {
+                      const isSelected = selectedStaffIds.includes(o.employeeId);
+                      const isAlreadyRecorded = existingEmpIds.has((o.employeeId || '').toUpperCase());
+                      return (
+                        <div
+                          key={o.employeeId}
+                          onClick={() => {
+                            if (!isAlreadyRecorded) toggleStaffSelection(o.employeeId);
+                          }}
+                          className={`p-2 flex items-center justify-between text-xs transition-colors ${
+                            isAlreadyRecorded
+                              ? 'bg-slate-50 text-slate-400 cursor-not-allowed opacity-60'
+                              : isSelected
+                              ? 'bg-teal-50/70 font-semibold cursor-pointer'
+                              : 'hover:bg-slate-50 cursor-pointer'
+                          }`}
+                        >
+                          <div className="truncate mr-2">
+                            <span className="font-mono text-slate-600">{o.employeeId}</span>
+                            <span className="mx-1.5">•</span>
+                            <span className={isAlreadyRecorded ? 'text-slate-400 line-through' : 'text-slate-900'}>{o.name}</span>
+                            {o.designation && <span className="text-slate-400 text-[10px] ml-1">({o.designation})</span>}
+                            {isAlreadyRecorded && (
+                              <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200 text-slate-600">
+                                Recorded
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={isAlreadyRecorded}
+                            onChange={() => {}}
+                            className="rounded text-teal-600 focus:ring-teal-500 pointer-events-none shrink-0"
+                          />
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* External Participants */}
+              <div className="space-y-2 flex flex-col">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                    External Participants
+                  </label>
+                  <span className="text-[10px] text-slate-400">No Employee ID required</span>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="e.g. Sneha Patel (Guest Trainee)..."
+                    value={externalStaffInput}
+                    onChange={(e) => setExternalStaffInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddExternalStaff();
+                      }
+                    }}
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddExternalStaff}
+                    className="px-3 py-1.5 bg-teal-100 hover:bg-teal-200 text-teal-900 font-bold rounded-lg text-xs cursor-pointer transition-colors"
+                  >
+                    + Add
+                  </button>
+                </div>
+
+                {/* External staff chips list */}
+                <div className="flex-1 min-h-[100px] max-h-44 p-2 bg-white rounded-lg border border-slate-200 overflow-y-auto">
+                  {externalStaffList.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-slate-400 text-xs italic text-center p-3">
+                      Type participant name above and click "+ Add" or press Enter
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {externalStaffList.map((staff, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium bg-amber-50 text-amber-900 px-2 py-0.5 rounded-md border border-amber-200"
+                        >
+                          <span>{staff}</span>
+                          <span className="text-[9px] text-amber-600 font-semibold">(External)</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExternalStaff(idx)}
+                            className="hover:text-rose-600 cursor-pointer ml-0.5"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {normalizedStatus === 'completed' && (
+              <label className="block text-xs font-semibold text-slate-700">
+                Admin correction reason <span className="text-red-600">*</span>
+                <textarea rows={2} maxLength={1000} required value={correctionReason}
+                  onChange={(e)=>setCorrectionReason(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
+                  placeholder="Reason for changing completed attendance"/>
+              </label>
+            )}
+          </form>
+        )}
+
+        {/* Attendance roster is available in view mode; the manual form gets the full
+            scrollable area while editing so its footer actions remain visible. */}
+        {!(isAddingManual && canModifyAttendance) && <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50/40">
+          {loading ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
+              <Loader2 className="w-6 h-6 animate-spin text-teal-600" />
+              <span>Loading attendance roster...</span>
+            </div>
+          ) : filteredParticipants.length === 0 ? (
+            <div className="py-16 text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 space-y-2 max-w-md mx-auto my-8">
+              <Users className="w-8 h-8 text-slate-300 mx-auto" />
+              <h4 className="text-xs font-bold text-slate-800">No Participant Records Yet</h4>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Staff can complete the post-test via the QR code or link, or coordinators can manually log in-person attendees above.
+              </p>
+            </div>
+          ) : (
+            <div className="cne-table-scroll max-h-[min(55dvh,440px)] overflow-auto overscroll-contain border border-slate-200 rounded-xl bg-white shadow-xs" role="region" aria-label="CNE participants" tabIndex={0}>
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                    <th className="px-3 py-2">Sr.</th>
+                    <th className="px-3 py-2">Staff Details</th>
+                    <th className="px-3 py-2">Evaluation Score</th>
+                    <th className="px-3 py-2">Date / Time</th>
+                    <th className="px-3 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredParticipants.map((p, idx) => {
+                    const isPostTest = p.participantType === 'POST_TEST';
+                    return (
+                      <tr key={p.id || idx} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-3 py-2 text-slate-400 font-mono text-[11px]">{idx + 1}</td>
+                        <td className="px-3 py-2">
+                          <div className="font-bold text-slate-900">{p.name || p.employeeId}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {p.employeeId || ''}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 font-medium">
+                          {isPostTest && typeof p.score === 'number' ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-slate-900 font-mono">
+                                {p.score}/{p.totalQuestions}
+                              </span>
+                              <span className="text-[11px] text-slate-500 font-semibold">
+                                ({p.percentage}%)
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">Attended (No Test)</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-slate-500 text-[11px] whitespace-nowrap">
+                          {formatCneDateTimeDisplay(p.submittedAt)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {canModifyAttendance && p.source === 'MANUAL' && !isPostTest ? (
+                            <button type="button" onClick={()=>{setRemovingParticipant(p);setRemoveReason('');}}
+                              aria-label={`Permanently remove manual participant ${p.name}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50">
+                              <Trash2 className="h-3.5 w-3.5"/> Remove
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                              <ShieldCheck className="h-3.5 w-3.5"/> Protected
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>}
+
+        {removingParticipant && (
+          <div role="alertdialog" aria-modal="true" aria-label="Confirm permanent participant deletion"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/60 p-3">
+            <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl space-y-3">
+              <h4 className="text-base font-bold text-red-800">Remove participant permanently?</h4>
+              <p className="text-sm text-slate-700">This removes the selected manual-only attendee from the Google Sheet. It cannot be undone in the app.</p>
+              <p className="text-sm font-semibold text-slate-900">{removingParticipant.name}</p>
+              {normalizedStatus === 'completed' && (
+                <textarea autoFocus rows={2} maxLength={1000} value={removeReason}
+                  onChange={(e)=>setRemoveReason(e.target.value)}
+                  aria-label="Correction reason" placeholder="Reason for Admin correction (required)"
+                  className="w-full rounded-lg border border-slate-300 p-2 text-sm"/>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" disabled={isRemoving} onClick={()=>setRemovingParticipant(null)}
+                  className="rounded-lg border px-3 py-2 text-sm">Cancel</button>
+                <button type="button" onClick={removeManual}
+                  disabled={isRemoving || (normalizedStatus === 'completed' && !removeReason.trim())}
+                  className="rounded-lg bg-red-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                  {isRemoving ? 'Removing…' : 'Permanently remove'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Fixed-in-modal action footer: never inside the scrollable manual form. */}
+        <div className="relative z-10 px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+          {isAddingManual && canModifyAttendance ? (
+            <>
+              <span className="text-[11px] sm:text-xs font-medium text-slate-600">
+                {selectedStaffIds.length + externalStaffList.length} selected
+              </span>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddingManual(false)}
+                  disabled={isSubmitting}
+                  className="px-3 py-2 text-slate-700 hover:bg-slate-100 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="cne-manual-attendance-form"
+                  disabled={isSubmitting || (normalizedStatus === 'completed' && !correctionReason.trim()) || (selectedStaffIds.length === 0 && externalStaffList.length === 0)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold text-xs shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Save Participants</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="text-xs text-slate-500">
+                Showing {filteredParticipants.length} attendee records
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs cursor-pointer shadow-xs transition-colors"
+              >
+                Done
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

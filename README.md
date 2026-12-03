@@ -1,11 +1,53 @@
-<div align="center">
+# AIIMS CNE Management System
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+## Target Production Architecture
 
-  <h1>Built with AI Studio</h2>
+```
+User Browser
+   ↓
+Cloudflare Pages (Hosts React/Vite Web App Only)
+   ↓
+Google Apps Script Backend (Single Authoritative Backend)
+   ↓
+Google Sheets / Google Drive / Gemini API
+```
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+### Production Platform: Cloudflare Pages
+* **Frontend**: Pure client-side React/Vite Single Page Application (SPA) compiled to `dist/`, hosted directly on Cloudflare Pages.
+* **Routing**: Configured via `public/_redirects` (`/* /index.html 200`) for seamless client-side SPA routing.
+* **No Edge Functions**: Cloudflare Pages hosts static assets only. No serverless functions or proxy layers on Cloudflare.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+### Authoritative Backend: Google Apps Script (`Code.gs`)
+* **Single Authoritative Backend**: All API actions route directly to Google Apps Script.
+* **Direct Gemini AI MCQ Generation**: Google Apps Script handles clinical question generation directly via `UrlFetchApp` calling the Google Gemini API. Quota reservation, validation, Drive content extraction, and question persistence are authoritatively managed in Apps Script.
+* **Database & Persistence**: Google Sheets (14 authoritative tabs).
+* **Storage**: Google Drive (Learning Resources & CNO photo).
 
-</div>
+### Local Development: Express + Vite
+* **Local Development Server**: `server.ts` executed via `npm run dev`.
+* Serves the local development frontend via Vite middleware on port 3000.
+
+## Key Build & Validation Commands
+
+* `npm install`: Installs dependencies.
+* `npm run sync:gas`: Synchronizes authoritative `Code.gs` into `src/backend/googleAppsScript.ts`.
+* `npm run lint`: Performs full TypeScript static verification (`tsc --noEmit`).
+* `npm run build`: Builds the production bundle (`dist/`).
+* `npm run dev`: Boots local development server (`tsx server.ts`).
+
+## Backend Configuration (Google Apps Script Script Properties)
+
+The backend is configured entirely in Apps Script via Project Settings > Script Properties:
+* **CNE_SPREADSHEET_ID**: ID of the primary CNE Google Sheet.
+* **DROPDOWN_SPREADSHEET_ID**: ID of the Dropdowns and Configuration Google Sheet.
+* **DRIVE_FOLDER_ID**: Google Drive folder for uploaded CNE learning materials and resources.
+* **SESSION_SECRET**: Secret key used for HMAC session token verification.
+* **PASSWORD_PEPPER**: Pepper string used for SHA-256 password hashing.
+* **GEMINI_API_KEY**: API key for Google Gemini API access.
+* **GEMINI_MODEL**: AI model configuration (defaults to `gemini-2.5-flash`). Paid-tier models are strictly prohibited.
+
+## Frontend Configuration (.env)
+
+* **VITE_APPS_SCRIPT_URL**: Google Apps Script web app endpoint for production backend connectivity.
+
+

@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+/* Red NEW treatment for important news: quick but low-amplitude pulses keep the
+   text legible; the background, title and summary never flash on/off. */
+@keyframes cne-news-new-pulse {
+  0%, 100% {
+    background-color: #be123c;
+    border-color: #9f1239;
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.18);
+    transform: scale(1);
+  }
+  48% {
+    background-color: #f43f5e;
+    border-color: #be123c;
+    box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.23);
+    transform: scale(1.055);
+  }
+}
+
+.cne-news-new-badge {
+  animation: cne-news-new-pulse 1.15s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform, box-shadow;
+}
+
+.cne-news-new-row:hover,
+.cne-news-new-row:focus-visible {
+  background-color: #fff1f2;
+}
+
+/* The highlighted notice must remain obvious without motion. */
+@media (prefers-reduced-motion: reduce) {
+  .cne-news-new-badge {
+    animation: none !important;
+    will-change: auto;
+    background-color: #be123c;
+    border-color: #9f1239;
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+/* Indeterminate server work: never represent elapsed time as completion. */
+@keyframes cne-loading-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(340%); }
+}
+.cne-loading-indeterminate { animation: cne-loading-sweep 1.55s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cne-loading-indeterminate { animation: none; width: 100%; opacity: .45; }
+}
+
+/* CNE cross-device UX primitives — compact badges are deliberately unaffected. */
+:root { --cne-touch-size: 40px; --cne-readable-caption: 12px; --cne-control-radius: .75rem; }
+.cne-readable-caption { font-size: var(--cne-readable-caption); line-height: 1.5; }
+.cne-touch-target { min-width: var(--cne-touch-size); min-height: var(--cne-touch-size); }
+.cne-scroll-panel { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+:where(button, a, input, select, textarea):focus-visible { outline-offset: 2px; }
+@media (max-width: 639px) {
+  /* Prevent iPhone Safari input-focus autozoom without changing small status badges. */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+
+
+/* CNE unified design system (UI-only; colors, routes and permissions are unchanged).
+   Layered components allow local Tailwind utilities to override these defaults. */
+:root {
+  --cne-primary: #0f766e;
+  --cne-primary-dark: #115e59;
+  --cne-evaluation: #7e22ce;
+  --cne-border: #d8e4eb;
+  --cne-surface: #fff;
+  --cne-canvas: #eff4f8;
+  --cne-copy: #0f172a;
+  --cne-muted: #64748b;
+  --cne-radius: 12px;
+}
+@layer components {
+  .cne-app-shell { color: var(--cne-copy); background: var(--cne-canvas); }
+  .cne-main-content { width: 100%; min-width: 0; max-width: none; margin-inline: 0; }
+  .cne-app-workspace { min-width: 0; }
+  .cne-desktop-sidebar { transition: width 180ms ease; }
+  .cne-filter-shell { border-radius: 16px; }
+  .cne-modal-frame { border-radius: 16px; }
+  .cne-modal-card { border-radius: var(--cne-radius); }
+  .cne-page-card { border: 1px solid var(--cne-border); background: var(--cne-surface); border-radius: var(--cne-radius); }
+  .cne-page-screen { width: 100%; min-width: 0; }
+  .cne-page-screen :where(h1, h2, h3) { text-wrap: pretty; }
+  .cne-page-screen :where(button, a) { touch-action: manipulation; }
+  .cne-page-screen :where([role="status"], [role="alert"]) { line-height: 1.45; }
+
+  .cne-modal-title { font-size: 16px; line-height: 1.35; font-weight: 700; }
+  .cne-section-title { font-size: 14px; line-height: 1.4; font-weight: 700; }
+  .cne-secondary-copy { font-size: 12px; line-height: 1.45; color: var(--cne-muted); }
+  .cne-control { min-height: 40px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; font-size: 13px; }
+  .cne-primary-action { min-height: 40px; border-radius: 10px; background: var(--cne-primary); color: #fff; font-size: 13px; font-weight: 600; }
+  .cne-primary-action:hover { background: var(--cne-primary-dark); }
+  .cne-dialog-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+/* On touch devices use native-sized controls and avoid footer overlap. */
+@media (max-width: 767px) {
+  .cne-main-content { max-width: 100%; }
+  .cne-app-shell { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .cne-modal-frame { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); }
+  .cne-modal-frame :where(button, [role="button"]) { touch-action: manipulation; }
+  .cne-modal-frame :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cne-app-shell :where(*, *::before, *::after) { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+
+/* CNE clinical-dashboard visual system. Keep the Quiz and assessment contents
+   in their specialist layouts; only surfaces, typography and navigation unify. */
+:root {
+  --cne-teal-tint: #ccfbf1;
+  --cne-cyan-tint: #ecfeff;
+  --cne-deep-navy: #16324f;
+  --cne-soft-border: #d8e4eb;
+  --cne-table-heading: #e8f6f5;
+}
+.cne-app-shell { background-color: var(--cne-canvas); }
+.cne-app-workspace { background: linear-gradient(180deg, #f4f9fc 0%, #eff4f8 38%, #eff4f8 100%); }
+.cne-app-workspace .cne-main-content { font-size: 13px; line-height: 1.5; }
+/* Existing rounded white cards remain white, with a more legible boundary. */
+.cne-app-workspace .cne-page-card { border-color: var(--cne-soft-border); box-shadow: 0 2px 10px rgba(22,50,79,.035); }
+.cne-app-workspace .cne-page-heading {
+  background-image: linear-gradient(105deg, #fff 0%, #ecfeff 57%, #ccfbf1 100%);
+  border-color: #b9e8e1;
+  box-shadow: 0 2px 12px rgba(15,118,110,.055);
+}
+.cne-app-workspace .cne-page-heading h1 { color: #16324f; letter-spacing: -.015em; }
+.cne-app-workspace .cne-page-heading p { color: #475569; }
+.cne-desktop-sidebar { background: linear-gradient(180deg, #f2fbf9 0%, #fff 33%, #f3f8fc 100%); border-right-color: #d8e4eb; }
+#cne-navbar { background: rgba(255,255,255,.96); border-bottom-color: #d8e4eb; }
+/* Scroll confinement is vital: the heading stays fixed to the top of the
+   *table's* own scroll viewport, not an arbitrary global 116px offset. */
+.cne-table-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 0;
+}
+.cne-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--cne-table-heading);
+  color: #334155;
+  box-shadow: inset 0 -1px #b9d7d4;
+  vertical-align: middle;
+  font-size: 12px;
+  letter-spacing: .025em;
+  line-height: 1.4;
+}
+/* A sticky first column (analysis matrix) must remain above other header cells
+   while horizontally scrolling; filter panels remain outside these viewports. */
+.cne-table-scroll thead th.sticky.left-0 { z-index: 25; }
+.cne-table-scroll:focus-visible { outline: 2px solid #0f766e; outline-offset: -2px; }
+.cne-table-scroll tbody { font-size: 13px; }
+.cne-table-scroll tbody tr { transition: background-color .15s ease; }
+.cne-table-scroll tbody tr:hover { background-color: #f0fdfa; }
+.cne-table-scroll tbody td { border-bottom-color: #e9f0f4; vertical-align: middle; }
+.cne-app-workspace :where(input,select,textarea):not([type=checkbox]):not([type=radio]):focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 1px;
+}
+@media (max-width: 767px) {
+  .cne-table-scroll { scrollbar-gutter: auto; }
+}
+/* On sufficiently wide desktop workspaces, these five primary tables fit
+   horizontally. Release their internal height and let document scrolling keep
+   the heading directly below the 60px masthead; filters stay in normal flow.
+   On narrower desktops and touch layouts, their bounded native table scroll
+   regions keep the column heading fixed while supporting horizontal scroll. */
+@media screen and (min-width: 1600px) {
+  .cne-table-scroll.cne-page-scroll-table {
+    max-height: none !important;
+    overflow: visible !important;
+    overscroll-behavior: auto;
+    scrollbar-gutter: auto;
+  }
+  .cne-table-scroll.cne-page-scroll-table thead th { top: 60px; }
+}
+@media print {
+  .cne-table-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+  .cne-table-scroll thead th { position: static; background: #f1f5f9; box-shadow: none; }
+  .cne-app-workspace .cne-page-heading { background: white; box-shadow: none; }
+}

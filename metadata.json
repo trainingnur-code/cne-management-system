@@ -1,0 +1,8 @@
+{
+  "name": "Remix CNE-Management-System",
+  "description": "CNE-Management-System",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
