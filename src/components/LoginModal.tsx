@@ -89,8 +89,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="login-dialog-title" tabIndex={-1} className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-8 shadow-2xl border border-slate-200 relative my-4 sm:my-8 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
+    <div className="cne-auth-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 flex items-center justify-center p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="login-dialog-title" tabIndex={-1} className="cne-auth-dialog bg-white rounded-2xl max-w-md w-full p-5 sm:p-8 shadow-2xl border border-slate-200 relative my-4 sm:my-8 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
         {onClose && (
           <button
             id="btn-close-login"

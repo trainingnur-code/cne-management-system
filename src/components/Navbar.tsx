@@ -38,9 +38,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           profileTriggerRef.current?.contains(event.target as Node)) return;
       setProfileOpen(false);
     };
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const onDesktop = () => { if (desktop.matches) setProfileOpen(false); };
+    desktop.addEventListener('change', onDesktop);
     document.addEventListener('keydown', onEscape);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
+      desktop.removeEventListener('change', onDesktop);
       window.cancelAnimationFrame(focusFrame);
       document.removeEventListener('keydown', onEscape);
       document.removeEventListener('pointerdown', onPointerDown);
@@ -52,29 +56,29 @@ export const Navbar: React.FC<NavbarProps> = ({
   const signOut = () => { dismissProfile(); onLogout(); };
 
   return (
-    <header id="cne-navbar" className="sticky top-0 z-40 w-full border-b border-slate-200/90 bg-white/95 shadow-2xs backdrop-blur-md">
+    <header id="cne-navbar" className="sticky top-0 z-40 w-full border-b shadow-2xs">
       <div className="w-full px-2 sm:px-4 lg:px-5 2xl:px-6">
         <div className={`flex items-center justify-between gap-2 ${signedIn ? 'h-14 md:h-[60px]' : 'h-16'}`}>
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-100" aria-hidden="true">
+            <span className="cne-masthead-logo flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" aria-hidden="true">
               <GraduationCap className="h-5 w-5" />
             </span>
             {signedIn ? (
               <>
-                <span className="truncate text-sm font-bold tracking-tight text-slate-900 md:hidden">CNE Portal</span>
+                <span className="cne-masthead-title truncate text-sm font-bold tracking-tight md:hidden">CNE Portal</span>
                 <div className="hidden min-w-0 md:block">
-                  <div className="text-[13px] font-semibold leading-tight text-slate-900 lg:text-sm">
+                  <div className="cne-masthead-title text-[13px] font-semibold leading-tight lg:text-sm">
                     Clinical Nursing Education (CNE) Portal
                   </div>
-                  <div className="mt-0.5 text-[11px] font-medium leading-tight text-teal-700">
+                  <div className="cne-masthead-subtitle mt-0.5 text-[11px] font-medium leading-tight">
                     CNE Cell · Nursing Services · AIIMS Rishikesh
                   </div>
                 </div>
               </>
             ) : (
               <div className="min-w-0">
-                <div className="truncate text-sm font-bold text-slate-900 sm:text-base">Clinical Nursing Education (CNE) Portal</div>
-                <div className="hidden text-xs text-slate-500 sm:block">CNE Cell · Nursing Services · AIIMS Rishikesh</div>
+                <div className="cne-masthead-title truncate text-sm font-bold sm:text-base">Clinical Nursing Education (CNE) Portal</div>
+                <div className="cne-masthead-subtitle hidden text-xs sm:block">CNE Cell · Nursing Services · AIIMS Rishikesh</div>
               </div>
             )}
           </div>
@@ -93,7 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </button>
                   {profileOpen && (
                     <div id="cne-mobile-profile" ref={profilePanelRef} role="dialog" aria-label="Employee profile"
-                      className="absolute right-0 top-[calc(100%+12px)] z-[70] w-[min(300px,calc(100vw-16px))] rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xl">
+                      className="cne-mobile-profile absolute right-0 top-[calc(100%+8px)] z-[70] w-[min(320px,calc(100vw-16px))] max-h-[calc(100dvh-76px)] overflow-y-auto overscroll-contain rounded-xl border p-3 text-left shadow-xl">
                       <div className="flex items-start gap-3">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-purple-100 text-sm font-bold text-purple-800" aria-hidden="true">
                           {user.name?.trim().slice(0,1).toUpperCase() || 'U'}
@@ -103,13 +107,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                           <div className="mt-0.5 break-words text-xs text-slate-600">{user.designation || 'Staff'} · {user.role}</div>
                         </div>
                         <button type="button" onClick={() => { setProfileOpen(false); profileTriggerRef.current?.focus(); }}
-                          aria-label="Close employee profile" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+                          aria-label="Close employee profile" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-teal-800 hover:bg-teal-100">
                           <X className="h-4 w-4" aria-hidden="true" />
                         </button>
                       </div>
-                      <dl className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-xs">
-                        <div className="flex justify-between gap-3"><dt className="text-slate-500">Employee ID</dt><dd className="break-all text-right font-semibold text-slate-800">{user.employeeId}</dd></div>
-                        {user.assignedArea && <div className="flex justify-between gap-3"><dt className="text-slate-500">Ward / Area</dt><dd className="break-words text-right font-semibold text-slate-800">{user.assignedArea}</dd></div>}
+                      <dl className="cne-mobile-profile-details mt-3 space-y-2 border-t pt-3 text-xs">
+                        <div className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1"><dt className="text-slate-500">Employee ID</dt><dd className="break-all text-right font-semibold text-slate-800">{user.employeeId}</dd></div>
+                        {user.assignedArea && <div className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1"><dt className="text-slate-500">Ward / Area</dt><dd className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-semibold text-slate-800">{user.assignedArea}</dd></div>}
                       </dl>
                     </div>
                   )}

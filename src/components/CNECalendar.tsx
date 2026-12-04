@@ -266,7 +266,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   }
 
   return (
-    <div className="space-y-4 pb-12">
+    <div className="cne-page-screen space-y-4 pb-12">
       {calendarHeader}
       {/* Keep the previous successful calendar visible during refresh.
           If refresh fails, report the issue instead of silently hiding data. */}
@@ -288,7 +288,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
       {calendarLegend}
 
       {/* Monthly Grid View */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="cne-calendar-grid bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           {/* Day of Week Headers */}
           <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-bold uppercase tracking-wider text-slate-600 py-3">
             <div>Sun</div>
@@ -327,7 +327,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
                     <button type="button" onClick={() => setSelectedDay(dayNum)}
                       aria-label={`${dayNum} ${monthNames[month]} ${year}, ${dayEvents.length} CNE events`}
                       aria-pressed={selectedDay === dayNum}
-                      className={`inline-flex min-h-10 min-w-10 items-center justify-center rounded-full text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
+                      className={`cne-calendar-day inline-flex min-h-10 min-w-10 items-center justify-center rounded-full text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
                         isToday ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-teal-100'
                       }`}
                     >

@@ -15333,14 +15333,14 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(calendar.includes('setSelectedEvent(ev)') && calendar.includes('handleViewFullDetails'));
       assert(calendar.includes('onViewFullCneDetails(fullDetailsCne.cneId, { year, month, viewMode })'));
     }],
-    ['Quiz-style filter header is shared by all three pages without changing filter handlers', () => {
+    ['Clinical teal filter header is shared by all three pages without changing filter handlers', () => {
       const shell=readFileSync(join(ROOT_DIR,'src/components/common/FilterBarShell.tsx'),'utf8');
       const sched=readFileSync(join(ROOT_DIR,'src/components/CNESchedule.tsx'),'utf8');
       const records=readFileSync(join(ROOT_DIR,'src/components/MyCNERecords.tsx'),'utf8');
       const resources=readFileSync(join(ROOT_DIR,'src/components/cne/LearningResourcesPage.tsx'),'utf8');
       assert(shell.includes('cne-filter-shell') && shell.includes('rounded-2xl border border-teal-100 bg-white'));
-      assert(shell.includes('bg-gradient-to-r from-white via-cyan-50 to-teal-100'), 'Filter header must follow the existing Quiz gradient');
-      assert(shell.includes('text-xs font-bold text-teal-900') && shell.includes('{children}'));
+      assert(shell.includes('cne-filter-heading') && shell.includes('cne-filter-body'), 'Filter uses the approved clinical teal theme');
+      assert(shell.includes('cne-filter-title') && shell.includes('text-xs font-bold') && shell.includes('{children}'));
       assert(sched.includes('<FilterBarShell title="CNE Schedule"') && sched.includes('setStatusFilter(status)'));
       assert(records.includes('<FilterBarShell title="My CNE Records"') && !records.includes('onClick={applyFilters}') && records.includes('const invalidDateRange'));
       assert(resources.includes('<FilterBarShell title="Learning Resources"') && resources.includes('setActiveCategory('));
@@ -16271,10 +16271,10 @@ if (selected.length === passed) {
       assert(quiz.includes('QuizClinicalExplanation'), 'Quiz clinical review must remain');
     }],
     ['Shared CNE filter header is compact and preserves its contents', () => {
-      assert(shell.includes('bg-gradient-to-r from-white via-cyan-50 to-teal-100'));
+      assert(shell.includes('cne-filter-heading') && shell.includes('cne-filter-title'));
       assert(shell.includes('px-3 py-2.5 sm:px-4'), 'Filter header must remain compact');
-      assert(shell.includes('relative min-w-0 bg-white px-3 py-2.5 sm:px-4 sm:py-3'));
-      assert(shell.includes('border-b border-teal-100/80') && shell.includes('rounded-full border border-teal-100 bg-teal-100/90'));
+      assert(shell.includes('cne-filter-body relative min-w-0 px-3 py-2.5 sm:px-4 sm:py-3'));
+      assert(shell.includes('border-b px-3 py-2.5') && shell.includes('rounded-full border px-2.5 py-1'));
       assert(shell.includes('{children}'));
     }],
     ['Main Calendar and administration page title headers use compact spacing', () => {
@@ -18443,11 +18443,12 @@ function runCneClinicalDashboardVisualChecks() {
     'src/components/AdminWardLevelCneOutcome.tsx'
   ];
   const cases = [
-    ['Clinical UI: shared filter shell matches original Quiz teal/cyan masthead', () => {
+    ['Clinical UI: shared filter shell uses approved solid clinical teal while preserving Quiz masthead', () => {
       const gradient='bg-gradient-to-r from-white via-cyan-50 to-teal-100';
       assert(quiz.includes(gradient), 'Preserve Quiz original gradient');
-      assert(filters.includes(gradient), 'Reuse original Quiz gradient for filters');
-      assert(filters.includes('bg-teal-100/90') && filters.includes('border-teal-100'));
+      assert(filters.includes('cne-filter-heading') && filters.includes('cne-filter-title'));
+      assert(css.includes('.cne-filter-heading { background: #c9e5e6;') && css.includes('.cne-filter-body { background: var(--cne-surface); }'));
+      assert(!filters.includes(gradient), 'Approved filter uses a solid tint');
       assert(filters.includes('aria-label={`${title} filters`}'));
       assert(filters.includes('{children}'), 'Do not alter any filter controls or handlers');
     }],
@@ -18472,11 +18473,13 @@ function runCneClinicalDashboardVisualChecks() {
       assert(navbar.includes('aria-label="Change Password"') && navbar.includes('aria-label="Sign Out"'));
       assert(!navbar.includes('<span>Sign Out</span>'), 'Desktop and mobile account controls must be icon-only');
       assert(sidebar.includes("collapsed ? 'w-[68px]' : 'w-[224px]'"));
-      assert(sidebar.includes('from-teal-50/70 via-white to-slate-50'));
+      assert(sidebar.includes('cne-sidebar-link') && sidebar.includes('cne-sidebar-profile'));
+      assert(css.includes('--cne-sidebar: #103f46;') && css.includes('--cne-masthead: #075e63;'));
+      assert(!sidebar.includes('from-teal-50/70 via-white to-slate-50'));
       assert(!sidebar.includes('onChangePasswordClick') && !sidebar.includes('onLogout'));
     }],
     ['Clinical UI: unified palette and responsive surface styles have no data dependencies', () => {
-      for(const token of ['--cne-primary:', '--cne-canvas: #eff4f8;', '--cne-cyan-tint:',
+      for(const token of ['--cne-primary:', '--cne-canvas: #e5eff1;', '--cne-cyan-tint:',
         '--cne-table-heading:', '.cne-page-heading', '.cne-table-scroll'])
         assert(css.includes(token), 'Missing design token/component '+token);
       for(const f of ['AdminAreas','AdminTeachingModes','AdminRoles','AdminContent','Gallery',
@@ -18500,6 +18503,72 @@ function runCneClinicalDashboardVisualChecks() {
   }
 }
 runCneClinicalDashboardVisualChecks();
+
+// Responsive Concept 1: additive source-contract checks. Browser layout and
+// touch behavior must also be checked in the built application on real devices.
+{
+  const read = path => readFileSync(join(ROOT_DIR, path), 'utf8');
+  const css = read('src/index.css');
+  const mobile = read('src/components/MobileBottomNav.tsx');
+  const app = read('src/App.tsx');
+  const navbar = read('src/components/Navbar.tsx');
+  const schedule = read('src/components/CNESchedule.tsx');
+  const card = read('src/components/cne/ScheduleMobileCard.tsx');
+  const cases = [
+    ['Responsive UI: mobile navigation uses clinical tokens and active states', () => {
+      for (const cls of ['cne-mobile-nav','cne-mobile-nav-bar','cne-mobile-more','cne-mobile-nav-link']) {
+        assert(mobile.includes(cls) && css.includes('.'+cls));
+      }
+      assert(css.includes('.cne-mobile-nav-link[aria-current="page"]'));
+      assert(mobile.includes("window.matchMedia('(min-width: 768px)')"));
+      assert(!mobile.includes('bg-white/98'));
+    }],
+    ['Responsive UI: System Health remains admin-only on mobile and desktop', () => {
+      const adminGroup = mobile.slice(mobile.indexOf('...(isAdmin ? ['), mobile.indexOf('] : [])'));
+      assert(adminGroup.includes("id: 'admin-system-health' as ViewMode"));
+      assert(app.includes("activeView === 'admin-system-health' && user?.role === 'ADMIN'"));
+      assert(!mobile.includes('ApiService.'));
+      const health = read('src/components/AdminSystemHealth.tsx');
+      assert(health.includes('aria-label="Diagnostic details" tabIndex={0}'));
+      assert(health.includes('aria-label="Recent API timings" tabIndex={0}'));
+    }],
+    ['Responsive UI: employee profile fits phone viewport and closes on resize', () => {
+      assert(navbar.includes('cne-mobile-profile') && navbar.includes('calc(100vw-16px)'));
+      assert(navbar.includes('max-h-[calc(100dvh-76px)]') && navbar.includes('overflow-y-auto'));
+      assert(navbar.includes('desktop.removeEventListener') && navbar.includes('Close employee profile'));
+    }],
+    ['Responsive UI: mobile schedule cards are keyboard accessible and retain purple scheduling actions', () => {
+      assert(card.includes('cne-mobile-schedule-card') && card.includes('role="button"') && card.includes('tabIndex={0}'));
+      assert(card.includes("event.key === 'Enter'") && card.includes('handleClick()'));
+      assert(card.includes('item.participantCount ?? 0') && card.includes('rpDisplay'));
+      assert(schedule.includes('cne-mobile-schedule-list') && schedule.includes('cne-schedule-status'));
+      assert((schedule.match(/bg-purple-700[^"\n]*hover:bg-purple-800/g) || []).length >= 2);
+    }],
+    ['Responsive UI: all three authentication dialogs use shared surfaces without blur', () => {
+      for (const name of ['LoginModal','ForgotPasswordModal','ChangePasswordModal']) {
+        const text = read('src/components/'+name+'.tsx');
+        assert(text.includes('cne-auth-overlay') && text.includes('cne-auth-dialog'));
+        assert(!text.includes('sm:backdrop-blur-xs'));
+      }
+      assert(css.includes('.cne-auth-dialog') && css.includes('font-size: 16px; min-height: 44px'));
+    }],
+    ['Responsive UI: screen-size rules preserve table scroll and avoid assessment route overrides', () => {
+      assert(app.includes('data-cne-view={user?.employeeId ? activeView : \'dashboard\'}'));
+      assert(css.includes('not([data-cne-view="quiz"])'));
+      assert(css.includes('@media screen and (max-width: 1199px)'));
+      assert(css.includes('overscroll-behavior-x: contain'));
+      assert(css.includes('calc(6rem + env(safe-area-inset-bottom, 0px))'));
+      assert(read('src/components/CNECalendar.tsx').includes('cne-calendar-day'));
+      assert(css.includes('.cne-calendar-grid .cne-calendar-day { min-width: 0;'));
+    }]
+  ];
+  for (const [name,test] of cases) {
+    focusedChecks.push({name,test});
+    try {test(); focusedPassed++; console.log('✓ '+name);}
+    catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
+  }
+}
+
 
 // Kayakalp master and CNE classification regression tests. The field is optional;
 // only Admin Verify Sheets may create/extend the corresponding Sheets schema.

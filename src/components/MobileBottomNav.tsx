@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, Award, BarChart3, BookOpen, CalendarDays, ClipboardList, ClipboardCheck,
+import { Activity, Archive, Award, BarChart3, BookOpen, CalendarDays, ClipboardList, ClipboardCheck,
   FileSpreadsheet, FileText, House, Images, Menu, ShieldCheck, UsersRound, X } from 'lucide-react';
 import { SessionUser, ViewMode } from '../types';
 import { prefetchRoute } from '../services/routePrefetch';
@@ -32,6 +32,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
       { id: 'admin-deleted-cne-archive' as ViewMode, label: 'Deleted CNE Archive', icon: Archive },
       { id: 'admin-content' as ViewMode, label: 'Admin Content', icon: FileText },
       { id: 'admin-roles' as ViewMode, label: 'Roles & Permissions', icon: ShieldCheck },
+      { id: 'admin-system-health' as ViewMode, label: 'System Health', icon: Activity },
       { id: 'admin-ward-level-cne-outcome' as ViewMode, label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet }
     ] : [])
   ];
@@ -51,16 +52,19 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
       if (panelRef.current && !panelRef.current.contains(event.target as Node) &&
           triggerRef.current && !triggerRef.current.contains(event.target as Node)) setMoreOpen(false);
     };
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const onDesktop = () => { if (desktop.matches) setMoreOpen(false); };
+    desktop.addEventListener('change', onDesktop);
     document.addEventListener('keydown', onEscape);
     document.addEventListener('pointerdown', onPointer);
-    return () => { window.cancelAnimationFrame(focusFrame); document.removeEventListener('keydown', onEscape); document.removeEventListener('pointerdown', onPointer); };
+    return () => { desktop.removeEventListener('change', onDesktop); window.cancelAnimationFrame(focusFrame); document.removeEventListener('keydown', onEscape); document.removeEventListener('pointerdown', onPointer); };
   }, [moreOpen]);
   return (
     <>
       {moreOpen && (
         <div className="fixed inset-0 z-30 bg-slate-900/30 md:hidden" aria-hidden="true" onClick={() => setMoreOpen(false)} />
       )}
-      <div className="fixed inset-x-0 bottom-0 z-40 bg-white md:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+      <div className="cne-mobile-nav fixed inset-x-0 bottom-0 z-40 md:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
         {moreOpen && (
           <div id="cne-mobile-more-menu" ref={panelRef} role="menu"
             aria-label="More CNE pages"
@@ -73,35 +77,33 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
                 (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
               items[next]?.focus();
             }}
-            className="mx-2 mb-2 max-h-[65dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-              <span className="text-sm font-bold text-slate-900">More pages</span>
+            className="cne-mobile-more mx-2 mb-2 max-h-[65dvh] overflow-y-auto overscroll-contain rounded-xl border p-2 shadow-xl">
+            <div className="cne-mobile-more-heading flex items-center justify-between border-b px-3 py-1">
+              <span className="text-sm font-bold">More pages</span>
               <button type="button" onClick={() => { setMoreOpen(false); triggerRef.current?.focus(); }}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-slate-100" aria-label="Close more pages">
+                className="cne-mobile-nav-link inline-flex h-11 w-11 items-center justify-center rounded-lg" aria-label="Close more pages">
                 <X className="h-4 w-4" />
               </button>
             </div>
             {extra.map(item => {
               const Icon = item.icon;
-              const selected = activeView === item.id;
+              const selected = activeView === item.id || (item.id === 'admin-content' && (activeView === 'admin-areas' || activeView === 'admin-teaching-modes'));
               return <button key={item.id} type="button" role="menuitem" aria-current={selected ? 'page' : undefined}
                 onFocus={() => prefetchRoute(item.id, isAdmin)} onClick={() => goTo(item.id)}
-                className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${selected
-                  ? 'bg-teal-50 text-teal-900' : 'text-slate-700 hover:bg-slate-50'}`}>
+                className="cne-mobile-nav-link flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium">
                 <Icon className="h-5 w-5 shrink-0" /> {item.label}
               </button>;
             })}
           </div>
         )}
-        <nav className="grid grid-cols-5 border-t border-slate-200 bg-white/98 px-1 shadow-[0_-8px_24px_rgba(15,23,42,0.08)]"
+        <nav className="cne-mobile-nav-bar grid grid-cols-5 border-t px-1"
           aria-label="Mobile navigation">
           {primary.map(item => {
             const Icon = item.icon;
             const selected = activeView === item.id;
             return <button key={item.id} type="button" aria-current={selected ? 'page' : undefined}
               onClick={() => goTo(item.id)} onFocus={() => prefetchRoute(item.id, isAdmin)}
-              className={`flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 ${selected
-                ? 'text-teal-800' : 'text-slate-500'}`}>
+              className="cne-mobile-nav-link flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2">
               <Icon className={`h-5 w-5 ${selected ? 'stroke-[2.5]' : ''}`} />
               <span className="truncate text-[11px] font-semibold">{item.label}</span>
             </button>;
@@ -109,8 +111,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
           <button id="cne-mobile-more-trigger" ref={triggerRef} type="button" aria-haspopup="menu"
             aria-controls="cne-mobile-more-menu" aria-expanded={moreOpen}
             aria-current={extraSelected ? 'page' : undefined} onClick={() => setMoreOpen(value => !value)}
-            className={`flex min-h-[60px] flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 ${extraSelected || moreOpen
-              ? 'text-teal-800' : 'text-slate-500'}`}>
+            className="cne-mobile-nav-link flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2">
             <Menu className="h-5 w-5" /><span className="text-[11px] font-semibold">More</span>
           </button>
         </nav>

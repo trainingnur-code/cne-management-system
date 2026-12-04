@@ -247,9 +247,9 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="forgot-password-dialog-title" tabIndex={-1} className="bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col shadow-xl border border-slate-200 relative overflow-hidden">
-        <div className="px-4 sm:px-6 py-4 sm:py-5 shrink-0 border-b border-slate-100 bg-slate-50/70">
+    <div className="cne-auth-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 flex items-center justify-center p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="forgot-password-dialog-title" tabIndex={-1} className="cne-auth-dialog bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col shadow-xl border border-slate-200 relative overflow-hidden">
+        <div className="cne-auth-heading px-4 sm:px-6 py-4 sm:py-5 shrink-0 border-b">
           <button
             id="btn-close-forgot-pass"
             type="button"

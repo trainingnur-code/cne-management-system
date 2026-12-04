@@ -1174,7 +1174,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       <FilterBarShell title="CNE Schedule" subtitle="Browse and filter programmes" icon={<Calendar className="h-3.5 w-3.5" />} >
         <div className="flex flex-wrap items-center gap-2 lg:gap-3">
           <div className="w-full min-w-0 sm:w-auto lg:shrink-0">
-            <div className="flex w-full items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Filter CNEs by status">
+            <div className="cne-schedule-status flex w-full items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Filter CNEs by status">
               <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
                 {(['Scheduled', 'Completed', 'Canceled', 'ALL'] as const).map((status) => (
                   <button
@@ -1281,7 +1281,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
             <button type="button" onClick={() => void loadData(true)} disabled={loading} className="rounded-lg bg-red-700 px-4 py-2 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" /> Retry</button>
           </div>
         ) : availableClasses.length === 0 ? (
-          <div className="rounded-2xl border border-teal-100 bg-white px-4 py-9 text-center shadow-sm sm:py-11">
+          <div className="cne-empty-state rounded-2xl border border-teal-100 bg-white px-4 py-6 text-center shadow-sm sm:py-7">
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-teal-50 ring-1 ring-teal-100">
               <Calendar className="h-5 w-5 text-teal-700" aria-hidden="true" />
             </div>
@@ -1312,7 +1312,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden 2xl:overflow-visible">
             {isMobile ? (
               /* Mobile CNE Cards Layout */
-              <div className="p-3.5 space-y-3 bg-slate-50/50">
+              <div className="cne-mobile-schedule-list p-2.5 space-y-2.5">
                 {paginatedClasses.map((cls, idx) => {
                   const rpDisplay = formatResourcePersonsDisplay({
                     resourcePersonEmpId: cls.resourcePersonEmpId,

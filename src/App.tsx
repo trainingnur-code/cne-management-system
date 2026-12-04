@@ -252,7 +252,7 @@ const AppContent: React.FC = () => {
         />
         <div className="flex-1 w-full min-w-0 px-3 sm:px-4 lg:px-5 2xl:px-6 pt-3 sm:pt-4 pb-24 md:pb-7">
         {/* Main Content Area */}
-        <main className="cne-main-content w-full min-w-0">
+        <main className="cne-main-content w-full min-w-0" data-cne-view={user?.employeeId ? activeView : 'dashboard'}>
           <Suspense fallback={<PageLoadingFallback />}>
           {(!user || !user.employeeId || activeView === 'dashboard') && (
             <CneHomePage
@@ -327,7 +327,7 @@ const AppContent: React.FC = () => {
       )}
 
       {/* Footer */}
-      <footer className="hidden bg-white border-t border-slate-200 py-5 text-center text-xs text-slate-500 mt-auto md:block">
+      <footer className="cne-app-footer hidden border-t py-2.5 text-center text-xs mt-auto md:block">
         <div className="w-full px-3 sm:px-4 lg:px-5 2xl:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>© 2026 Nursing Informatics | Nursing Services | AIIMS Rishikesh</span>
           

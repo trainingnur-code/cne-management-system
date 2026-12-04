@@ -63,17 +63,22 @@
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 
 
-/* CNE unified design system (UI-only; colors, routes and permissions are unchanged).
-   Layered components allow local Tailwind utilities to override these defaults. */
+/* Concept 1: shared clinical teal design system. Routes, permissions and
+   semantic action/status colors are unchanged. */
 :root {
-  --cne-primary: #0f766e;
-  --cne-primary-dark: #115e59;
+  --cne-primary: #087e80;
+  --cne-primary-dark: #075e63;
   --cne-evaluation: #7e22ce;
-  --cne-border: #d8e4eb;
-  --cne-surface: #fff;
-  --cne-canvas: #eff4f8;
-  --cne-copy: #0f172a;
-  --cne-muted: #64748b;
+  --cne-border: #bfdadc;
+  --cne-surface: #f3f9f9;
+  --cne-canvas: #e5eff1;
+  --cne-copy: #18343f;
+  --cne-muted: #45646a;
+  --cne-sidebar: #103f46;
+  --cne-masthead: #075e63;
+  --cne-sidebar-copy: #d7ecee;
+  --cne-nav-active: #087e80;
+  --cne-row-alt: #e6f1f2;
   --cne-radius: 12px;
 }
 @layer components {
@@ -117,23 +122,67 @@
   --cne-teal-tint: #ccfbf1;
   --cne-cyan-tint: #ecfeff;
   --cne-deep-navy: #16324f;
-  --cne-soft-border: #d8e4eb;
-  --cne-table-heading: #e8f6f5;
+  --cne-soft-border: #bfdadc;
+  --cne-table-heading: #c9e5e6;
 }
 .cne-app-shell { background-color: var(--cne-canvas); }
-.cne-app-workspace { background: linear-gradient(180deg, #f4f9fc 0%, #eff4f8 38%, #eff4f8 100%); }
+.cne-app-workspace { background: var(--cne-canvas); }
 .cne-app-workspace .cne-main-content { font-size: 13px; line-height: 1.5; }
-/* Existing rounded white cards remain white, with a more legible boundary. */
-.cne-app-workspace .cne-page-card { border-color: var(--cne-soft-border); box-shadow: 0 2px 10px rgba(22,50,79,.035); }
+/* Shared content cards use lightly tinted surfaces, without recoloring status badges. */
+.cne-app-workspace .cne-page-card { border-color: var(--cne-soft-border); background: var(--cne-surface); box-shadow: 0 1px 3px rgba(16,63,70,.06); }
 .cne-app-workspace .cne-page-heading {
-  background-image: linear-gradient(105deg, #fff 0%, #ecfeff 57%, #ccfbf1 100%);
-  border-color: #b9e8e1;
-  box-shadow: 0 2px 12px rgba(15,118,110,.055);
+  background: #d6ebec;
+  border-color: var(--cne-border);
+  box-shadow: 0 1px 3px rgba(16,63,70,.06);
 }
-.cne-app-workspace .cne-page-heading h1 { color: #16324f; letter-spacing: -.015em; }
+.cne-app-workspace .cne-page-heading h1 { color: var(--cne-copy); letter-spacing: -.015em; }
 .cne-app-workspace .cne-page-heading p { color: #475569; }
-.cne-desktop-sidebar { background: linear-gradient(180deg, #f2fbf9 0%, #fff 33%, #f3f8fc 100%); border-right-color: #d8e4eb; }
-#cne-navbar { background: rgba(255,255,255,.96); border-bottom-color: #d8e4eb; }
+/* Opaque chrome: no glass effects, gradients or external assets. */
+.cne-desktop-sidebar { background: var(--cne-sidebar); border-right-color: #315c63; color: var(--cne-sidebar-copy); }
+.cne-sidebar-brand, .cne-sidebar-divider { border-color: #315c63; }
+.cne-sidebar-logo { background: #20565e; color: #d7f5f1; }
+.cne-sidebar-link, .cne-sidebar-toggle { color: var(--cne-sidebar-copy); }
+.cne-sidebar-link:hover, .cne-sidebar-toggle:hover { background: #20565e; color: #fff; }
+.cne-sidebar-link[aria-current="page"] { background: var(--cne-nav-active); color: #fff; box-shadow: inset 3px 0 #7ce1d6; }
+.cne-sidebar-group { color: var(--cne-sidebar-copy); }
+.cne-sidebar-group:hover, .cne-sidebar-group[aria-expanded="true"] { background: #20565e; color: #fff; }
+.cne-sidebar-group[data-admin="true"] { color: #e9d5ff; }
+.cne-sidebar-group[data-selected="true"] { background: #20565e; font-weight: 600; }
+.cne-sidebar-group[data-admin="true"][data-selected="true"] { background: #304b63; }
+.cne-sidebar-profile { background: #20565e; }
+.cne-sidebar-profile-name { color: #fff; }
+.cne-sidebar-profile-meta { color: #c0dfe1; }
+.cne-desktop-sidebar button:focus-visible { outline: 2px solid #9cf4e5; outline-offset: -2px; }
+#cne-navbar { background: var(--cne-masthead); border-bottom-color: #06494e; color: #fff; }
+.cne-masthead-title { color: #fff; }
+.cne-masthead-subtitle { color: #d0efed; }
+.cne-masthead-logo { background: #1b7479; color: #e6fbf8; }
+#btn-nav-change-password, #btn-nav-login { background: #176e73; border-color: #67a9ab; color: #fff; }
+#btn-nav-change-password:hover, #btn-nav-login:hover { background: #246f75; }
+#btn-nav-logout { background: #fce7eb; border-color: #fda4af; color: #9f1239; }
+#btn-nav-logout:hover { background: #fecdd3; }
+#cne-navbar :is(#btn-nav-change-password,#btn-nav-login,#btn-nav-logout,#btn-nav-profile):focus-visible { outline: 2px solid #e0fffa; outline-offset: 2px; }
+.cne-app-footer { background: #d6e8ea; border-color: var(--cne-border); color: var(--cne-muted); }
+.cne-filter-shell { background: var(--cne-surface); border-color: var(--cne-border); box-shadow: 0 1px 3px rgba(16,63,70,.06); }
+.cne-filter-heading { background: #c9e5e6; border-color: var(--cne-border); }
+.cne-filter-body { background: var(--cne-surface); }
+.cne-filter-title { background: #dfefef; border-color: #b8d6d8; color: #18343f; }
+.cne-empty-state { background: var(--cne-surface); border-color: var(--cne-border); }
+.cne-modal-frame { background-color: var(--cne-surface); }
+.cne-modal-card { background-color: #e8f3f3; border-color: var(--cne-border); }
+/* Neutral bordered panels on every page: do not replace every white utility.
+   Inputs, image/document canvases, badges, and explicit status colors stay local. */
+.cne-main-content :is(div,section,article,header).bg-white.border:is(.border-slate-200,.border-teal-100):is(.rounded-xl,.rounded-2xl):not([role="dialog"]):not(.cne-page-heading):not(.cne-filter-shell) {
+  background-color: var(--cne-surface);
+  border-color: var(--cne-border);
+}
+.cne-main-content :is(input,select,textarea).bg-white:not([type="checkbox"]):not([type="radio"]) { border-color: #9ebfc3; }
+@media (min-width: 768px) {
+  .cne-filter-heading { padding-block: .4rem; }
+  .cne-filter-body { padding-block: .5rem; }
+  .cne-empty-state { padding-block: 1.5rem; }
+}
+
 /* Scroll confinement is vital: the heading stays fixed to the top of the
    *table's* own scroll viewport, not an arbitrary global 116px offset. */
 .cne-table-scroll {
@@ -148,8 +197,8 @@
   top: 0;
   z-index: 12;
   background: var(--cne-table-heading);
-  color: #334155;
-  box-shadow: inset 0 -1px #b9d7d4;
+  color: var(--cne-copy);
+  box-shadow: inset 0 -1px #a8c9cb;
   vertical-align: middle;
   font-size: 12px;
   letter-spacing: .025em;
@@ -161,8 +210,11 @@
 .cne-table-scroll:focus-visible { outline: 2px solid #0f766e; outline-offset: -2px; }
 .cne-table-scroll tbody { font-size: 13px; }
 .cne-table-scroll tbody tr { transition: background-color .15s ease; }
-.cne-table-scroll tbody tr:hover { background-color: #f0fdfa; }
-.cne-table-scroll tbody td { border-bottom-color: #e9f0f4; vertical-align: middle; }
+/* Only neutral table rows are striped; explicit warning/selection colors win. */
+.cne-table-scroll tbody > tr:not([class^="bg-"]):not([class*=" bg-"]) { background-color: var(--cne-surface); }
+.cne-table-scroll tbody > tr:nth-child(even):not([class^="bg-"]):not([class*=" bg-"]) { background-color: var(--cne-row-alt); }
+.cne-table-scroll tbody > tr:not([class^="bg-"]):not([class*=" bg-"]):hover { background-color: #d6ebec; }
+.cne-table-scroll tbody td { border-bottom-color: #d1e2e4; vertical-align: middle; }
 .cne-app-workspace :where(input,select,textarea):not([type=checkbox]):not([type=radio]):focus-visible {
   outline: 2px solid #0f766e;
   outline-offset: 1px;
@@ -188,4 +240,69 @@
   .cne-table-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
   .cne-table-scroll thead th { position: static; background: #f1f5f9; box-shadow: none; }
   .cne-app-workspace .cne-page-heading { background: white; box-shadow: none; }
+}
+
+/* Responsive Concept 1: shared opaque navigation and touch-friendly surfaces.
+   New management-page styles are explicitly scoped away from the Quiz route.
+   No extra assets, dependencies, data requests, or layout measurement scripts. */
+@media screen {
+  .cne-mobile-nav, .cne-mobile-nav-bar, .cne-mobile-more {
+    background: var(--cne-sidebar); color: var(--cne-sidebar-copy);
+  }
+  .cne-mobile-nav-bar, .cne-mobile-more, .cne-mobile-more-heading { border-color: #315c63; }
+  .cne-mobile-nav-link { color: var(--cne-sidebar-copy); touch-action: manipulation; }
+  .cne-mobile-nav-link:hover { background: #20565e; color: #fff; }
+  .cne-mobile-nav-link[aria-current="page"], .cne-mobile-nav-link[aria-expanded="true"] {
+    background: #075e63; color: #fff; box-shadow: inset 0 3px #7ce1d6;
+  }
+  .cne-mobile-more .cne-mobile-nav-link[aria-current="page"] { box-shadow: inset 3px 0 #7ce1d6; }
+  .cne-mobile-nav-link:focus-visible { outline: 2px solid #9cf4e5; outline-offset: -2px; }
+  .cne-mobile-profile { background: var(--cne-surface); border-color: var(--cne-border); color: var(--cne-copy); }
+  .cne-mobile-profile-details { border-color: var(--cne-border); }
+  .cne-mobile-schedule-list { background: var(--cne-canvas); }
+  .cne-mobile-schedule-card { background: var(--cne-surface); border-color: var(--cne-border); border-inline-start: 3px solid var(--cne-primary); touch-action: manipulation; }
+  .cne-mobile-schedule-card:hover { background: var(--cne-row-alt); border-color: #78afb2; }
+  .cne-mobile-schedule-card:focus-visible { outline: 2px solid var(--cne-primary-dark); outline-offset: 2px; }
+  .cne-mobile-schedule-meta { border-color: var(--cne-border); }
+  .cne-auth-overlay { padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+  .cne-auth-dialog { background: var(--cne-surface); color: var(--cne-copy); border-color: var(--cne-border); }
+  .cne-auth-heading { background: #d6ebec; border-color: var(--cne-border); }
+  .cne-auth-dialog :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { background: #fff; border-color: #9ebfc3; }
+  .cne-auth-dialog :is(input, select, textarea):focus-visible { outline: 2px solid var(--cne-primary-dark); outline-offset: 1px; }
+  /* Bordered neutral panels only. Preserve status colors, images, documents,
+     inputs and specialist assessment content; no blanket white replacement. */
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) :is(section, article, div).bg-white.border.border-slate-200.rounded-3xl:not([role="dialog"]) {
+    background-color: var(--cne-surface); border-color: var(--cne-border);
+  }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) :is(div, section, form)[role="dialog"].bg-white:not(.fixed):not([aria-labelledby="cne-qr-title"]):not([aria-labelledby="cne-posttest-dialog-title"]):not([aria-labelledby="cne-questions-dialog-title"]):not([aria-label="Enlarged clinical image"]) {
+    background-color: var(--cne-surface); border-color: var(--cne-border);
+  }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) :is(.cne-page-screen,.cne-page-card,.cne-filter-shell,.cne-page-heading,.cne-table-scroll) { min-width: 0; max-width: 100%; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-page-screen > .grid > :is(section, aside, article, div) { min-width: 0; }
+  /* Calendar labels and controls must fit seven columns at narrow widths. */
+  .cne-calendar-grid .cne-calendar-day { min-width: 0; width: 40px; max-width: 100%; flex-shrink: 1; }
+}
+@media screen and (max-width: 1199px) {
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-page-heading { flex-wrap: wrap; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-filter-body > .flex { flex-wrap: wrap; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-page-heading > * { min-width: 0; max-width: 100%; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll { max-width: 100%; overflow: auto; overscroll-behavior-x: contain; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll :is(th, td):not(.whitespace-nowrap) { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 767px) {
+  .cne-app-shell:has(.cne-mobile-nav) .cne-app-workspace > .flex-1 { padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
+  .cne-auth-dialog { max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); margin-block: 0; }
+  .cne-auth-dialog :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; }
+  .cne-auth-dialog :is(button[type="submit"], button[aria-label^="Close"]) { min-height: 44px; }
+  #cne-navbar :is(#btn-nav-profile,#btn-nav-change-password,#btn-nav-logout,#btn-nav-login) { min-height: 44px; min-width: 44px; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-filter-body :is(input, select):not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; max-width: 100%; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-filter-body button:not([role="tab"]) { min-height: 40px; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll { scrollbar-gutter: auto; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll :is(button, a)[aria-label] { min-height: 40px; }
+}
+
+@media screen and (max-width: 379px) {
+  /* Keep all status labels readable even when the clear-filters action is shown. */
+  .cne-schedule-status .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cne-calendar-grid .cne-calendar-day { width: 100%; }
 }

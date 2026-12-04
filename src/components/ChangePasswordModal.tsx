@@ -99,7 +99,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4"
+      className="cne-auth-overlay fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 flex items-center justify-center p-4"
       onClick={(e) => {
         // Prevent dismissal on click outside if forced
         if (!forced && !loading && e.target === e.currentTarget) {
@@ -107,7 +107,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
         }
       }}
     >
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="change-password-dialog-title" tabIndex={-1} className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 relative my-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="change-password-dialog-title" tabIndex={-1} className="cne-auth-dialog bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 relative my-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
         {!forced && (
           <button
             onClick={onClose}
