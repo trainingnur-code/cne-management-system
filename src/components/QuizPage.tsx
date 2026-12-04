@@ -242,7 +242,8 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     upcoming.forEach(q => { void getImage(q, id, true).catch(() => {}); });
   }, [getImage]);
 
-  const refreshHome = useCallback(async () => {
+  const refreshHome = useCallback(async (forceFresh = true) => {
+    if (forceFresh) ApiService.invalidateCache('getQuizHomeDashboard');
     if (mounted.current) { setHomeLoading(true); setDashboardLoading(true); setDashboardError(''); setCoreReady(false); }
     // Do not wait for the expensive Question Bank/leaderboard calculations to
     // resolve before exposing the page and Resume Unfinished Quiz control.
@@ -275,7 +276,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   }, []);
   useEffect(() => {
     mounted.current=true;
-    void refreshHome().catch(e => {if(mounted.current)setError(String(e.message || e));});
+    void refreshHome(false).catch(e => {if(mounted.current)setError(String(e.message || e));});
     return () => { mounted.current=false;practiceEpoch.current+=1;imageDownloadQueue.current=[];imageCache.current.clear(); };
   },[refreshHome]);
 
@@ -519,7 +520,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     }catch(e){setError((e as Error).message||'Result unavailable.');}
     finally{setBusy(false);}
   };
-  const goHome=() => {practiceEpoch.current++;preparedPractice.current=null;setPage('home');setQuestion(null);setError('');setNotice('');setConfirmBack(false);void refreshHome().catch(e=>setError((e as Error).message));};
+  const goHome=() => {practiceEpoch.current++;preparedPractice.current=null;setPage('home');setQuestion(null);setError('');setNotice('');setConfirmBack(false);void refreshHome(false).catch(e=>setError((e as Error).message));};
   const resetHome=() => {
     if(busy)return;
     if(page==='scored' && Object.keys(batchAnswers).length>0){setConfirmBack(true);return;}

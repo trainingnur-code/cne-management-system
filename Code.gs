@@ -15822,10 +15822,10 @@ function cneAiCanonicalQuestion_(question) { return String(question || '').toLow
 function cneHybridQuestionBankSheet_() {
   return getSpreadsheet('CNE').getSheetByName('Question_Index');
 }
-function cneHybridBankFields_(sheet) {
+function cneHybridBankFields_(sheet,headerRow) {
   // The bank uses header-name mapping; optional extra columns never invalidate imports.
   // Schema repair only adds required headers. The historical one-time migration remains separate.
-  var map=getHeaderMap(sheet);
+  var map=Array.isArray(headerRow)?buildHeaderMapFromRow_(headerRow):getHeaderMap(sheet);
   var names={questionId:'questionid',unit:'unit',topic:'topic',subtopic:'subtopic',keywords:'clinicalkeywords',type:'questiontype',question:'questiontext',a:'optiona',b:'optionb',c:'optionc',d:'optiond',correct:'correctanswer',rationale:'explanationrationale',qPage:'questionpdfpage',imageRef:'imagetablereference',status:'verificationstatus',imageId:'imagedrivefileid',originalFormat:'originalquestionformat',responseFormat:'responseformat',scoringMethod:'scoringmethod'};
   var cols={};Object.keys(names).forEach(function(k){cols[k]=map[names[k]];});
   cols.extraE=map['optione'];cols.extraF=map['optionf'];
@@ -16816,23 +16816,57 @@ function cnePostTestCompleted_(row) {
 /**
  * Helper: Resolve QR Tokens Sheet
  */
-function saveUnifiedPostTest_(cneId, participantId, participantType, name, designation, answers, snapshot, scored, actor, timestamp, responseId) {
-  var sh=cneParticipantSheet_();
-  var layout=cneParticipantLayout_(sh);
-  var matches=findExactRowsInColumn_(sh,layout.positions[1],cneId,2), targetRow=0,existing=null;
-  var identity=cneParticipantIdentity_(participantType,participantId,name);
-  for(var i=0;i<matches.length;i++) {
-    var values=cneReadHeaderRows_(sh,layout.names,matches[i],1,layout)[0];
-    var key=cneParticipantIdentity_(values[4],values[2],values[3]);
-    if(key===identity) {targetRow=matches[i];existing=values;break;}
+/** One authoritative, CNE-scoped identity lookup. Read only the ID column for
+ * matching CNE rows; read full rows only for this participant. No persistent index,
+ * cached row numbers or answer JSON from the rest of the class.
+ * Mutating callers must hold ScriptLock throughout lookup and commit.
+ */
+function cnePostTestIdentityRows_(cneId, participantId) {
+  var layoutOut={}, sh=cneParticipantSheet_(layoutOut);
+  var layout=layoutOut.value||cneParticipantLayout_(sh);
+  var target=normalizeCneId(cneId), pid=normalizeEmpId(participantId), rows=[];
+  if(!target||!pid)return {sheet:sh,layout:layout,rows:rows};
+  var matches=findExactRowsInColumn_(sh,layout.positions[1],target,2);
+  matches.sort(function(a,b){return a-b;});
+  for(var i=0;i<matches.length;){
+    var start=matches[i],end=start,selected=Object.create(null);
+    selected[start]=true;i++;
+    while(i<matches.length&&matches[i]-end<=16&&matches[i]-start<250){
+      end=matches[i++];selected[end]=true;
+    }
+    var ids=sh.getRange(start,layout.positions[2]+1,end-start+1,1).getValues();
+    for(var j=0;j<ids.length;j++){
+      var number=start+j;
+      if(!selected[number]||normalizeEmpId(ids[j][0])!==pid)continue;
+      var values=cneReadHeaderRows_(sh,layout.names,number,1,layout)[0];
+      if(normalizeCneId(values[1])===target&&normalizeEmpId(values[2])===pid)
+        rows.push({row:number,values:values});
+    }
   }
+  return {sheet:sh,layout:layout,rows:rows};
+}
+
+function saveUnifiedPostTest_(cneId, participantId, participantType, name, designation, answers, snapshot, scored, actor, timestamp, responseId) {
+  var lookup=cnePostTestIdentityRows_(cneId,participantId);
+  var sh=lookup.sheet, layout=lookup.layout, targetRow=0, existing=null;
+  var identity=cneParticipantIdentity_(participantType,participantId,name), ambiguous=false;
+  // Check all matching IDs, even if an older manual row precedes the completed row.
+  // The legacy duplicate rule is CNE + participant ID, irrespective of row type.
+  for(var i=0;i<lookup.rows.length;i++) {
+    var values=lookup.rows[i].values;
+    if(cnePostTestCompleted_(values))return {alreadySubmitted:true};
+    if(cneParticipantIdentity_(values[4],values[2],values[3])===identity){
+      if(existing)ambiguous=true;
+      else {targetRow=lookup.rows[i].row;existing=values;}
+    }
+  }
+  if(ambiguous)throw new Error('AMBIGUOUS_PARTICIPANT');
   // Only an exact CNE-scoped identity match can update an existing assessment.
   // A manually recorded, name-only external attendee has no verified email ID;
   // auto-merging by name alone could attach someone's score to another person.
   if(existing && participantType==='EXTERNAL' &&
       String(existing[3]||'').trim().toLowerCase()!==String(name||'').trim().toLowerCase())
     throw new Error('EXTERNAL_IDENTITY_NAME_MISMATCH');
-  if(existing && cnePostTestCompleted_(existing)) return {alreadySubmitted:true};
   var now=timestamp || new Date().toISOString();
   var isExternal=participantType==='EXTERNAL';
   var row=existing?existing.slice():['PART-'+Utilities.getUuid(),cneId,participantId,name,participantType,designation,
@@ -16851,7 +16885,10 @@ function saveUnifiedPostTest_(cneId, participantId, participantType, name, desig
   // Google Sheets cell size limits: fail without writing any result if too large.
   if(row[10].length>48000 || row[15].length>48000)throw new Error('Post-test JSON exceeds safe cell size.');
   var rowNumber=targetRow || sh.getLastRow()+1;
-  if(rowNumber>sh.getMaxRows())sh.insertRowsAfter(sh.getMaxRows(),rowNumber-sh.getMaxRows());
+  if(!targetRow){
+    var capacity=sh.getMaxRows();
+    if(rowNumber>capacity)sh.insertRowsAfter(capacity,rowNumber-capacity);
+  }
   if(targetRow)cneUpdateHeaderRows_(sh,layout.names,rowNumber,[row],layout);
   else cneWriteHeaderRows_(sh,layout.names,[row],rowNumber,layout);
   return {alreadySubmitted:false,row:row,responseId:responseId};
@@ -17457,10 +17494,10 @@ function buildPostTestOtpPrincipal(cneId, identity) {
 }
 
 function findExistingPostTestSubmission(cneId, participantId) {
-  var rows=cneParticipantRows_(cneId),pid=String(participantId||'').trim().toUpperCase();
-  for(var i=0;i<rows.length;i++) {
-    var row=rows[i];
-    if(String(row[2]||'').trim().toUpperCase()!==pid || !cnePostTestCompleted_(row))continue;
+  var lookup=cnePostTestIdentityRows_(cneId,participantId),pid=normalizeEmpId(participantId);
+  for(var i=0;i<lookup.rows.length;i++) {
+    var row=lookup.rows[i].values;
+    if(!cnePostTestCompleted_(row))continue;
     return {responseId:String(row[9]||''),participantId:pid,participantName:String(row[3]||''),
       designation:String(row[5]||''),score:row[11],totalQuestions:row[12],percentage:row[13],
       submittedAt:String(row[14]||''),answersJson:String(row[10]||''),
@@ -18196,6 +18233,7 @@ function handleGetPostTestQuestions(params, session) {
  * 7. Returns correct answers and explanations ONLY after successful submission
  */
 function handleSubmitPostTest(params, session) {
+  var stageStart=Date.now();
   var resolvedQr = resolveActiveQrToken(params.qrToken || params.token);
   var isPublicQrSubmission = Boolean(resolvedQr && resolvedQr.cneId);
   var cneId = resolvedQr ? resolvedQr.cneId : null;
@@ -18259,6 +18297,8 @@ function handleSubmitPostTest(params, session) {
 
   // After the first successful Post-Test submission, questions are permanently immutable.
   // From then on answer-key reading/scoring can safely happen outside the global lock.
+  logPerf("QR submit [identity and roster]",stageStart);
+  stageStart=Date.now();
   var questionsAlreadyLocked = isCNEQuestionsLocked(cneId);
   var preparedSnapshot = null;
   var preparedScore = null;
@@ -18270,16 +18310,22 @@ function handleSubmitPostTest(params, session) {
     preparedScore = scorePostTestAnswers_(preparedSnapshot.answerKeys, answers);
   }
 
+  logPerf("QR submit [question preparation]",stageStart);
   var lock = LockService.getScriptLock();
+  var lockWaitStart=Date.now();
   try {
-    lock.waitLock(15000);
+    lock.waitLock(5000);
   } catch (e) {
+    logPerf('QR submit [lock busy]',lockWaitStart);
     return { success: false, errorCode: 'SERVER_BUSY', message: 'Server is busy processing submissions. Please try again.' };
   }
 
+  var lockHeldStart=Date.now(), flushPending=false;
   var successPayload = null;
   var auditDetails = '';
   try {
+    logPerf('QR submit [lock wait]',lockWaitStart);
+    stageStart=Date.now();
     if (isPublicQrSubmission) {
       var liveSubmitQr = resolveActiveQrToken(params.qrToken || params.token);
       if (!liveSubmitQr || String(liveSubmitQr.cneId || '').trim().toUpperCase() !== cneId.toUpperCase()) {
@@ -18303,17 +18349,17 @@ function handleSubmitPostTest(params, session) {
     }
     record = liveRecord;
 
-    if (participantType === 'EXTERNAL') {
-      // Recheck the signed external name without depending on pending registration.
+    if (isPublicQrSubmission) {
+      // Recheck the signed identity and expiry; external names come from the token.
       var liveVerification=verifyPostTestParticipantVerificationToken(params.participantVerificationToken,cneId);
-      if(!liveVerification || liveVerification.participantId!==participantId || !liveVerification.participantName)
-        return {success:false,errorCode:'PARTICIPANT_VERIFICATION_REQUIRED',message:'Please verify the external participant again.'};
-      participantName=liveVerification.participantName;
+      if(!liveVerification || liveVerification.participantId!==participantId || liveVerification.participantType!==participantType ||
+        (participantType==='EXTERNAL' && !liveVerification.participantName))
+        return {success:false,errorCode:'PARTICIPANT_VERIFICATION_REQUIRED',message:'Please verify the participant again.'};
+      if(participantType==='EXTERNAL')participantName=liveVerification.participantName;
     }
 
-    if (findExistingPostTestSubmission(cneId, participantId)) {
-      return { success: false, errorCode: 'ALREADY_SUBMITTED', message: 'You have already submitted the post-test for this CNE.' };
-    }
+    logPerf('QR submit [live authorization]',stageStart);
+    stageStart=Date.now();
 
     var snapshot = preparedSnapshot;
     var scored = preparedScore;
@@ -18328,22 +18374,33 @@ function handleSubmitPostTest(params, session) {
       scored = scorePostTestAnswers_(snapshot.answerKeys, answers);
     }
 
+    logPerf('QR submit [locked question preparation]',stageStart);
+    stageStart=Date.now();
     // One participant-row write persists attendance, individual answers and score.
     var now = new Date().toISOString();
     var responseId = 'RESP-' + Date.now() + '-' + Utilities.getUuid().substring(0, 8);
+    flushPending=true; // A write may have succeeded even if the service throws.
     var committed=saveUnifiedPostTest_(cneId,participantId,participantType,participantName,
       designation,answers,snapshot,scored,
       session && session.employeeId ? session.employeeId : 'POST_TEST',now,responseId);
     if(committed.alreadySubmitted) {
-      return {success:false,errorCode:'ALREADY_SUBMITTED',message:'Post-test already submitted for this CNE.'};
+      flushPending=false;
+      return { success: false, errorCode: 'ALREADY_SUBMITTED', message: 'You have already submitted the post-test for this CNE.' };
     }
 
+    logPerf('QR submit [identity lookup and row write]',stageStart);
+    stageStart=Date.now();
     // Only the first-submission path needs to persist question-row lock markers.
     // Logical locking is also guaranteed by the POST_TEST response row itself.
-    if (!questionsAlreadyLocked && snapshot.questionRowsToLock.length > 0) {
+    if (!questionsAlreadyLocked && !isCNEQuestionsLockedCached_(cneId) && snapshot.questionRowsToLock.length > 0) {
       lockQuestionRowsBatch_(snapshot.qSheet, snapshot.questionRowsToLock, snapshot.cols.isLocked);
     }
+    // Flush the authoritative row and any question lock markers before publishing
+    // the cache marker or allowing the next writer into the critical section.
+    SpreadsheetApp.flush();
+    flushPending=false;
     markCNEQuestionsLockedCache_(cneId);
+    logPerf('QR submit [commit flush]',stageStart);
 
     auditDetails = 'CNE: ' + cneId + ', Score: ' + scored.score + '/' + scored.total + ' (' + scored.percentage + '%)';
     successPayload = {
@@ -18364,7 +18421,14 @@ function handleSubmitPostTest(params, session) {
       }
     };
   } finally {
-    lock.releaseLock();
+    try {
+      // Also flush on an ambiguous write/marker failure; never return success
+      // in that case. The verified result-recovery path checks the saved row.
+      if(flushPending)SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+      logPerf('QR submit [lock held]',lockHeldStart);
+    }
   }
 
   // Audit logging is intentionally outside the global mutation lock.
@@ -21731,9 +21795,13 @@ function handleSaveQuizResponseDetails(params,session){
  * while still reading live sheet cells and checking duplicates across ALL rows.
  * No cross-request answer-key caching: edits invalidate in-progress attempts.
  */
-function cneQuizApprovedPool_(questionIds) {
-  var scoped=Array.isArray(questionIds);
-  if(!scoped && _executionQuizApprovedPool_)return _executionQuizApprovedPool_;
+function cneQuizApprovedPool_(questionIds,selectedUnits,extraIds) {
+  var scoped=Array.isArray(questionIds),unitScoped=!scoped&&Array.isArray(selectedUnits)&&selectedUnits.length>0;
+  var unitSet=new Set(unitScoped?selectedUnits:[]),extraSet=new Set(unitScoped&&Array.isArray(extraIds)?extraIds:[]);
+  if(!scoped && _executionQuizApprovedPool_){
+    if(!unitScoped)return _executionQuizApprovedPool_;
+    return {success:true,questions:_executionQuizApprovedPool_.questions.filter(function(q){return unitSet.has(cneQuizCell_(q.unit))||extraSet.has(q.questionId);})};
+  }
   var wanted=null,cacheKey='';
   if(scoped){
     wanted=Object.create(null);
@@ -21748,9 +21816,12 @@ function cneQuizApprovedPool_(questionIds) {
   }
   var sh=cneHybridQuestionBankSheet_();
   if(!sh || sh.getLastRow()<2)return {success:true,questions:[]};
-  var fields=cneHybridBankFields_(sh);
+  var readStarted=Date.now(),rows=sh.getDataRange().getValues();
+  var fields=cneHybridBankFields_(sh,rows[0]);
   if(!fields.success)return cneQuizResponseError_('QUIZ_BANK_SCHEMA','Question Bank missing: '+fields.missing.join(', '));
-  var rows=sh.getDataRange().getValues(),cols=fields.cols,list=[],counts=Object.create(null),excluded=[];
+  var cols=fields.cols,list=[],counts=Object.create(null),excluded=[];
+  cneQuizPerf_('bank live read',readStarted,'rows='+Math.max(0,rows.length-1));
+  var validateStarted=Date.now(),validated=0;
   // Preserve duplicate-ID rejection even when only a few attempt IDs are needed.
   for(var n=1;n<rows.length;n++){
     var id=cneQuizCell_(rows[n][cols.questionId]);
@@ -21759,20 +21830,29 @@ function cneQuizApprovedPool_(questionIds) {
   for(var i=1;i<rows.length;i++){
     var row=rows[i],id=cneQuizCell_(row[cols.questionId]);
     if(scoped&&!wanted[id])continue; // Do not parse/validate thousands of irrelevant rows.
+    // Check raw metadata before allocating full question/option objects. Keep
+    // global ID counts so duplicates outside the selected unit still fail closed.
+    if(unitScoped&&!unitSet.has(cneQuizCell_(row[cols.unit]))&&!extraSet.has(id))continue;
+    if(!cneQuestionBankClinicallyApproved_(row[cols.status]))continue;
     var q=cneHybridBankCandidate_(row,cols,0);
     q.options.E=cols.extraE!==undefined?cneQuizCell_(row[cols.extraE]):'';
     q.options.F=cols.extraF!==undefined?cneQuizCell_(row[cols.extraF]):'';
     if(!cneQuizIsClinicallyApproved_(q))continue;
-    var chk=cneQuizValidate_(q);
+    validated++;var chk=cneQuizValidate_(q);
     if(!id||counts[id]!==1)chk={valid:false,reason:'Question ID missing or duplicate'};
     if(!chk.valid){excluded.push({questionId:id||'ROW_'+(i+1),reason:chk.reason});continue;}
     q.responseFormat=chk.format;q.orderedItems=chk.orderedItems;
     list.push(q);
   }
   var result={success:true,questions:list};
+  cneQuizPerf_('bank validation',validateStarted,'validated='+validated+' eligible='+list.length);
   if(scoped)return (_executionQuizScopedPools_[cacheKey]=result);
+  if(unitScoped)return result; // Never publish a partial pool or partial diagnostics as full.
   _cneQuizDiagnostics_=excluded;
   return (_executionQuizApprovedPool_=result);
+}
+function cneQuizPerf_(stage,started,extra){
+  try{logPerf('Quiz ['+stage+']',started,extra);}catch(e){} // Diagnostics must not affect Quiz availability.
 }
 function cneQuizShuffle_(items) {
   for (var i=items.length-1;i>0;i--) {
@@ -21801,11 +21881,14 @@ function cneQuizPick_(pool,units,count,responseFormat){
   // Across formats, prefer the unit with the least current allocation.
   for(var n=0;n<total;n++){
     var fCandidates=formats.filter(function(f){return needed[f]>0;});if(!fCandidates.length)break;
-    cneQuizShuffle_(fCandidates);fCandidates.sort(function(a,b){return picked.filter(function(x){return (x.responseFormat||'SINGLE_SELECT')===a;}).length/Math.max(1,quotas[a])-
-      picked.filter(function(x){return (x.responseFormat||'SINGLE_SELECT')===b;}).length/Math.max(1,quotas[b]);});
+    cneQuizShuffle_(fCandidates);fCandidates.sort(function(a,b){return (quotas[a]-needed[a])/Math.max(1,quotas[a])-
+      (quotas[b]-needed[b])/Math.max(1,quotas[b]);});
     var chosenFormat=fCandidates[0],list=available[chosenFormat];
-    list.sort(function(a,b){return (byUnit[a.unit]||0)-(byUnit[b.unit]||0);});
-    var q=list.shift();if(!q||taken[q.questionId])continue;
+    // A minimum scan selects the least represented unit without re-sorting
+    // the entire candidate list on each draw. Initial shuffle supplies random ties.
+    var best=0,min=Infinity;
+    for(var j=0;j<list.length;j++){var weight=byUnit[list[j].unit]||0;if(weight<min){best=j;min=weight;if(min===0)break;}}
+    var q=list.splice(best,1)[0];if(!q||taken[q.questionId])continue;
     picked.push(q);taken[q.questionId]=true;byUnit[q.unit]=(byUnit[q.unit]||0)+1;needed[chosenFormat]--;
   }
   // Spread image questions without grouping by response format.
@@ -21910,6 +21993,16 @@ function cneQuizLeaderboard_(days) {
   try{if(cache)cache.put(key,JSON.stringify(ranked),25);}catch(e){}
   return ranked;
 }
+/** Build bounded physical spans from identity hits; no persistent row indexes. */
+function cneQuizAttemptSpans_(cells){
+  var hits=cells.map(function(cell){return cell.getRow();}).sort(function(a,b){return a-b;}),spans=[];
+  for(var i=0;i<hits.length;){
+    var start=hits[i],end=start,rows=[start];i++;
+    while(i<hits.length&&hits[i]-end<=8&&hits[i]-start<100){end=hits[i++];rows.push(end);}
+    spans.push({start:start,end:end,rows:rows});
+  }
+  return spans;
+}
 /** CNE Quiz dashboard: completed scored attempts only, never Practice Quiz records. */
 function cneQuizMyCompleted_(employeeId) {
   var sheet=cneQuizSheet_('Quiz_Attempts'),rows=[];
@@ -21917,10 +22010,20 @@ function cneQuizMyCompleted_(employeeId) {
     var layout=cneHeaderLayout_(sheet,CNE_QUIZ_ATTEMPTS_HEADERS_);
     var matches=sheet.getRange(2,layout.positions[1]+1,sheet.getLastRow()-1,1)
       .createTextFinder(String(employeeId)).matchEntireCell(true).findAll();
-    matches.forEach(function(cell){
-      var row=cneReadHeaderRows_(sheet,CNE_QUIZ_ATTEMPTS_HEADERS_,cell.getRow(),1,layout)[0];
-      if(cneQuizCell_(row[6])==='COMPLETED')rows.push(row);
+    var started=Date.now(),spans=cneQuizAttemptSpans_(matches);
+    // History and progress need only these canonical fields. One bounding range
+    // per span avoids N service calls and omits answer/result JSON in canonical layout.
+    var needed=[0,1,5,6,9,10,11],positions=needed.map(function(i){return layout.positions[i];});
+    var first=Math.min.apply(null,positions),last=Math.max.apply(null,positions);
+    spans.forEach(function(span){
+      var values=sheet.getRange(span.start,first+1,span.end-span.start+1,last-first+1).getValues();
+      span.rows.forEach(function(number){
+        var physical=values[number-span.start],row=Array(CNE_QUIZ_ATTEMPTS_HEADERS_.length).fill('');
+        needed.forEach(function(i){row[i]=physical[layout.positions[i]-first];});
+        if(cneQuizCell_(row[1])===cneQuizCell_(employeeId)&&cneQuizCell_(row[6])==='COMPLETED')rows.push(row);
+      });
     });
+    cneQuizPerf_('completed history',started,'matches='+matches.length+' spans='+spans.length);
   }
   rows.sort(function(a,b){return new Date(b[9]).getTime()-new Date(a[9]).getTime();});
   return rows;
@@ -22103,9 +22206,13 @@ function handleGetQuizHomeCore(params,session){
 }
 function handleGetQuizHomeDashboard(params,session){
   if(cneQuizSession_(session))return cneQuizResponseError_('UNAUTHORIZED',cneQuizSession_(session));
-  var summary=cneQuizUnitSummary_();if(!summary.success)return summary;
+  var started=Date.now(),summary=cneQuizUnitSummary_();if(!summary.success)return summary;
+  cneQuizPerf_('dashboard summary',started);started=Date.now();
+  var leaderboard=cneQuizLeaderboard_(30);cneQuizPerf_('dashboard leaderboard',started);started=Date.now();
+  var progress=cneQuizMyProgress_(session.employeeId);cneQuizPerf_('dashboard progress',started);started=Date.now();
+  var insight=cneClinicalInsightToday_();cneQuizPerf_('dashboard insight',started);
   return {success:true,data:{units:summary.data.units,total:summary.data.total,imageCount:summary.data.imageCount,formatCounts:summary.data.formatCounts,
-    leaderboard:cneQuizLeaderboard_(30),myProgress:cneQuizMyProgress_(session.employeeId),clinicalInsight:cneClinicalInsightToday_()}};
+    leaderboard:leaderboard,myProgress:progress,clinicalInsight:insight}};
 }
 function handleGetQuizHome(params,session){
   if(cneQuizSession_(session))return cneQuizResponseError_('UNAUTHORIZED',cneQuizSession_(session));
@@ -22123,13 +22230,14 @@ function handleStartQuizScored(params,session){
   if(!responseFormat)return cneQuizResponseError_('INVALID_FORMAT','Invalid response format.');
   if(!Number.isInteger(count)||count<1||count>50)return cneQuizResponseError_('INVALID_COUNT','Select 1 to 50 questions.');
   if(units.length>100||units.some(function(u){return u.length>150;}))return cneQuizResponseError_('INVALID_UNIT','Invalid unit selection.');
-  var pool=cneQuizApprovedPool_();if(!pool.success)return pool;
-  var valid={};pool.questions.forEach(function(q){valid[cneQuizCell_(q.unit)]=true;});
+  var pool=cneQuizApprovedPool_(null,units);if(!pool.success)return pool;
+  var valid=Object.create(null);pool.questions.forEach(function(q){valid[cneQuizCell_(q.unit)]=true;});
   if(units.some(function(u){return !valid[u];}))return cneQuizResponseError_('INVALID_UNIT','Selected unit is no longer available.');
   var candidates=pool.questions.filter(function(q){return (!units.length||units.indexOf(q.unit)>=0)&&(responseFormat==='ALL'||q.responseFormat===responseFormat);});
   // Check real private Drive availability only on the shortlisted IMAGE candidates,
   // avoiding one Drive API request per Question Bank row.
-  var chosen=cneQuizPick_(candidates,units,count,responseFormat);
+  var selectionStarted=Date.now(),chosen=cneQuizPick_(candidates,units,count,responseFormat);
+  cneQuizPerf_('scored selection',selectionStarted,'candidates='+candidates.length);
   var checked=Object.create(null),usable=[];
   function addQuestion(q){if(checked[q.questionId])return;checked[q.questionId]=true;if(cneQuizImageEligible_(q))usable.push(q);}
   chosen.forEach(addQuestion);
@@ -22227,12 +22335,19 @@ function handleCompleteQuizScored(params,session){
     if(!cneQuizAttemptKeysValid_(a,byId))return cneQuizResponseError_('QUESTION_CHANGED','Question keys changed during this quiz. Contact administrator.');
     var invalid=a.ids.filter(function(id){return !byId[id]||!cneQuizResponseValid_(byId[id],answers[id]||'');});
     if(invalid.length)return cneQuizResponseError_('INCOMPLETE','Please answer all '+a.ids.length+' questions before completing.');
-    var results={},correct=0;
+    var scoreStarted=Date.now(),results={},correct=0;
     a.ids.forEach(function(id){var scored=cneQuizScore_(byId[id],answers[id]);results[id]=scored.correct;correct+=scored.points;});
+    cneQuizPerf_('scored calculation',scoreStarted,'questions='+a.ids.length);
     var now=new Date(),n=a.ids.length;
     cneUpdateHeaderFields_(a.sheet,a.rowNum,{'Status':'COMPLETED','Updated_At':now,'Completed_At':now,'Correct_Count':correct,
       'Wrong_Count':n-correct,'Percentage':Math.round(correct/n*1000)/10,'Result_JSON':JSON.stringify({results:results,keyHash:cneQuizKeyHash_(a.ids.map(function(id){return byId[id];}))})},a.layout);
-    cneQuizClearHomeCaches_();return handleGetQuizScoredResult(params,session);
+    cneQuizClearHomeCaches_();
+    // Read back the committed row while still under the shared lock. Avoid a
+    // second TextFinder and header discovery, but retain commit/identity checks.
+    var saved=cneReadHeaderRows_(a.sheet,CNE_QUIZ_ATTEMPTS_HEADERS_,a.rowNum,1,a.layout)[0];
+    if(cneQuizCell_(saved[0])!==cneQuizCell_(a.row[0])||cneQuizCell_(saved[1])!==cneQuizCell_(session.employeeId)||cneQuizCell_(saved[6])!=='COMPLETED')
+      return cneQuizResponseError_('INVALID_STATE','Could not confirm the completed quiz. Reopen your saved result.');
+    return cneQuizBuildResult_({row:saved,ids:cneQuizParseJson_(saved[4],[])},pool);
   }finally{lock.releaseLock();}
 }
 function handleGetQuizScoredResult(params,session){
@@ -22241,7 +22356,11 @@ function handleGetQuizScoredResult(params,session){
   if(!a)return cneQuizResponseError_('NOT_FOUND','Attempt not found.');
   if(cneQuizCell_(a.row[6])!=='COMPLETED')return cneQuizResponseError_('QUIZ_NOT_COMPLETED','Results are available after completion.');
   var pool=cneQuizApprovedPool_(a.ids);if(!pool.success)return pool;
-  var byId={};pool.questions.forEach(function(q){byId[q.questionId]=q;});
+  return cneQuizBuildResult_(a,pool);
+}
+/** Internal only: called after owner and completion checks. */
+function cneQuizBuildResult_(a,pool){
+  var byId=Object.create(null);pool.questions.forEach(function(q){byId[q.questionId]=q;});
   var stored=cneQuizParseJson_(a.row[13],{});
   if(stored.keyHash&&!cneQuizAttemptKeysValid_(a,byId))return cneQuizResponseError_('QUESTION_CHANGED','Question Bank has changed since scoring; contact administrator for historical review.');
   var answers=cneQuizSavedAnswers_(a),review=[],unitScores={},formatScores={};
@@ -22264,12 +22383,19 @@ function cneQuizFindActiveAttempt_(employeeId){
   // Find only this employee's entries, rather than transferring the full attempts table.
   var layout=cneHeaderLayout_(sh,CNE_QUIZ_ATTEMPTS_HEADERS_);
   var cells=sh.getRange(2,layout.positions[1]+1,sh.getLastRow()-1,1).createTextFinder(String(employeeId)).matchEntireCell(true).findAll();
-  for(var i=cells.length-1;i>=0;i--){
-    var row=cells[i].getRow();
-    if(cneQuizCell_(sh.getRange(row,layout.positions[6]+1).getValue())==='IN_PROGRESS'){
-      return cneQuizFindAttempt_(sh.getRange(row,layout.positions[0]+1).getValue(),employeeId);
+  var started=Date.now(),spans=cneQuizAttemptSpans_(cells);
+  for(var i=spans.length-1;i>=0;i--){
+    var span=spans[i],statuses=sh.getRange(span.start,layout.positions[6]+1,span.end-span.start+1,1).getValues();
+    for(var j=span.rows.length-1;j>=0;j--){
+      var row=span.rows[j];
+      if(cneQuizCell_(statuses[row-span.start][0])==='IN_PROGRESS'){
+        var found=cneQuizFindAttempt_(sh.getRange(row,layout.positions[0]+1).getValue(),employeeId);
+        cneQuizPerf_('active attempt',started,'matches='+cells.length);
+        return found&&cneQuizCell_(found.row[6])==='IN_PROGRESS'?found:null;
+      }
     }
   }
+  cneQuizPerf_('active attempt',started,'matches='+cells.length);
   return null;
 }
 function cneQuizHasActiveScored_(employeeId){return Boolean(cneQuizFindActiveAttempt_(employeeId));}
@@ -22296,14 +22422,15 @@ function handleGetQuizPracticeQuestion(params,session){
   var responseFormat=cneQuizFormatParam_(params.responseFormat||'ALL');if(!responseFormat)return cneQuizResponseError_('INVALID_FORMAT','Invalid response format.');
   var exclude=Array.isArray(params.exclude)?params.exclude.slice(-400).map(cneQuizCell_):[];
   if(units.length>100||exclude.length>400)return cneQuizResponseError_('INVALID_PARAMS','Invalid unit selection.');
-  var pool=cneQuizApprovedPool_();if(!pool.success)return pool;
-  var candidates=pool.questions.filter(function(q){return (!units.length||units.indexOf(cneQuizCell_(q.unit)||'Unspecified Unit')!==-1)&&exclude.indexOf(q.questionId)===-1&&(responseFormat==='ALL'||q.responseFormat===responseFormat);});
+  var pool=cneQuizApprovedPool_(null,units,exclude);if(!pool.success)return pool;
+  var excludedIds=new Set(exclude);
+  var candidates=pool.questions.filter(function(q){return (!units.length||units.indexOf(cneQuizCell_(q.unit)||'Unspecified Unit')!==-1)&&!excludedIds.has(q.questionId)&&(responseFormat==='ALL'||q.responseFormat===responseFormat);});
   if(!candidates.length)return cneQuizResponseError_('NO_MORE_QUESTIONS','No unused approved questions remain in this selection.');
   // Balance practice formats without writing any practice history. The rolling
   // exclude IDs already supplied by the browser reveal the formats seen so far.
   if(responseFormat==='ALL'){
     var seen={SINGLE_SELECT:0,MULTI_SELECT:0,ORDERED_RESPONSE:0};
-    pool.questions.forEach(function(x){if(exclude.indexOf(x.questionId)>=0)seen[x.responseFormat||'SINGLE_SELECT']++;});
+    pool.questions.forEach(function(x){if(excludedIds.has(x.questionId))seen[x.responseFormat||'SINGLE_SELECT']++;});
     var weights={SINGLE_SELECT:0.5,MULTI_SELECT:0.3,ORDERED_RESPONSE:0.2};
     var fmt=CNE_QUIZ_FORMATS_.filter(function(f){return candidates.some(function(x){return x.responseFormat===f;});});
     fmt.sort(function(a,b){return seen[a]/weights[a]-seen[b]/weights[b];});
@@ -22350,7 +22477,7 @@ function handleGetQuizPracticeBatch(params,session){
     var value=Number(supplied[key]);
     if(key.length<=150&&Number.isInteger(value)&&value>=0&&value<=100000)counts[key]=value;
   });
-  var pool=cneQuizApprovedPool_();if(!pool.success)return pool;
+  var pool=cneQuizApprovedPool_(null,units,exclude);if(!pool.success)return pool;
   var excluded=Object.create(null);exclude.forEach(function(id){if(id)excluded[id]=true;});
   var remaining=pool.questions.filter(function(q){return (!units.length||units.indexOf(cneQuizCell_(q.unit)||'Unspecified Unit')!==-1)&&!excluded[q.questionId]&&(responseFormat==='ALL'||q.responseFormat===responseFormat);});
   var seenFormats={SINGLE_SELECT:0,MULTI_SELECT:0,ORDERED_RESPONSE:0};

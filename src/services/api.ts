@@ -421,17 +421,32 @@ export class ApiService {
   static getClinicalInsightsAdmin(): Promise<ApiResponse<{insights:ClinicalInsight[]}>> {return this.executeAction('getClinicalInsightsAdmin');}
   static getClinicalInsightImage(insightId:string): Promise<ApiResponse<{insightId:string;mimeType:string;base64Data:string}>> {return this.executeAction('getClinicalInsightImage',{insightId});}
   static uploadClinicalInsightImage(base64Data:string,mimeType:string): Promise<ApiResponse<{imageFileId:string}>> {return this.executeAction('uploadClinicalInsightImage',{base64Data,mimeType});}
-  static saveClinicalInsight(data:{insightId?:string;imageFileId:string;displayOrder:number;active:boolean;mode?:string;overrideDate?:string}): Promise<ApiResponse<{insightId:string;saved:boolean}>> {return this.executeAction('saveClinicalInsight',data);}
-  static syncClinicalInsightFolder(): Promise<ApiResponse<{added:number;scanned:number;requiresReview:boolean}>> {return this.executeAction('syncClinicalInsightFolder');}
+  static async saveClinicalInsight(data:{insightId?:string;imageFileId:string;displayOrder:number;active:boolean;mode?:string;overrideDate?:string}): Promise<ApiResponse<{insightId:string;saved:boolean}>> {
+    const res = await this.executeAction<{insightId:string;saved:boolean}>('saveClinicalInsight',data);
+    this.invalidateCache('getQuizHomeDashboard');
+    return res;
+  }
+  static async syncClinicalInsightFolder(): Promise<ApiResponse<{added:number;scanned:number;requiresReview:boolean}>> {
+    const res = await this.executeAction<{added:number;scanned:number;requiresReview:boolean}>('syncClinicalInsightFolder');
+    this.invalidateCache('getQuizHomeDashboard');
+    return res;
+  }
   static getQuizMyHistory(offset:number): Promise<ApiResponse<{items:QuizHistoryItem[];hasMore:boolean}>> {return this.executeAction('getQuizMyHistory',{offset});}
   static getQuizHome(): Promise<ApiResponse<QuizHomeData>> {return this.executeAction('getQuizHome');}
   static getQuizHomeCore(): Promise<ApiResponse<Pick<QuizHomeData, 'activeAttempt'>>> {return this.executeAction('getQuizHomeCore');}
-  static getQuizHomeDashboard(): Promise<ApiResponse<Omit<QuizHomeData, 'activeAttempt'>>> {return this.executeAction('getQuizHomeDashboard');}
+  static getQuizHomeDashboard(): Promise<ApiResponse<Omit<QuizHomeData, 'activeAttempt'>>> {
+    // Only dashboard summaries, never live attempts or scored question keys.
+    return this.getSessionUser() ? this.cachedRead('getQuizHomeDashboard', {}, 30_000) : this.executeAction('getQuizHomeDashboard');
+  }
   static startQuizScored(units:string[], questionCount:number,responseFormat:string='ALL'): Promise<ApiResponse<QuizAttempt>> {return this.executeAction('startQuizScored',{units,questionCount,responseFormat});}
   static getQuizScoredBatch(attemptId:string,start:number): Promise<ApiResponse<{questions:QuizQuestion[];start:number;total:number}>> {return this.executeAction('getQuizScoredBatch',{attemptId,start});}
   static saveQuizScoredBatch(attemptId:string,start:number,answers:string[]): Promise<ApiResponse<{saved:boolean;committedCount:number;alreadySaved:boolean}>> {return this.executeAction('saveQuizScoredBatch',{attemptId,start,answers});}
   static cancelQuizScored(attemptId:string): Promise<ApiResponse<{cancelled:boolean}>> {return this.executeAction('cancelQuizScored',{attemptId});}
-  static completeQuizScored(attemptId:string): Promise<ApiResponse<QuizResult>> {return this.executeAction('completeQuizScored',{attemptId});}
+  static async completeQuizScored(attemptId:string): Promise<ApiResponse<QuizResult>> {
+    const res = await this.executeAction<QuizResult>('completeQuizScored',{attemptId});
+    this.invalidateCache('getQuizHomeDashboard'); // also refresh after an ambiguous outcome
+    return res;
+  }
   static getQuizScoredResult(attemptId:string): Promise<ApiResponse<QuizResult>> {return this.executeAction('getQuizScoredResult',{attemptId});}
   static getQuizPracticeQuestion(units:string[],exclude:string[],answeredCount:number,lastImageAt:number,unitCounts:Record<string,number>,responseFormat:string='ALL'): Promise<ApiResponse<QuizQuestion>> {return this.executeAction('getQuizPracticeQuestion',{units,exclude,answeredCount,lastImageAt,unitCounts,responseFormat});}
   static getQuizPracticeBatch(units:string[],exclude:string[],answeredCount:number,lastImageAt:number,unitCounts:Record<string,number>,responseFormat:string='ALL',formatCounts:Record<string,number>={}): Promise<ApiResponse<{questions:QuizQuestion[];exhausted:boolean;lastImageAt:number;unitCounts:Record<string,number>;formatCounts:Record<string,number>}>> {return this.executeAction('getQuizPracticeBatch',{units,exclude,answeredCount,lastImageAt,unitCounts,responseFormat,formatCounts});}
@@ -720,8 +735,10 @@ export class ApiService {
           const result = await response.json();
 
           if (result?.errorCode === 'SERVER_BUSY' && busyAttempt < maxServerBusyRetries) {
-            const baseDelayMs = 180 * Math.pow(2, busyAttempt);
-            const jitterMs = Math.floor(Math.random() * 180);
+            const isPostTest = action === 'submitPostTest';
+            // Spread a class-wide retry wave; only retry explicit pre-write lock rejection.
+            const baseDelayMs = (isPostTest ? 600 : 180) * Math.pow(2, busyAttempt);
+            const jitterMs = Math.floor(Math.random() * (isPostTest ? 1200 : 180));
             await new Promise(resolve => setTimeout(resolve, baseDelayMs + jitterMs));
             continue;
           }

@@ -11059,6 +11059,7 @@ async function runPerformanceFirstChecks() {
   }};
   vm.createContext(apiCtx);vm.runInContext(apiCode,apiCtx);
   const phaseApi=moduleStub.exports.ApiService;
+  const realPhaseExecute=phaseApi.executeAction;
   const phaseSession=(id,role)=>({employeeId:id,role,token:`${id}:${Date.now()}:${'a'.repeat(32)}~YQ:1:fake-signature`});
   const period={fromDate:'2026-01-01',toDate:'2026-12-31',search:' ICU '};
   let phaseCalls=[];
@@ -11096,6 +11097,177 @@ async function runPerformanceFirstChecks() {
     phaseApi.saveSessionUser(phaseSession('ADMIN-C','ADMIN'));phaseCalls=[];
     await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics(period);assert.equal(phaseCalls.length,2);
     phaseApi.logout();phaseApi.executeAction=phaseLoader;
+  });
+  // QR concurrency: actual submission/scoring/row helpers, simulated Sheets and
+  // ScriptLock boundaries. Burst tests serialize the protected writes and force
+  // competing attempts while a write is buffered; no live Apps Script calls.
+  function qrFixture(records=[], shuffled=false) {
+    const c={console,Date,Utilities:{getUuid:randomUUID},Logger:{log:()=>{}}};
+    vm.createContext(c);vm.runInContext(gas,c,{timeout:12000});
+    const canonical=Array.from(c.CNE_SHEET_HEADERS.CNE_Participants);
+    const headers=shuffled?[...canonical].reverse():canonical.slice();
+    headers.splice(4,0,'Custom_Metadata');
+    const grid=[headers,...records.map(r=>headers.map(h=>r[h]??''))];
+    const reads=[],pending=[],logs=[];let held=false,marker=false,lockWrites=0,writes=0,flushes=0,audits=0,hook=null,waitHook=null,markerFails=false,flushFails=false,closed=false,qrActive=true,verificationValid=true,forceUnlocked=false;
+    const sheet={getName:()=> 'CNE_Participants',getLastColumn:()=>headers.length,getLastRow:()=>grid.length,getMaxRows:()=>10000,
+      getRange(r,col,n=1,w=1){return {getValues(){reads.push({r,col,n,w});return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>grid[r-1+i]?.[col-1+j]??''));},
+        getFormulas(){return Array.from({length:n},()=>Array(w).fill(''));},setValues(vals){assert(held,'Participant write escaped ScriptLock');assert.equal(n,1);writes++;
+          pending.push(()=>{while(grid.length<r+n-1)grid.push(Array(headers.length).fill(''));vals.forEach((row,i)=>row.forEach((v,j)=>{grid[r-1+i][col-1+j]=v;}));});
+          if(hook){const fn=hook;hook=null;fn();}
+        }};}};
+    c.getSpreadsheet=()=>({getSheetByName:name=>name==='CNE_Participants'?sheet:null});
+    c.resolveActiveQrToken=()=>qrActive?{cneId:'CNE-BURST'}:null;
+    c.verifyPostTestParticipantVerificationToken=token=>verificationValid&&token?{participantId:token,participantType:token.startsWith('EXT-')?'EXTERNAL':'INTERNAL',participantName:token.startsWith('EXT-')?'Visitor':''}:null;
+    c.getCNEScheduleRecord=()=>({cneId:'CNE-BURST',status:closed?'Completed':'Scheduled',area:'ICU'});
+    c.findOfficerByIdFresh_=id=>({name:'Nurse '+id,designation:'Nursing Officer'});
+    c.isCNEQuestionsLocked=()=>!forceUnlocked&&(marker||grid.slice(1).some(row=>row[headers.indexOf('CNE_ID')]==='CNE-BURST'&&row[headers.indexOf('Post_Test_Status')]==='COMPLETED'));
+    c.isCNEQuestionsLockedCached_=()=>marker;
+    c.markCNEQuestionsLockedCache_=()=>{assert(held);assert.equal(pending.length,0,'Published lock cache before durable flush');marker=true;};
+    const keys=Array.from({length:5},(_,i)=>({id:'Q'+i,question:'Question '+i,correctOption:'A',explanation:'Teaching note'}));
+    c.getPostTestAnswerSnapshot_=()=>({answerKeys:keys,questionRowsToLock:[2,3,4,5,6],qSheet:{},cols:{isLocked:0}});
+    c.lockQuestionRowsBatch_=()=>{assert(held);lockWrites++;if(markerFails)throw Error('simulated marker failure');};
+    c.LockService={getScriptLock:()=>({waitLock(ms){assert.equal(ms,5000);if(held)throw Error('busy');held=true;if(waitHook){const fn=waitHook;waitHook=null;fn();}},releaseLock(){assert(held);held=false;}})};
+    c.SpreadsheetApp={flush(){assert(held);flushes++;while(pending.length)pending.shift()();if(flushFails){flushFails=false;throw Error('simulated lost flush acknowledgement');}}};
+    c.logPerf=(tag)=>{logs.push(tag);};c.logAuditAction=()=>{assert(!held,'Audit ran under mutation lock');audits++;};
+    const answers=Object.fromEntries(keys.map(k=>[k.id,'A']));
+    const submit=(id,override={})=>c.handleSubmitPostTest({qrToken:'QR',participantVerificationToken:id,answers,...override},null);
+    const get=(row,name)=>row[headers.indexOf(name)];
+    return {c,grid,headers,reads,logs,submit,get,stats:()=>({held,marker,lockWrites,writes,flushes,audits}),onWrite:fn=>hook=fn,onWait:fn=>waitHook=fn,close:()=>closed=true,revokeQr:()=>qrActive=false,expire:()=>verificationValid=false,failMarker:()=>markerFails=true,failFlush:()=>flushFails=true,forceUnlocked:()=>forceUnlocked=true};
+  }
+  const qrRow=(id,cne='CNE-BURST',status='NOT_TAKEN',type='INTERNAL')=>({Participant_ID:'PART-'+id,CNE_ID:cne,Employee_ID:id,Participant_Name:'Nurse '+id,Participant_Type:type,Attendance_Status:'ATTENDED',Attendance_Source:'MANUAL',Post_Test_Status:status,Post_Test_Response_ID:status==='COMPLETED'?'SAVED-'+id:'',Custom_Metadata:'KEEP'});
+  await test('QR concurrency: one narrow identity scan, no full reads of other participant answer rows',()=>{
+    const entries=Array.from({length:200},(_,i)=>qrRow('OTHER-'+i));entries.splice(120,0,qrRow(' TARGET '));entries.push(qrRow('TARGET','CNE-OTHER'));
+    const f=qrFixture(entries,true);const result=f.submit('TARGET');assert(result.success,result.message);
+    const wide=f.reads.filter(x=>x.r>1&&x.w>1);assert(wide.length<=2,'Wide reads should be only target row and its preservation read');assert(wide.every(x=>x.n===1));
+    assert.equal(f.stats().writes,1);const row=f.grid.find(r=>f.get(r,'CNE_ID')==='CNE-BURST'&&f.get(r,'Employee_ID')==='TARGET');assert(row);assert.equal(f.get(row,'Attendance_Source'),'MANUAL');assert.equal(f.get(row,'Custom_Metadata'),'KEEP');assert.equal(f.get(row,'Post_Test_Status'),'COMPLETED');
+    assert(f.logs.includes('QR submit [lock wait]')&&f.logs.includes('QR submit [lock held]')&&f.logs.includes('QR submit [commit flush]'));assert(!JSON.stringify(f.logs).includes('TARGET'));
+  });
+  await test('QR concurrency: completed duplicate behind older manual row is never overwritten',()=>{
+    const f=qrFixture([qrRow('ID-1'),qrRow('ID-1','CNE-BURST','COMPLETED')]);const before=JSON.stringify(f.grid);const res=f.submit('ID-1');assert.equal(res.errorCode,'ALREADY_SUBMITTED');assert.equal(JSON.stringify(f.grid),before);assert.equal(f.stats().writes,0);
+    const ambiguous=qrFixture([qrRow('ID-2'),qrRow('ID-2')]);assert.throws(()=>ambiguous.submit('ID-2'),/AMBIGUOUS_PARTICIPANT/);assert.equal(ambiguous.stats().writes,0);assert(!ambiguous.stats().held);
+  });
+  for(const count of [25,50,100,200])await test(`QR concurrency: ${count}-participant simulated burst with competing lock attempts and replay`,()=>{
+    const f=qrFixture();let busy=0;
+    for(let i=0;i<count;i++){
+      const id='E-'+i;f.onWrite(()=>{const res=f.submit(id);assert.equal(res.errorCode,'SERVER_BUSY');busy++;});
+      const r=f.submit(id);assert(r.success,r.message);assert.equal(r.data.score,5);assert.equal(r.data.totalQuestions,5);
+      const replay=f.submit(id,{answers:{Q0:'D'}});assert.equal(replay.errorCode,'ALREADY_SUBMITTED');
+    }
+    const completed=f.grid.slice(1).filter(row=>f.get(row,'Post_Test_Status')==='COMPLETED');assert.equal(completed.length,count);assert.equal(new Set(completed.map(row=>f.get(row,'Employee_ID'))).size,count);assert.equal(new Set(completed.map(row=>f.get(row,'Post_Test_Response_ID'))).size,count);
+    assert.equal(busy,count);assert.equal(f.stats().writes,count);assert.equal(f.stats().flushes,count);assert.equal(f.stats().audits,count);assert.equal(f.stats().lockWrites,1);assert(!f.stats().held);
+  });
+  await test('QR concurrency: queued first submit skips redundant lock markers but scores fresh',()=>{
+    const f=qrFixture();assert(f.submit('FIRST').success);f.forceUnlocked();assert(f.submit('QUEUED').success);assert.equal(f.stats().lockWrites,1);assert.equal(f.stats().writes,2);
+  });
+  await test('QR concurrency: cancellation, QR revocation and verification expiry while waiting prevent writes',()=>{
+    for(const [change,code] of [['close','CNE_CLOSED'],['revokeQr','INVALID_OR_MISSING_QR_TOKEN'],['expire','PARTICIPANT_VERIFICATION_REQUIRED']]){const f=qrFixture();f.onWait(f[change]);assert.equal(f.submit('LATE').errorCode,code);assert.equal(f.stats().writes,0);assert(!f.stats().held);}
+  });
+  await test('QR concurrency: lost flush acknowledgement or marker failure preserves one recoverable score',()=>{
+    for(const fault of ['failFlush','failMarker']){const f=qrFixture();f[fault]();assert.throws(()=>f.submit('RECOVER'),/simulated/);assert(!f.stats().held);assert.equal(f.stats().writes,1);const result=f.c.postTestRecoveredResult_('CNE-BURST','RECOVER','INTERNAL');assert(result.success,result.message);assert.equal(result.data.score,5);assert.equal(f.submit('RECOVER',{answers:{Q0:'D'}}).errorCode,'ALREADY_SUBMITTED');assert.equal(f.stats().writes,1);}
+  });
+  await test('QR concurrency: client busy handling retains answers and verified recovery invalidates cache',()=>{
+    const ui=read('src/components/cne/CNEPostTestModal.tsx'),api=read('src/services/api.ts');
+    const branch=ui.slice(ui.indexOf("res.errorCode === 'SERVER_BUSY'"),ui.indexOf("res.errorCode === 'ALREADY_SUBMITTED'"));assert(branch.includes('Your answers are retained'));assert(!branch.includes('recoverSavedPostTest'));assert(!branch.includes('resetQuestionState'));
+    const recovery=ui.slice(ui.indexOf('const recoverSavedPostTest'),ui.indexOf('const handleCheckSubmissionStatus'));assert(recovery.includes("ApiService.invalidateCache('getCNERecords')"));assert(recovery.includes('if (onSubmitted) onSubmitted()'));
+    assert(api.includes("const isPostTest = action === 'submitPostTest'"));assert(api.includes('isPostTest ? 1200 : 180'));assert(api.includes("result?.errorCode === 'SERVER_BUSY' && busyAttempt < maxServerBusyRetries"));
+  });
+  await test('QR concurrency: actual API transport retries only explicit busy; ambiguous failure sends once',async()=>{
+    const oldUrl=phaseApi.getAppsScriptUrl,oldExecute=phaseApi.executeAction;
+    phaseApi.getAppsScriptUrl=()=> 'https://example.invalid/exec';phaseApi.executeAction=realPhaseExecute;
+    apiCtx.performance={now:()=>Date.now()};apiCtx.AbortController=AbortController;
+    const delays=[],payloads=[];let outcomes=[];
+    apiCtx.setTimeout=(fn,ms)=>{if(ms<45000){delays.push(ms);queueMicrotask(fn);}return 1;};apiCtx.clearTimeout=()=>{};
+    apiCtx.fetch=async(_url,opts)=>{payloads.push(JSON.parse(opts.body));const result=outcomes.shift();if(result instanceof Error)throw result;return {ok:true,json:async()=>result};};
+    try{
+      const params={qrToken:'TEST_QR',participantVerificationToken:'TEST_IDENTITY',answers:{Q0:'A'}};
+      outcomes=[{success:false,errorCode:'SERVER_BUSY'},{success:false,errorCode:'SERVER_BUSY'},{success:true,data:{score:1}}];
+      const good=await phaseApi.submitPostTest(params);assert(good.success);assert.equal(payloads.length,3);assert(payloads.every(p=>JSON.stringify(p)===JSON.stringify(payloads[0])));assert.equal(delays.length,2);assert(delays[0]>=600&&delays[0]<1800);assert(delays[1]>=1200&&delays[1]<2400);
+      outcomes=[{success:false,errorCode:'SERVER_BUSY'},{success:false,errorCode:'SERVER_BUSY'},{success:false,errorCode:'SERVER_BUSY'}];payloads.length=0;delays.length=0;
+      const busy=await phaseApi.submitPostTest(params);assert.equal(busy.errorCode,'SERVER_BUSY');assert.equal(payloads.length,3);assert.equal(delays.length,2);
+      outcomes=[new Error('simulated connection loss')];payloads.length=0;delays.length=0;
+      const ambiguous=await phaseApi.submitPostTest(params);assert.equal(ambiguous.errorCode,'BACKEND_UNAVAILABLE');assert.equal(payloads.length,1);assert.equal(delays.length,0);
+      outcomes=[{success:false,errorCode:'ALREADY_SUBMITTED'}];payloads.length=0;
+      assert.equal((await phaseApi.submitPostTest(params)).errorCode,'ALREADY_SUBMITTED');assert.equal(payloads.length,1);
+    }finally{phaseApi.getAppsScriptUrl=oldUrl;phaseApi.executeAction=oldExecute;}
+  });
+  // Quiz performance: instrument the actual bank and attempt services, not just source markers.
+  function quizPerfFixture(){
+    const logs=[],reads=[],finds=[];const c={console,Date,Logger:{log:()=>{}}};vm.createContext(c);vm.runInContext(gas,c,{timeout:12000});
+    c.logPerf=(tag,started,detail)=>logs.push({tag,detail});
+    function sheet(name,headers,objects){
+      const grid=[headers,...objects.map(x=>headers.map(h=>x[h]??''))];
+      return {grid,headers,getName:()=>name,getLastRow:()=>grid.length,getLastColumn:()=>headers.length,
+        getDataRange:()=>({getValues(){reads.push({name,r:1,col:1,n:grid.length,w:headers.length});return grid.map(r=>r.slice());}}),
+        getRange(r,col,n=1,w=1){const range={getValues(){reads.push({name,r,col,n,w});return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>grid[r-1+i]?.[col-1+j]??''));},
+          getValue(){return range.getValues()[0][0];},getFormulas:()=>Array.from({length:n},()=>Array(w).fill('')),
+          setValues(vals){vals.forEach((row,i)=>row.forEach((v,j)=>{grid[r-1+i][col-1+j]=v;}));},
+          createTextFinder(value){return {matchEntireCell(){return this;},findAll(){finds.push({name,col});return Array.from({length:n},(_,i)=>r+i).filter(number=>String(grid[number-1]?.[col-1])===String(value)).map(number=>({getRow:()=>number}));}};}};return range;}};
+    }
+    const bankHeaders=Array.from(c.CNE_SHEET_HEADERS.Question_Index);
+    const question=(id,unit='ICU',status='CLINICALLY_APPROVED')=>({Question_ID:id,Unit:unit,Topic:'Assessment',Question_Type:'TEXT',Question_Text:'What is the best first step for patient assessment?',Option_A:'Assess patient',Option_B:'Delay assessment',Option_C:'Ignore concern',Option_D:'Document only',Correct_Answer:'A',Explanation_Rationale:'Assess the patient before any intervention.',Verification_Status:status,Response_Format:'SINGLE_SELECT',Scoring_Method:'EXACT_MATCH'});
+    const attempt=(id,owner,status='COMPLETED',date='2026-11-20T00:00:00Z')=>({Attempt_ID:id,Employee_ID:owner,Employee_Name:'PRIVATE NAME',Question_IDs_JSON:'["Q0"]',Question_Count:1,Status:status,Completed_At:date,Correct_Count:1,Wrong_Count:0,Percentage:100,Result_JSON:'PRIVATE RESULT',Answers_Encoded:'PRIVATE ANSWERS',Committed_Count:1});
+    return {c,logs,reads,finds,sheet,bankHeaders,question,attempt};
+  }
+  await test('Quiz performance: one live snapshot supplies headers, and unit selection skips unrelated validation',()=>{
+    const f=quizPerfFixture(),{c,question}=f,rows=Array.from({length:6000},(_,i)=>question('Q'+i,i<200?'ICU':'WARD'));
+    rows.push(question('Q0','WARD'));rows.push(question('PENDING','ICU','PENDING_REVIEW'));
+    const bank=f.sheet('Question_Index',f.bankHeaders,rows);c.cneHybridQuestionBankSheet_=()=>bank;
+    let validations=0;const validate=c.cneQuizValidate_;c.cneQuizValidate_=(...args)=>{validations++;return validate(...args);};
+    const pool=c.cneQuizApprovedPool_(null,['ICU'],['Q400']);assert(pool.success);assert.equal(pool.questions.length,200);assert.equal(validations,201);assert(!pool.questions.some(q=>q.questionId==='Q0'||q.questionId==='PENDING'));assert(pool.questions.some(q=>q.questionId==='Q400'));
+    assert.equal(f.reads.length,1);assert.equal(f.reads[0].n,6003);assert.equal(c._executionQuizApprovedPool_,null);
+    assert(f.logs.some(x=>x.tag==='Quiz [bank validation]'&&x.detail==='validated=201 eligible=200'));
+    const full=c.cneQuizApprovedPool_();assert.equal(full.questions.length,5999);assert.equal(f.reads.length,2);assert(c._executionQuizApprovedPool_);
+    const subset=c.cneQuizApprovedPool_(null,['ICU'],['Q400']);assert.equal(subset.questions.length,200);assert.equal(f.reads.length,2);
+    assert(!JSON.stringify(f.logs).includes('Q400'));assert(!JSON.stringify(f.logs).includes('Assess patient'));
+  });
+  await test('Quiz performance: clustered completed history batches reads and excludes unrelated users and answer payloads',()=>{
+    const f=quizPerfFixture(),{c,attempt}=f,rows=Array.from({length:240},(_,i)=>attempt('A'+i,i%3===0?'OTHER':'OWNER',i%5===0?'CANCELLED':'COMPLETED',new Date(Date.UTC(2026,0,1+i)).toISOString()));
+    const sh=f.sheet('Quiz_Attempts',Array.from(c.CNE_QUIZ_ATTEMPTS_HEADERS_),rows);c.cneQuizSheet_=()=>sh;
+    const actual=c.cneQuizMyCompleted_('OWNER'),expected=rows.filter(r=>r.Employee_ID==='OWNER'&&r.Status==='COMPLETED').reverse();assert.deepEqual(Array.from(actual,r=>r[0]),expected.map(r=>r.Attempt_ID));
+    assert.equal(f.finds.length,1);assert(f.reads.filter(r=>r.r>1).length<=3);assert(f.reads.filter(r=>r.r>1).every(r=>r.col+r.w-1<=12&&r.n<=100));assert(!JSON.stringify(actual).includes('PRIVATE'));
+    const history=c.handleGetQuizMyHistory({offset:20},{employeeId:'OWNER'});assert(history.success&&history.data.hasMore);assert.deepEqual(Array.from(history.data.items,r=>r.attemptId),expected.slice(20,40).map(r=>r.Attempt_ID));
+    const progress=c.cneQuizMyProgress_('OWNER');assert.equal(progress.completedTests,expected.length);assert.equal(progress.accuracy,100);
+  });
+  await test('Quiz performance: reordered history headers and active status batches preserve owner, latest attempt and duplicate rejection',()=>{
+    const f=quizPerfFixture(),{c,attempt}=f,headers=Array.from(c.CNE_QUIZ_ATTEMPTS_HEADERS_).reverse(),rows=Array.from({length:240},(_,i)=>attempt('A'+i,i%3===0?'OTHER':'OWNER'));
+    rows[1]=attempt('ACTIVE-OLD','OWNER','IN_PROGRESS');rows[7]=attempt('ACTIVE-LATEST','OWNER','IN_PROGRESS');rows[237]=attempt('OTHER-ACTIVE','OTHER','IN_PROGRESS');
+    const sh=f.sheet('Quiz_Attempts',headers,rows);c.cneQuizSheet_=()=>sh;
+    const active=c.cneQuizFindActiveAttempt_('OWNER');assert(active);assert.equal(active.row[0],'ACTIVE-LATEST');assert.equal(active.row[1],'OWNER');assert.equal(f.finds.length,2);
+    const statusCol=headers.indexOf('Status')+1;assert(f.reads.filter(r=>r.r>1&&r.col===statusCol&&r.w===1).length<=3);
+    const completed=c.cneQuizMyCompleted_('OWNER');assert.equal(completed.length,158);assert(completed.every(r=>r[1]==='OWNER'&&r[6]==='COMPLETED'));assert(!JSON.stringify(completed).includes('PRIVATE'));
+    sh.grid.push(headers.map(h=>attempt('ACTIVE-LATEST','OTHER','IN_PROGRESS')[h]??''));assert.equal(c.cneQuizFindActiveAttempt_('OWNER'),null);
+  });
+  await test('Quiz performance: completion verifies committed row without a second identity search and preserves score and review',()=>{
+    const f=quizPerfFixture(),{c,question}=f;const bank=f.sheet('Question_Index',f.bankHeaders,[question('Q0')]);c.cneHybridQuestionBankSheet_=()=>bank;
+    const pool=c.cneQuizApprovedPool_(['Q0']);const hash=c.cneQuizKeyHash_(pool.questions);c._executionQuizScopedPools_=Object.create(null);f.reads.length=0;
+    const row={...f.attempt('ATTEMPT','OWNER','IN_PROGRESS'),Result_JSON:JSON.stringify({keyHash:hash}),Answers_Encoded:'J2:["A"]'};
+    const sh=f.sheet('Quiz_Attempts',Array.from(c.CNE_QUIZ_ATTEMPTS_HEADERS_),[row]);c.cneQuizSheet_=()=>sh;
+    c.refreshMutationSession=session=>({success:true,session});let held=false;c.LockService={getScriptLock:()=>({tryLock(){assert(!held);held=true;return true;},releaseLock(){assert(held);held=false;}})};
+    const result=c.handleCompleteQuizScored({attemptId:'ATTEMPT'},{employeeId:'OWNER'});assert(result.success);assert.equal(result.data.correct,1);assert.equal(result.data.review[0].question.correctOption,'A');assert.equal(f.finds.length,1);assert.equal(f.reads.filter(r=>r.name==='Question_Index').length,1);assert.equal(held,false);
+    assert.equal(sh.grid[1][sh.headers.indexOf('Status')],'COMPLETED');assert.equal(c.handleGetQuizScoredResult({attemptId:'ATTEMPT'},{employeeId:'OTHER'}).errorCode,'NOT_FOUND');
+    c._executionQuizScopedPools_=Object.create(null);bank.grid[1][bank.headers.indexOf('Correct_Answer')]='B';assert.equal(c.handleGetQuizScoredResult({attemptId:'ATTEMPT'},{employeeId:'OWNER'}).errorCode,'QUESTION_CHANGED');
+  });
+  await test('Quiz performance: dashboard cache deduplicates only summaries and invalidates on completion and insight updates',async()=>{
+    phaseApi.saveSessionUser(phaseSession('QUIZ-A','EMPLOYEE'));phaseCalls=[];phaseApi.executeAction=phaseLoader;
+    await Promise.all([phaseApi.getQuizHomeDashboard(),phaseApi.getQuizHomeDashboard()]);assert.equal(phaseCalls.length,1);
+    await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,1);
+    await phaseApi.getQuizHomeCore();await phaseApi.getQuizHomeCore();assert.equal(phaseCalls.length,3);
+    await phaseApi.getQuizScoredBatch('ID',0);await phaseApi.getQuizScoredBatch('ID',0);assert.equal(phaseCalls.length,5);
+    await phaseApi.completeQuizScored('ID');await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,7);
+    await phaseApi.saveClinicalInsight({imageFileId:'FILE',displayOrder:1,active:true});await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,9);
+    await phaseApi.syncClinicalInsightFolder();await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,11);
+    phaseApi.invalidateCache('getQuizHomeDashboard');await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,12);
+    const ui=read('src/components/QuizPage.tsx');assert(ui.includes("if (forceFresh) ApiService.invalidateCache('getQuizHomeDashboard')"));assert(ui.includes('refreshHome(false)'));
+    phaseApi.saveSessionUser(phaseSession('QUIZ-B','EMPLOYEE'));await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,13);
+    assert(!phaseStorageMap.has('cne_cache_getQuizHomeDashboard'));assert(!moduleStub.exports.isPublicCacheableAction('getQuizHomeDashboard'));
+    phaseApi.logout();phaseApi.executeAction=async(action,params)=>{phaseCalls.push({action,params});return {success:false,errorCode:'UNAUTHORIZED'};};
+    await phaseApi.getQuizHomeDashboard();await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,15);assert.equal(cache.getMemoryCacheStats().entries,0);phaseApi.executeAction=phaseLoader;
+  });
+  await test('Quiz performance: failed dashboard responses are not cached and timing records expose no payloads',async()=>{
+    phaseApi.saveSessionUser(phaseSession('QUIZ-FAIL','EMPLOYEE'));phaseCalls=[];phaseApi.executeAction=async(action,params)=>{phaseCalls.push({action,params});return {success:false,errorCode:'BACKEND_UNAVAILABLE'};};
+    await phaseApi.getQuizHomeDashboard();await phaseApi.getQuizHomeDashboard();assert.equal(phaseCalls.length,2);assert.equal(cache.getMemoryCacheStats().entries,0);phaseApi.logout();phaseApi.executeAction=phaseLoader;
+    timing.clearApiTimings();const generation=timing.apiTimingGeneration();for(const action of ['getQuizHomeCore','getQuizHomeDashboard','getQuizScoredBatch','getQuizPracticeBatch','completeQuizScored','getQuizImage','submitPostTest','requestPasswordOtp','getQuizHome'])timing.recordApiTiming(action,100,50,true,generation);
+    assert.deepEqual(timing.getApiTimings().map(t=>t.action),['getQuizHomeCore','getQuizHomeDashboard','getQuizScoredBatch','getQuizPracticeBatch','completeQuizScored','getQuizImage']);assert(timing.getApiTimings().every(t=>Object.keys(t).length===5));timing.clearApiTimings();
   });
   console.log(`PERFORMANCE-FIRST TARGETED CHECKS: ${passed}/${passed} PASS`);
 }

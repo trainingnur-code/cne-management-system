@@ -432,7 +432,9 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
           setSubmissionResult(res.data);
           setAlreadySubmitted(false);
           setSubmissionUncertain(false);
+          ApiService.invalidateCache('getCNERecords');
           scrollContentToTop();
+          if (onSubmitted) onSubmitted();
           return 'recovered';
         }
         if (res.errorCode !== 'POST_TEST_NOT_SUBMITTED') {
@@ -520,6 +522,10 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
         }
         scrollContentToTop();
         if (onSubmitted) onSubmitted();
+      } else if (res.errorCode === 'SERVER_BUSY') {
+        // The server explicitly rejected the lock before writing. No result
+        // lookup or new submission is needed until the participant retries.
+        warning('Many participants are submitting now. Your answers are retained. Please try again shortly.');
       } else if (res.errorCode === 'ALREADY_SUBMITTED') {
         const status = await recoverSavedPostTest();
         if (status === 'recovered') success('Your previously saved Post-Test result has been retrieved.');
