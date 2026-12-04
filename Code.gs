@@ -138,9 +138,9 @@ function setupSecurityProperties() {
 }
 
 /**
- * Runtime initialization barrier for security properties and one-time credential migration.
+ * Runtime initialization barrier for security properties.
  * Fast path is lock-free after initialization. The slow path is serialized with ScriptLock,
- * preventing concurrent first requests from generating different secrets or duplicating migration rows.
+ * preventing concurrent first requests from generating different secrets.
  */
 var _cneAuthSettings = null;
 function ensureRuntimeSecurityState_() {
@@ -151,8 +151,7 @@ function ensureRuntimeSecurityState_() {
     String(settings.PASSWORD_PEPPER || '').trim() &&
     String(settings.OTP_SECRET || '').trim()
   );
-  var migrationReady = settings.AUTH_CREDENTIALS_V2_MIGRATED === 'YES';
-  if (secretsReady && migrationReady) { _cneAuthSettings=settings; return; }
+  if (secretsReady) { _cneAuthSettings=settings; return; }
 
   var initLock = LockService.getScriptLock();
   try {
@@ -173,51 +172,58 @@ function ensureRuntimeSecurityState_() {
       setupSecurityProperties();
     }
 
-    if (settings.AUTH_CREDENTIALS_V2_MIGRATED !== 'YES') {
-      var authSheet = getOrCreateSheet(AUTH_CREDENTIALS_SHEET);
-      migrateLegacyCredentialsToAuthCredentials(authSheet);
-    }
     _cneAuthSettings=props.getProperties();
   } finally {
     initLock.releaseLock();
   }
 }
 
-/* CryptoJS core, SHA256, HMAC and PBKDF2 modules from the installed Gradio bundle.
- * Upstream: https://github.com/brix/crypto-js (MIT); package version not independently verified.
- * Only PBKDF2 is used; salts are generated separately with Apps Script Utilities.getUuid().
- * Copyright (c) 2009-2013 Jeff Mott
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
- * THE SOFTWARE.
- */
-var _cneAuthCrypto = null;
-function cneAuthCrypto_(){
-  if (_cneAuthCrypto) return _cneAuthCrypto;
-var E0={exports:{}};var Dx=E0.exports,pr;function L(){return pr||(pr=1,(function(R,$){(function(h,x){R.exports=x()})(Dx,function(){var h=h||(function(x,D){var E;if(typeof window<"u"&&window.crypto&&(E=window.crypto),typeof self<"u"&&self.crypto&&(E=self.crypto),typeof globalThis<"u"&&globalThis.crypto&&(E=globalThis.crypto),!E&&typeof window<"u"&&window.msCrypto&&(E=window.msCrypto),!E&&!E){}var g=function(){if(E){if(typeof E.getRandomValues=="function")try{return E.getRandomValues(new Uint32Array(1))[0]}catch{}if(typeof E.randomBytes=="function")try{return E.randomBytes(4).readInt32LE()}catch{}}throw new Error("Native crypto module could not be used to get secure random number.")},v=Object.create||(function(){function a(){}return function(n){var i;return a.prototype=n,i=new a,a.prototype=null,i}})(),u={},r=u.lib={},t=r.Base=(function(){return{extend:function(a){var n=v(this);return a&&n.mixIn(a),(!n.hasOwnProperty("init")||this.init===n.init)&&(n.init=function(){n.$super.init.apply(this,arguments)}),n.init.prototype=n,n.$super=this,n},create:function(){var a=this.extend();return a.init.apply(a,arguments),a},init:function(){},mixIn:function(a){for(var n in a)a.hasOwnProperty(n)&&(this[n]=a[n]);a.hasOwnProperty("toString")&&(this.toString=a.toString)},clone:function(){return this.init.prototype.extend(this)}}})(),B=r.WordArray=t.extend({init:function(a,n){a=this.words=a||[],n!=D?this.sigBytes=n:this.sigBytes=a.length*4},toString:function(a){return(a||f).stringify(this)},concat:function(a){var n=this.words,i=a.words,p=this.sigBytes,C=a.sigBytes;if(this.clamp(),p%4)for(var A=0;A<C;A++){var _=i[A>>>2]>>>24-A%4*8&255;n[p+A>>>2]|=_<<24-(p+A)%4*8}else for(var S=0;S<C;S+=4)n[p+S>>>2]=i[S>>>2];return this.sigBytes+=C,this},clamp:function(){var a=this.words,n=this.sigBytes;a[n>>>2]&=4294967295<<32-n%4*8,a.length=x.ceil(n/4)},clone:function(){var a=t.clone.call(this);return a.words=this.words.slice(0),a},random:function(a){for(var n=[],i=0;i<a;i+=4)n.push(g());return new B.init(n,a)}}),e=u.enc={},f=e.Hex={stringify:function(a){for(var n=a.words,i=a.sigBytes,p=[],C=0;C<i;C++){var A=n[C>>>2]>>>24-C%4*8&255;p.push((A>>>4).toString(16)),p.push((A&15).toString(16))}return p.join("")},parse:function(a){for(var n=a.length,i=[],p=0;p<n;p+=2)i[p>>>3]|=parseInt(a.substr(p,2),16)<<24-p%8*4;return new B.init(i,n/2)}},o=e.Latin1={stringify:function(a){for(var n=a.words,i=a.sigBytes,p=[],C=0;C<i;C++){var A=n[C>>>2]>>>24-C%4*8&255;p.push(String.fromCharCode(A))}return p.join("")},parse:function(a){for(var n=a.length,i=[],p=0;p<n;p++)i[p>>>2]|=(a.charCodeAt(p)&255)<<24-p%4*8;return new B.init(i,n)}},c=e.Utf8={stringify:function(a){try{return decodeURIComponent(escape(o.stringify(a)))}catch{throw new Error("Malformed UTF-8 data")}},parse:function(a){return o.parse(unescape(encodeURIComponent(a)))}},s=r.BufferedBlockAlgorithm=t.extend({reset:function(){this._data=new B.init,this._nDataBytes=0},_append:function(a){typeof a=="string"&&(a=c.parse(a)),this._data.concat(a),this._nDataBytes+=a.sigBytes},_process:function(a){var n,i=this._data,p=i.words,C=i.sigBytes,A=this.blockSize,_=A*4,S=C/_;a?S=x.ceil(S):S=x.max((S|0)-this._minBufferSize,0);var d=S*A,F=x.min(d*4,C);if(d){for(var y=0;y<d;y+=A)this._doProcessBlock(p,y);n=p.splice(0,d),i.sigBytes-=F}return new B.init(n,F)},clone:function(){var a=t.clone.call(this);return a._data=this._data.clone(),a},_minBufferSize:0});r.Hasher=s.extend({cfg:t.extend(),init:function(a){this.cfg=this.cfg.extend(a),this.reset()},reset:function(){s.reset.call(this),this._doReset()},update:function(a){return this._append(a),this._process(),this},finalize:function(a){a&&this._append(a);var n=this._doFinalize();return n},blockSize:16,_createHelper:function(a){return function(n,i){return new a.init(i).finalize(n)}},_createHmacHelper:function(a){return function(n,i){return new l.HMAC.init(a,i).finalize(n)}}});var l=u.algo={};return u})(Math);return h})})(E0)),E0.exports}
-var k0={exports:{}},zx=k0.exports,yr;function ar(){return yr||(yr=1,(function(R,$){(function(h,x){R.exports=x(L())})(zx,function(h){return(function(x){var D=h,E=D.lib,g=E.WordArray,v=E.Hasher,u=D.algo,r=[],t=[];(function(){function f(l){for(var a=x.sqrt(l),n=2;n<=a;n++)if(!(l%n))return!1;return!0}function o(l){return(l-(l|0))*4294967296|0}for(var c=2,s=0;s<64;)f(c)&&(s<8&&(r[s]=o(x.pow(c,1/2))),t[s]=o(x.pow(c,1/3)),s++),c++})();var B=[],e=u.SHA256=v.extend({_doReset:function(){this._hash=new g.init(r.slice(0))},_doProcessBlock:function(f,o){for(var c=this._hash.words,s=c[0],l=c[1],a=c[2],n=c[3],i=c[4],p=c[5],C=c[6],A=c[7],_=0;_<64;_++){if(_<16)B[_]=f[o+_]|0;else{var S=B[_-15],d=(S<<25|S>>>7)^(S<<14|S>>>18)^S>>>3,F=B[_-2],y=(F<<15|F>>>17)^(F<<13|F>>>19)^F>>>10;B[_]=d+B[_-7]+y+B[_-16]}var k=i&p^~i&C,z=s&l^s&a^l&a,q=(s<<30|s>>>2)^(s<<19|s>>>13)^(s<<10|s>>>22),P=(i<<26|i>>>6)^(i<<21|i>>>11)^(i<<7|i>>>25),O=A+P+k+t[_]+B[_],I=q+z;A=C,C=p,p=i,i=n+O|0,n=a,a=l,l=s,s=O+I|0}c[0]=c[0]+s|0,c[1]=c[1]+l|0,c[2]=c[2]+a|0,c[3]=c[3]+n|0,c[4]=c[4]+i|0,c[5]=c[5]+p|0,c[6]=c[6]+C|0,c[7]=c[7]+A|0},_doFinalize:function(){var f=this._data,o=f.words,c=this._nDataBytes*8,s=f.sigBytes*8;return o[s>>>5]|=128<<24-s%32,o[(s+64>>>9<<4)+14]=x.floor(c/4294967296),o[(s+64>>>9<<4)+15]=c,f.sigBytes=o.length*4,this._process(),this._hash},clone:function(){var f=v.clone.call(this);return f._hash=this._hash.clone(),f}});D.SHA256=v._createHelper(e),D.HmacSHA256=v._createHmacHelper(e)})(Math),h.SHA256})})(k0)),k0.exports}
-var z0={exports:{}},Ox=z0.exports,Rr;function nr(){return Rr||(Rr=1,(function(R,$){(function(h,x){R.exports=x(L())})(Ox,function(h){(function(){var x=h,D=x.lib,E=D.Base,g=x.enc,v=g.Utf8,u=x.algo;u.HMAC=E.extend({init:function(r,t){r=this._hasher=new r.init,typeof t=="string"&&(t=v.parse(t));var B=r.blockSize,e=B*4;t.sigBytes>e&&(t=r.finalize(t)),t.clamp();for(var f=this._oKey=t.clone(),o=this._iKey=t.clone(),c=f.words,s=o.words,l=0;l<B;l++)c[l]^=1549556828,s[l]^=909522486;f.sigBytes=o.sigBytes=e,this.reset()},reset:function(){var r=this._hasher;r.reset(),r.update(this._iKey)},update:function(r){return this._hasher.update(r),this},finalize:function(r){var t=this._hasher,B=t.finalize(r);t.reset();var e=t.finalize(this._oKey.clone().concat(B));return e}})})()})})(z0)),z0.exports}
-var q0={exports:{}},Xx=q0.exports,zr;function Ux(){return zr||(zr=1,(function(R,$){(function(h,x,D){R.exports=x(L(),ar(),nr())})(Xx,function(h){return(function(){var x=h,D=x.lib,E=D.Base,g=D.WordArray,v=x.algo,u=v.SHA256,r=v.HMAC,t=v.PBKDF2=E.extend({cfg:E.extend({keySize:128/32,hasher:u,iterations:25e4}),init:function(B){this.cfg=this.cfg.extend(B)},compute:function(B,e){for(var f=this.cfg,o=r.create(f.hasher,B),c=g.create(),s=g.create([1]),l=c.words,a=s.words,n=f.keySize,i=f.iterations;l.length<n;){var p=o.update(e).finalize(s);o.reset();for(var C=p.words,A=C.length,_=p,S=1;S<i;S++){_=o.finalize(_),o.reset();for(var d=_.words,F=0;F<A;F++)C[F]^=d[F]}c.concat(p),a[0]++}return c.sigBytes=n*4,c}});x.PBKDF2=function(B,e,f){return t.create(f).compute(B,e)}})(),h.PBKDF2})})(q0)),q0.exports}
-  Ux(); _cneAuthCrypto=L(); return _cneAuthCrypto;
-}
-
+// Authentication V2.1 final: Noble Hashes is the sole adaptive password engine.
+// Pinned bundle, initialized lazily; password encoding and work factor unchanged.
 var CNE_PASSWORD_ITERATIONS_ = 600000;
+var _cneNoblePasswordEngine = null;
+function cneNoblePasswordEngine_() {
+  if (_cneNoblePasswordEngine) return _cneNoblePasswordEngine;
+  // CNE_NOBLE_BUNDLE_START_V21
+  /* @noble/hashes 1.8.0; registry integrity sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==; bundle SHA-256 63192fdca7ef78be2c1927e47a9a4bd6cc373f1e0ed6e6de58be472b5bf93270
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+  */
+var CneNobleBundle=(()=>{var F=Object.defineProperty;var q=Object.getOwnPropertyDescriptor;var z=Object.getOwnPropertyNames;var Q=Object.prototype.hasOwnProperty;var Y=(e,t)=>{for(var s in t)F(e,s,{get:t[s],enumerable:!0})},Z=(e,t,s,n)=>{if(t&&typeof t=="object"||typeof t=="function")for(let o of z(t))!Q.call(e,o)&&o!==s&&F(e,o,{get:()=>t[o],enumerable:!(n=q(t,o))||n.enumerable});return e};var $=e=>Z(F({},"__esModule",{value:!0}),e);var ct={};Y(ct,{derive:()=>it});/*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */function tt(e){return e instanceof Uint8Array||ArrayBuffer.isView(e)&&e.constructor.name==="Uint8Array"}function m(e){if(!Number.isSafeInteger(e)||e<0)throw new Error("positive integer expected, got "+e)}function w(e,...t){if(!tt(e))throw new Error("Uint8Array expected");if(t.length>0&&!t.includes(e.length))throw new Error("Uint8Array expected of length "+t+", got length="+e.length)}function _(e){if(typeof e!="function"||typeof e.create!="function")throw new Error("Hash should be wrapped by utils.createHasher");m(e.outputLen),m(e.blockLen)}function B(e,t=!0){if(e.destroyed)throw new Error("Hash instance has been destroyed");if(t&&e.finished)throw new Error("Hash#digest() has already been called")}function W(e,t){w(e);let s=t.outputLen;if(e.length<s)throw new Error("digestInto() expects output buffer of length at least "+s)}function p(...e){for(let t=0;t<e.length;t++)e[t].fill(0)}function I(e){return new DataView(e.buffer,e.byteOffset,e.byteLength)}function u(e,t){return e<<32-t|e>>>t}var R=typeof Uint8Array.from([]).toHex=="function"&&typeof Uint8Array.fromHex=="function",et=Array.from({length:256},(e,t)=>t.toString(16).padStart(2,"0"));function j(e){if(w(e),R)return e.toHex();let t="";for(let s=0;s<e.length;s++)t+=et[e[s]];return t}var l={_0:48,_9:57,A:65,F:70,a:97,f:102};function O(e){if(e>=l._0&&e<=l._9)return e-l._0;if(e>=l.A&&e<=l.F)return e-(l.A-10);if(e>=l.a&&e<=l.f)return e-(l.a-10)}function C(e){if(typeof e!="string")throw new Error("hex string expected, got "+typeof e);if(R)return Uint8Array.fromHex(e);let t=e.length,s=t/2;if(t%2)throw new Error("hex string expected, got unpadded hex of length "+t);let n=new Uint8Array(s);for(let o=0,i=0;o<s;o++,i+=2){let r=O(e.charCodeAt(i)),c=O(e.charCodeAt(i+1));if(r===void 0||c===void 0){let f=e[i]+e[i+1];throw new Error('hex string expected, got non-hex character "'+f+'" at index '+i)}n[o]=r*16+c}return n}function K(e){if(typeof e!="string")throw new Error("string expected");return new Uint8Array(new TextEncoder().encode(e))}function U(e){return typeof e=="string"&&(e=K(e)),w(e),e}function D(e){return typeof e=="string"&&(e=K(e)),w(e),e}function M(e,t){if(t!==void 0&&{}.toString.call(t)!=="[object Object]")throw new Error("options should be object or undefined");return Object.assign(e,t)}var L=class{};function P(e){let t=n=>e().update(U(n)).digest(),s=e();return t.outputLen=s.outputLen,t.blockLen=s.blockLen,t.create=()=>e(),t}var k=class extends L{constructor(t,s){super(),this.finished=!1,this.destroyed=!1,_(t);let n=U(s);if(this.iHash=t.create(),typeof this.iHash.update!="function")throw new Error("Expected instance of class which extends utils.Hash");this.blockLen=this.iHash.blockLen,this.outputLen=this.iHash.outputLen;let o=this.blockLen,i=new Uint8Array(o);i.set(n.length>o?t.create().update(n).digest():n);for(let r=0;r<i.length;r++)i[r]^=54;this.iHash.update(i),this.oHash=t.create();for(let r=0;r<i.length;r++)i[r]^=106;this.oHash.update(i),p(i)}update(t){return B(this),this.iHash.update(t),this}digestInto(t){B(this),w(t,this.outputLen),this.finished=!0,this.iHash.digestInto(t),this.oHash.update(t),this.oHash.digestInto(t),this.destroy()}digest(){let t=new Uint8Array(this.oHash.outputLen);return this.digestInto(t),t}_cloneInto(t){t||(t=Object.create(Object.getPrototypeOf(this),{}));let{oHash:s,iHash:n,finished:o,destroyed:i,blockLen:r,outputLen:c}=this;return t=t,t.finished=o,t.destroyed=i,t.blockLen=r,t.outputLen=c,t.oHash=s._cloneInto(t.oHash),t.iHash=n._cloneInto(t.iHash),t}clone(){return this._cloneInto()}destroy(){this.destroyed=!0,this.oHash.destroy(),this.iHash.destroy()}},T=(e,t,s)=>new k(e,t).update(s).digest();T.create=(e,t)=>new k(e,t);function st(e,t,s,n){_(e);let o=M({dkLen:32,asyncTick:10},n),{c:i,dkLen:r,asyncTick:c}=o;if(m(i),m(r),m(c),i<1)throw new Error("iterations (c) should be >= 1");let f=D(t),a=D(s),d=new Uint8Array(r),h=T.create(e,f),x=h._cloneInto().update(a);return{c:i,dkLen:r,asyncTick:c,DK:d,PRF:h,PRFSalt:x}}function nt(e,t,s,n,o){return e.destroy(),t.destroy(),n&&n.destroy(),p(o),s}function N(e,t,s,n){let{c:o,dkLen:i,DK:r,PRF:c,PRFSalt:f}=st(e,t,s,n),a,d=new Uint8Array(4),h=I(d),x=new Uint8Array(c.outputLen);for(let b=1,A=0;A<i;b++,A+=c.outputLen){let g=r.subarray(A,A+c.outputLen);h.setInt32(0,b,!1),(a=f._cloneInto(a)).update(d).digestInto(x),g.set(x.subarray(0,g.length));for(let V=1;V<o;V++){c._cloneInto(a).update(x).digestInto(x);for(let E=0;E<g.length;E++)g[E]^=x[E]}}return nt(c,f,r,a,x)}function ot(e,t,s,n){if(typeof e.setBigUint64=="function")return e.setBigUint64(t,s,n);let o=BigInt(32),i=BigInt(4294967295),r=Number(s>>o&i),c=Number(s&i),f=n?4:0,a=n?0:4;e.setUint32(t+f,r,n),e.setUint32(t+a,c,n)}function v(e,t,s){return e&t^~e&s}function J(e,t,s){return e&t^e&s^t&s}var S=class extends L{constructor(t,s,n,o){super(),this.finished=!1,this.length=0,this.pos=0,this.destroyed=!1,this.blockLen=t,this.outputLen=s,this.padOffset=n,this.isLE=o,this.buffer=new Uint8Array(t),this.view=I(this.buffer)}update(t){B(this),t=U(t),w(t);let{view:s,buffer:n,blockLen:o}=this,i=t.length;for(let r=0;r<i;){let c=Math.min(o-this.pos,i-r);if(c===o){let f=I(t);for(;o<=i-r;r+=o)this.process(f,r);continue}n.set(t.subarray(r,r+c),this.pos),this.pos+=c,r+=c,this.pos===o&&(this.process(s,0),this.pos=0)}return this.length+=t.length,this.roundClean(),this}digestInto(t){B(this),W(t,this),this.finished=!0;let{buffer:s,view:n,blockLen:o,isLE:i}=this,{pos:r}=this;s[r++]=128,p(this.buffer.subarray(r)),this.padOffset>o-r&&(this.process(n,0),r=0);for(let h=r;h<o;h++)s[h]=0;ot(n,o-8,BigInt(this.length*8),i),this.process(n,0);let c=I(t),f=this.outputLen;if(f%4)throw new Error("_sha2: outputLen should be aligned to 32bit");let a=f/4,d=this.get();if(a>d.length)throw new Error("_sha2: outputLen bigger than state");for(let h=0;h<a;h++)c.setUint32(4*h,d[h],i)}digest(){let{buffer:t,outputLen:s}=this;this.digestInto(t);let n=t.slice(0,s);return this.destroy(),n}_cloneInto(t){t||(t=new this.constructor),t.set(...this.get());let{blockLen:s,buffer:n,length:o,finished:i,destroyed:r,pos:c}=this;return t.destroyed=r,t.finished=i,t.length=o,t.pos=c,o%s&&t.buffer.set(n),t}clone(){return this._cloneInto()}},y=Uint32Array.from([1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225]);var rt=Uint32Array.from([1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580,3835390401,4022224774,264347078,604807628,770255983,1249150122,1555081692,1996064986,2554220882,2821834349,2952996808,3210313671,3336571891,3584528711,113926993,338241895,666307205,773529912,1294757372,1396182291,1695183700,1986661051,2177026350,2456956037,2730485921,2820302411,3259730800,3345764771,3516065817,3600352804,4094571909,275423344,430227734,506948616,659060556,883997877,958139571,1322822218,1537002063,1747873779,1955562222,2024104815,2227730452,2361852424,2428436474,2756734187,3204031479,3329325298]),H=new Uint32Array(64),G=class extends S{constructor(t=32){super(64,t,8,!1),this.A=y[0]|0,this.B=y[1]|0,this.C=y[2]|0,this.D=y[3]|0,this.E=y[4]|0,this.F=y[5]|0,this.G=y[6]|0,this.H=y[7]|0}get(){let{A:t,B:s,C:n,D:o,E:i,F:r,G:c,H:f}=this;return[t,s,n,o,i,r,c,f]}set(t,s,n,o,i,r,c,f){this.A=t|0,this.B=s|0,this.C=n|0,this.D=o|0,this.E=i|0,this.F=r|0,this.G=c|0,this.H=f|0}process(t,s){for(let h=0;h<16;h++,s+=4)H[h]=t.getUint32(s,!1);for(let h=16;h<64;h++){let x=H[h-15],b=H[h-2],A=u(x,7)^u(x,18)^x>>>3,g=u(b,17)^u(b,19)^b>>>10;H[h]=g+H[h-7]+A+H[h-16]|0}let{A:n,B:o,C:i,D:r,E:c,F:f,G:a,H:d}=this;for(let h=0;h<64;h++){let x=u(c,6)^u(c,11)^u(c,25),b=d+x+v(c,f,a)+rt[h]+H[h]|0,g=(u(n,2)^u(n,13)^u(n,22))+J(n,o,i)|0;d=a,a=f,f=c,c=r+b|0,r=i,i=o,o=n,n=b+g|0}n=n+this.A|0,o=o+this.B|0,i=i+this.C|0,r=r+this.D|0,c=c+this.E|0,f=f+this.F|0,a=a+this.G|0,d=d+this.H|0,this.set(n,o,i,r,c,f,a,d)}roundClean(){p(H)}destroy(){this.set(0,0,0,0,0,0,0,0),p(this.buffer)}};var X=P(()=>new G);function it(e,t,s){return j(N(X,C(e),C(t),{c:s,dkLen:32}))}return $(ct);})();
+  // CNE_NOBLE_BUNDLE_END_V21
+  if (typeof CneNobleBundle === 'undefined' || typeof CneNobleBundle.derive !== 'function') {
+    throw new Error('Password hashing engine unavailable.');
+  }
+  _cneNoblePasswordEngine = CneNobleBundle;
+  return _cneNoblePasswordEngine;
+}
 function cnePbkdf2_(keyHex, saltHex, iterations) {
-  var crypto = cneAuthCrypto_();
-  return crypto.PBKDF2(crypto.enc.Hex.parse(keyHex), crypto.enc.Hex.parse(saltHex),
-    {keySize:8, hasher:crypto.algo.SHA256, iterations:iterations}).toString(crypto.enc.Hex);
+  // Exact bytes: the HMAC-peppered password is 32 bytes, salt is 16 bytes, output is 32 bytes.
+  if (typeof keyHex !== 'string' || typeof saltHex !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(keyHex) || !/^[0-9a-f]{32}$/.test(saltHex) ||
+      !Number.isSafeInteger(iterations) || iterations < 1 || iterations > CNE_PASSWORD_ITERATIONS_) {
+    throw new Error('Invalid PBKDF2 input.');
+  }
+  return cneNoblePasswordEngine_().derive(keyHex, saltHex, iterations);
 }
 function cnePasswordKey_(password) {
   var pepper = PropertiesService.getScriptProperties().getProperty('PASSWORD_PEPPER');
@@ -229,11 +235,14 @@ function cneAdaptivePasswordHash_(password,salt) {
   if (!/^[0-9a-f]{32}$/.test(salt)) throw new Error('Invalid password salt.');
   return 'pbkdf2-sha256$'+CNE_PASSWORD_ITERATIONS_+'$'+cnePbkdf2_(cnePasswordKey_(password),salt,CNE_PASSWORD_ITERATIONS_);
 }
+// Only the current password format is supported. Unsupported records require OTP setup/reset.
+function cneHasCurrentPassword_(record) {
+  return !!(record && typeof record.passwordHash === 'string' && typeof record.passwordSalt === 'string' &&
+    /^pbkdf2-sha256\$600000\$[0-9a-f]{64}$/.test(record.passwordHash) && /^[0-9a-f]{32}$/.test(record.passwordSalt));
+}
 function cneVerifyPassword_(password,record) {
-  if (/^[0-9a-f]{64}$/.test(record.passwordHash)) return timingSafeEqual(computePasswordHash(password,record.passwordSalt),record.passwordHash);
-  var match=/^pbkdf2-sha256\$(600000)\$([0-9a-f]{64})$/.exec(record.passwordHash);
-  if (!match || !/^[0-9a-f]{32}$/.test(record.passwordSalt)) return false;
-  return timingSafeEqual(cnePbkdf2_(cnePasswordKey_(password),record.passwordSalt,Number(match[1])),match[2]);
+  if (!cneHasCurrentPassword_(record)) return false;
+  return timingSafeEqual(cneAdaptivePasswordHash_(password,record.passwordSalt),record.passwordHash);
 }
 function cnePreparePassword_(password) {
   var salt=Utilities.getUuid().replace(/-/g,'').toLowerCase();
@@ -242,30 +251,6 @@ function cnePreparePassword_(password) {
 function cneSameCredential_(a,b) {
   return a && b && a.passwordVersion===b.passwordVersion && a.passwordHash===b.passwordHash && a.passwordSalt===b.passwordSalt && a.accountStatus===b.accountStatus;
 }
-// Editor-only benchmark: synthetic input, no password or credential rows read or written.
-// Run manually in Apps Script before production. Do not lower the work factor to pass.
-function benchmarkCneAuthenticationV2() {
-  var password='CNE synthetic benchmark 1234', salt='0123456789abcdef0123456789abcdef';
-  var legacyStart=Date.now(); computePasswordHash(password,salt); var legacyMs=Date.now()-legacyStart;
-  var adaptiveStart=Date.now(); var hash=cneAdaptivePasswordHash_(password,salt); var adaptiveMs=Date.now()-adaptiveStart;
-  var verifyStart=Date.now(); var valid=cneVerifyPassword_(password,{passwordHash:hash,passwordSalt:salt}); var verifyMs=Date.now()-verifyStart;
-  var result={legacyMs:legacyMs,adaptiveMs:adaptiveMs,verifyMs:verifyMs,iterations:CNE_PASSWORD_ITERATIONS_,valid:valid};
-  Logger.log(JSON.stringify(result)); return result;
-}
-
-/**
- * Password Hashing Helper: Salted SHA-256 with Server-Side Pepper (No fallback pepper)
- */
-function computePasswordHash(password, salt) {
-  var pepper = PropertiesService.getScriptProperties().getProperty('PASSWORD_PEPPER');
-  if (!pepper || pepper.trim() === '') {
-    throw new Error('PASSWORD_PEPPER is not configured in Script Properties.');
-  }
-  var input = password + salt + pepper.trim();
-  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input, Utilities.Charset.UTF_8);
-  return digest.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
-}
-
 // Login-only key and revocation state; QR and OTP signing keys are not changed.
 var CNE_AUTH_SESSION_AGE_=24*60*60*1000;
 function cneAuthState_(fresh) {
@@ -820,7 +805,7 @@ function handleRequest(e, method) {
   var output = { success: false, message: 'Invalid request' };
   
   try {
-    // Serialize first-run secret creation and legacy credential migration before any handler locks.
+    // Serialize first-run secret creation before any handler locks.
     ensureRuntimeSecurityState_();
 
     var params = {};
@@ -2245,8 +2230,6 @@ var OTP_MAX_ATTEMPTS = 5;
 var OTP_MAX_SENDS_PER_HOUR = 5;
 
 function getAuthCredentialsSheet() {
-  // Runtime migration is serialized by ensureRuntimeSecurityState_() before request dispatch.
-  // Keeping this accessor free of hidden migration writes avoids nested-lock side effects.
   return getOrCreateSheet(AUTH_CREDENTIALS_SHEET);
 }
 
@@ -2332,75 +2315,6 @@ function verifyOtpVerificationToken(token, expectedPurpose, expectedPrincipalId)
   if (!timingSafeEqual(receivedSig, expectedSig)) return null;
 
   return { challengeId: challengeId, purpose: purpose, principalId: principalId, expiry: expiry };
-}
-
-function migrateLegacyCredentialsToAuthCredentials(authSheet) {
-  var props = PropertiesService.getScriptProperties();
-  var alreadyMigrated = props.getProperty('AUTH_CREDENTIALS_V2_MIGRATED') === 'YES';
-  if (alreadyMigrated && authSheet.getLastRow() > 1) return;
-
-  var ss = getCNESpreadsheet();
-  var legacy = ss.getSheetByName('User Credentials');
-  if (!legacy || legacy.getLastRow() <= 1) {
-    props.setProperty('AUTH_CREDENTIALS_V2_MIGRATED', 'YES');
-    return;
-  }
-
-  var existing = {};
-  if (authSheet.getLastRow() > 1) {
-    var existingRows = cneReadHeaderRows_(authSheet,CNE_SHEET_HEADERS[AUTH_CREDENTIALS_SHEET],2,authSheet.getLastRow()-1);
-    for (var e = 0; e < existingRows.length; e++) {
-      var existingId = normalizeEmpId(existingRows[e][0]);
-      if (existingId) existing[existingId] = true;
-    }
-  }
-
-  var legacyRows = legacy.getDataRange().getValues();
-  var toAppend = [];
-  var nowIso = new Date().toISOString();
-
-  for (var i = 1; i < legacyRows.length; i++) {
-    var empId = normalizeEmpId(legacyRows[i][0]);
-    if (!empId || existing[empId]) continue;
-
-    var legacyHash = String(legacyRows[i][1] || '').trim();
-    var legacySalt = String(legacyRows[i][2] || '').trim();
-    var legacyMustChange = String(legacyRows[i][3] || '').trim().toUpperCase() === 'YES';
-    var createdAt = String(legacyRows[i][4] || '').trim() || nowIso;
-    var updatedAt = String(legacyRows[i][5] || '').trim() || createdAt;
-    var lastLogin = String(legacyRows[i][6] || '').trim();
-    var accountStatus = String(legacyRows[i][7] || '').trim().toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
-
-    var keepLegacyPassword = false;
-    if (legacyHash && legacySalt && !legacyMustChange) {
-      try {
-        keepLegacyPassword = computePasswordHash('pass1234', legacySalt) !== legacyHash;
-      } catch (e) {
-        keepLegacyPassword = true;
-      }
-    }
-
-    toAppend.push([
-      empId,
-      keepLegacyPassword ? legacyHash : '',
-      keepLegacyPassword ? legacySalt : '',
-      1,
-      keepLegacyPassword ? createdAt : '',
-      keepLegacyPassword ? updatedAt : '',
-      lastLogin,
-      accountStatus,
-      0,
-      '',
-      createdAt,
-      nowIso
-    ]);
-    existing[empId] = true;
-  }
-
-  if (toAppend.length > 0) {
-    cneWriteHeaderRows_(authSheet,CNE_SHEET_HEADERS[AUTH_CREDENTIALS_SHEET],toAppend,authSheet.getLastRow()+1);
-  }
-  props.setProperty('AUTH_CREDENTIALS_V2_MIGRATED', 'YES');
 }
 
 function getAuthCredentialRecord(employeeId, forceFresh) {
@@ -2519,10 +2433,9 @@ function handleLogin(params) {
 
   var snapshot=getAuthCredentialRecord(employeeId,true);
   // Do not spend the adaptive work factor on locked/inactive/unconfigured accounts.
-  var prechecked=!!(snapshot && snapshot.passwordHash && snapshot.passwordSalt && snapshot.accountStatus!=='INACTIVE' &&
+  var prechecked=!!(cneHasCurrentPassword_(snapshot) && snapshot.accountStatus!=='INACTIVE' &&
     !(snapshot.lockedUntil && Date.now()<new Date(snapshot.lockedUntil).getTime()));
   var passwordMatches=prechecked && cneVerifyPassword_(password,snapshot);
-  var upgraded=passwordMatches && /^[0-9a-f]{64}$/.test(snapshot.passwordHash)?cnePreparePassword_(password):null;
 
   var lock = LockService.getScriptLock();
   try {
@@ -2541,17 +2454,17 @@ function handleLogin(params) {
     }
 
     var record = getAuthCredentialRecord(employeeId,true);
-    if (!record || !record.passwordHash || !record.passwordSalt) {
+    if (record && record.accountStatus === 'INACTIVE') {
+      logAuditAction('LOGIN_FAILED', employeeId, 'Inactive account login attempt', 'BLOCKED');
+      return { success: false, errorCode: 'ACCOUNT_INACTIVE', message: 'Your CNE account is inactive. Please contact Nursing Administration.' };
+    }
+
+    if (!cneHasCurrentPassword_(record)) {
       return {
         success: false,
         errorCode: 'PASSWORD_NOT_SET',
-        message: 'No personal password is set for this Employee ID. Use Create / Reset Password to verify your registered email and create a password.'
+        message: 'No supported personal password is set for this Employee ID. Use Create / Reset Password to verify your registered email and create a password.'
       };
-    }
-
-    if (record.accountStatus === 'INACTIVE') {
-      logAuditAction('LOGIN_FAILED', employeeId, 'Inactive account login attempt', 'BLOCKED');
-      return { success: false, errorCode: 'ACCOUNT_INACTIVE', message: 'Your CNE account is inactive. Please contact Nursing Administration.' };
     }
 
     var nowMs = Date.now();
@@ -2585,7 +2498,6 @@ function handleLogin(params) {
     var authSheet = getAuthCredentialsSheet();
     var nowIso = new Date().toISOString();
     var loginChanges={'Last_Login_At': nowIso, 'Failed_Login_Count': 0, 'Locked_Until': '', 'Updated_At': nowIso};
-    if(upgraded){loginChanges.Password_Hash=upgraded.hash;loginChanges.Password_Salt=upgraded.salt;}
     cneUpdateHeaderFields_(authSheet,record.rowIndex,loginChanges);
     clearCredentialSecurityCache(employeeId);
 
@@ -2632,7 +2544,7 @@ function handleChangePassword(params, session) {
   if (!validation.valid) return { success: false, message: validation.message };
 
   var snapshot=getAuthCredentialRecord(empId,true);
-  var currentMatches=!!(snapshot && snapshot.passwordHash && snapshot.passwordSalt && snapshot.accountStatus!=='INACTIVE' && cneVerifyPassword_(currentPassword,snapshot));
+  var currentMatches=!!(cneHasCurrentPassword_(snapshot) && snapshot.accountStatus!=='INACTIVE' && cneVerifyPassword_(currentPassword,snapshot));
   var prepared=currentMatches && !timingSafeEqual(newPassword,currentPassword)?cnePreparePassword_(newPassword):null;
   var lock = LockService.getScriptLock();
   try {
@@ -2650,7 +2562,7 @@ function handleChangePassword(params, session) {
     // should always have a personal password, but fail closed if the account state
     // changed after the session was issued.
     var record = getAuthCredentialRecord(empId,true);
-    if (!record || !record.passwordHash || !record.passwordSalt) {
+    if (!cneHasCurrentPassword_(record)) {
       return {
         success: false,
         errorCode: 'PASSWORD_NOT_SET',

@@ -1462,7 +1462,7 @@ const suites = [
     originalFilename: "verify-security-and-access.js",
     mode: "module",
     expectedChecks: 30,
-    sha256: "ee5cf610550e9f5edbfc6ca4c156f4610a44cc8c3bebbfd22d4bf06ae73d5e4d",
+    sha256: "d4abd05d1f97bc9dbf7a477562cf9e3266f46fd815d940e78d3ad009c43f1d52",
     source: `/**
  * Security & Access Verification Suite
  *
@@ -2205,7 +2205,7 @@ runTest('Valid public QR token flow is required and permitted for attendees', ()
 // 7. Password Security, Registered-Email OTP & Versioned Session Invalidation
 // -----------------------------------------------------------------------------
 runTest('Password hashing and 24-hour signed-role session structure intact', () => {
-  assert.ok(codeGs.includes('function computePasswordHash('), 'computePasswordHash must exist');
+  assert.ok(codeGs.includes('function cneAdaptivePasswordHash_(') && !codeGs.includes('function computePasswordHash('), 'Only current adaptive password hashing must exist');
   assert.ok(codeGs.includes('PASSWORD_PEPPER'), 'Password hashing must require server-side pepper');
   assert.ok(codeGs.includes("'Password_Version'"), 'Auth_Credentials must persist Password Version');
 
@@ -10972,7 +10972,7 @@ async function runPerformanceFirstChecks() {
 
 // Authentication V2 runtime tests: mocked service boundaries, real cryptographic operations.
 async function runAuthenticationV2Checks() {
-  const settings={SESSION_SECRET:'QR_ONLY_TEST_SECRET',LOGIN_SESSION_SECRET_V2:'LOGIN_ONLY_TEST_SECRET',PASSWORD_PEPPER:'TEST_PEPPER',OTP_SECRET:'OTP_TEST',AUTH_CREDENTIALS_V2_MIGRATED:'YES'};
+  const settings={SESSION_SECRET:'QR_ONLY_TEST_SECRET',LOGIN_SESSION_SECRET_V2:'LOGIN_ONLY_TEST_SECRET',PASSWORD_PEPPER:'TEST_PEPPER',OTP_SECRET:'OTP_TEST'};
   let propertiesReads=0, sheetReads=0, lockHeld=false, writes=0;
   const props={getProperties(){propertiesReads++;return {...settings};},getProperty:k=>settings[k]||null,setProperty(k,v){settings[k]=String(v);},deleteProperty(k){delete settings[k];}};
   const ctx={console,Date,PropertiesService:{getScriptProperties:()=>props},
@@ -11003,30 +11003,82 @@ async function runAuthenticationV2Checks() {
   check('Administrative revocation denied to ordinary users before service or Sheet work',()=>{const before=propertiesReads;assert.equal(ctx.handleSessionSecurityAction_({},null,'ALL').errorCode,'UNAUTHORIZED');assert.equal(ctx.handleSessionSecurityAction_({confirmation:'LOG OUT ALL'},{employeeId:'E1',role:'EMPLOYEE'},'ALL').errorCode,'FORBIDDEN');assert.equal(propertiesReads,before);assert.equal(sheetReads,0);});
   check('Global emergency logout requires exact confirmation',()=>{assert.equal(ctx.handleSessionSecurityAction_({}, {employeeId:'E1',role:'ADMIN'},'ALL').success,false);assert(!lockHeld);});
   check('Expired nonce and employee markers are pruned only on revocation; live markers retained',()=>{settings.CNE_AUTH_NONCE_V2_EXPIRED=String(Date.now()-1);settings.CNE_AUTH_EMP_V2_EXPIRED=String(Date.now()-90000000);settings.CNE_AUTH_NONCE_V2_LIVE=String(Date.now()+50000);revoke('EMPLOYEE','E3',null);assert(!settings.CNE_AUTH_NONCE_V2_EXPIRED);assert(!settings.CNE_AUTH_EMP_V2_EXPIRED);assert(settings.CNE_AUTH_NONCE_V2_LIVE);});
-  // Real full-cost PBKDF2, independently compared to native Node crypto, plus legacy format verification.
+  // Real full-cost PBKDF2, independently compared to native Node crypto; reject unsupported formats.
   const key='a'.repeat(64),salt='b'.repeat(32),start=Date.now();
   const digest=ctx.cnePbkdf2_(key,salt,600000),elapsed=Date.now()-start;
   check('600000-iteration PBKDF2-SHA256 agrees with Node crypto reference',()=>{assert.equal(digest,pbkdf2Sync(Buffer.from(key,'hex'),Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex'));});
-  const oldHash=ctx.computePasswordHash('Oldpass123',salt);
-  check('Legacy salted-peppered password verification preserved; unknown formats fail closed',()=>{assert(ctx.cneVerifyPassword_('Oldpass123',{passwordHash:oldHash,passwordSalt:salt}));assert(!ctx.cneVerifyPassword_('Wrongpass123',{passwordHash:oldHash,passwordSalt:salt}));assert(!ctx.cneVerifyPassword_('Oldpass123',{passwordHash:'pbkdf2-sha256$1$'+digest,passwordSalt:salt}));});
+  const oldHash=createHash('sha256').update('Oldpass123'+salt+settings.PASSWORD_PEPPER).digest('hex');
+  check('Unsupported SHA-256 and malformed hashes fail closed; old verifier and migration absent',()=>{assert.equal(typeof ctx.computePasswordHash,'undefined');assert.equal(typeof ctx.migrateLegacyCredentialsToAuthCredentials,'undefined');assert(!ctx.cneVerifyPassword_('Oldpass123',{passwordHash:oldHash,passwordSalt:salt}));assert(!ctx.cneVerifyPassword_('Oldpass123',{passwordHash:'pbkdf2-sha256$1$'+digest,passwordSalt:salt}));assert(!ctx.cneVerifyPassword_('Oldpass123',null));});
   const pwd='Newpass123',peppered=createHmac('sha256',settings.PASSWORD_PEPPER).update('CNE-password-v2:'+pwd).digest();
   const native='pbkdf2-sha256$600000$'+pbkdf2Sync(peppered,Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex');
   check('Versioned peppered password verifies native reference at full work factor',()=>{assert(ctx.cneVerifyPassword_(pwd,{passwordHash:native,passwordSalt:salt}));});
   // Verify actual login transaction with stubbed expensive crypto, not stubbed lock/state logic.
-  let live={...cred,passwordHash:oldHash,passwordSalt:salt,failedLoginCount:0,lockedUntil:'',rowIndex:2};
+  let live={...cred,passwordHash:native,passwordSalt:salt,failedLoginCount:0,lockedUntil:'',rowIndex:2};
   const officer={employeeId:'E1',name:'Test Employee',designation:'Nurse'};
   ctx.findOfficerByIdTargeted_=()=>officer;ctx.findOfficerByIdFresh_=()=>officer;ctx.getUserRoleInfo=()=>role;
   ctx.getAuthCredentialRecord=()=>({...live});ctx.getAuthCredentialsSheet=()=>({});ctx.clearCredentialSecurityCache=()=>{};
   ctx.cneUpdateHeaderFields_=(_sh,_row,changes)=>{assert(lockHeld);writes++;for(const [key,val] of Object.entries(changes)){const mapping={Password_Hash:'passwordHash',Password_Salt:'passwordSalt',Failed_Login_Count:'failedLoginCount',Locked_Until:'lockedUntil'};if(mapping[key])live[mapping[key]]=val;}};
-  ctx.cneVerifyPassword_=(password)=>{assert(!lockHeld,'hashing held global lock');return password==='Oldpass123';};
-  ctx.cnePreparePassword_=()=>{assert(!lockHeld,'migration held global lock');return {hash:native,salt};};
-  check('Successful legacy login upgrades hash under lock only after expensive work outside lock',()=>{const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert(r.success);assert.equal(live.passwordHash,native);assert.equal(live.passwordVersion,1);assert(!lockHeld);assert(writes>0);});
+  ctx.cneVerifyPassword_=(password)=>{assert(!lockHeld,'hashing held global lock');return password===pwd;};
+  ctx.cnePreparePassword_=()=>{throw new Error('Login must not rehash or migrate credentials');};
+  check('Successful current-format login verifies outside lock and does not rewrite password',()=>{const r=ctx.handleLogin({employeeId:'E1',password:pwd});assert(r.success);assert.equal(live.passwordHash,native);assert.equal(live.passwordVersion,1);assert(!lockHeld);assert(writes>0);});
+  check('Unsupported stored password requires OTP reset without hashing, lockout increment or migration writes',()=>{const before=writes;live.passwordHash=oldHash;const saved=ctx.cneVerifyPassword_;try{ctx.cneVerifyPassword_=()=>{throw new Error('Unsupported credential must not hash');};const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert.equal(r.errorCode,'PASSWORD_NOT_SET');assert.equal(writes,before);assert.equal(live.passwordHash,oldHash);live.accountStatus='INACTIVE';assert.equal(ctx.handleLogin({employeeId:'E1',password:'Oldpass123'}).errorCode,'ACCOUNT_INACTIVE');}finally{ctx.cneVerifyPassword_=saved;live.passwordHash=native;live.accountStatus='ACTIVE';} });
   check('Five failures still lock an account for fifteen minutes',()=>{for(let i=0;i<5;i++){const r=ctx.handleLogin({employeeId:'E1',password:'Wrong'});assert.equal(r.errorCode,i===4?'RATE_LIMITED':'INVALID_CREDENTIALS');}assert.equal(live.failedLoginCount,5);assert(new Date(live.lockedUntil).getTime()>Date.now());ctx.cneVerifyPassword_=()=>{throw new Error('Locked account must not hash');};assert.equal(ctx.handleLogin({employeeId:'E1',password:'Oldpass123'}).errorCode,'RATE_LIMITED');});
   check('Credential change during outside-lock password verification prevents stale login',()=>{live.lockedUntil='';live.failedLoginCount=0;ctx.cneVerifyPassword_=()=>{assert(!lockHeld);live.passwordVersion++;return true;};const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert.equal(r.errorCode,'AUTH_STATE_CHANGED');});
   const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');const app=readFileSync(join(ROOT_DIR,'src/App.tsx'),'utf8');
   check('Password change, OTP setup and admin reset revoke before credential writes; role mutations revoke affected employee',()=>{const part=(a,b)=>source.slice(source.indexOf('function '+a+'('),source.indexOf('function '+b+'('));assert(part('upsertPasswordCredential','handleLogin').includes("cneRevokeLoginSessions_('EMPLOYEE',cleanId,null)"));assert(part('handleChangePassword','getOtpChallengeById').includes('upsertPasswordCredential(empId, newPassword, prepared)'));assert(part('handleSetPasswordWithOtp','handleAdminResetPassword').includes('upsertPasswordCredential(employeeId, newPassword, prepared)'));assert(part('handleAdminResetPassword','handleGetAreas').includes("cneRevokeLoginSessions_('EMPLOYEE',targetEmpId,null)"));assert(part('handleUpdateRole','removeScriptCacheEntry_').includes("cneRevokeLoginSessions_('EMPLOYEE',employeeId,null)"));});
   check('Frontend synchronizes storage logout and invalid responses without adding network polling',()=>{assert(app.includes("window.addEventListener('storage', onStorage)"));assert(app.includes('CNE_SESSION_CHANGED_EVENT'));assert(api.includes("this.executeAction('logoutSession')"));assert(api.includes('this.getSessionUser()?.token !== session.token'));assert(api.includes('clearSessionMemory()'));});
   console.log(`AUTHENTICATION V2 CHECKS: ${count}/${count} PASS; full-cost local PBKDF2 ${elapsed} ms (not Apps Script)`);
+}
+
+// Authentication V2.1 final: read-only verification of the sole pinned engine.
+const CNE_NOBLE_PIN = '1.8.0';
+const CNE_NOBLE_START = '  // CNE_NOBLE_BUNDLE_START_V21';
+const CNE_NOBLE_END = '  // CNE_NOBLE_BUNDLE_END_V21';
+const CNE_NOBLE_DIGEST = '63192fdca7ef78be2c1927e47a9a4bd6cc373f1e0ed6e6de58be472b5bf93270';
+const CNE_NOBLE_INTEGRITY = 'sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==';
+function runAuthenticationV21Checks() {
+  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const ctx=vm.createContext({console,Date,PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==='PASSWORD_PEPPER'?'V21_TEST_PEPPER':null})},Utilities:{computeHmacSha256Signature:(m,k)=>Array.from(createHmac('sha256',k).update(m).digest())}});
+  vm.runInContext(source,ctx);
+  let count=0;
+  const check=(name,fn)=>{fn();count++;console.log('PASS: '+name);};
+  check('Pinned Noble Hashes is the sole adaptive engine; work factor remains 600000',()=>{
+    assert(source.includes('@noble/hashes '+CNE_NOBLE_PIN+'; registry integrity '+CNE_NOBLE_INTEGRITY));
+    assert.equal(ctx.CNE_PASSWORD_ITERATIONS_,600000);
+    assert.equal(typeof ctx.cneNoblePasswordEngine_().derive,'function');
+    for(const removed of ['CNE_PASSWORD_ENGINE_V21_','cneAuthCrypto_','cnePbkdf2CryptoJs_','cnePbkdf2Noble_','benchmarkCneAuthenticationV2','benchmarkCneAuthenticationV21']) assert.equal(typeof ctx[removed],'undefined',removed+' should be removed');
+    assert(!source.includes('CryptoJS core, SHA256'));
+  });
+  check('Pinned bundle digest matches previously verified bundle and recorded checksum',()=>{
+    const start=source.indexOf(CNE_NOBLE_START),end=source.indexOf(CNE_NOBLE_END);
+    assert(start>=0 && end>start && source.lastIndexOf(CNE_NOBLE_START)===start && source.lastIndexOf(CNE_NOBLE_END)===end);
+    const section=source.slice(start+CNE_NOBLE_START.length,end);
+    const match=/bundle SHA-256 ([0-9a-f]{64})/.exec(section);assert(match);
+    const body=section.slice(section.indexOf('  */')+4).trim();
+    assert.equal(match[1],CNE_NOBLE_DIGEST);assert.equal(createHash('sha256').update(body).digest('hex'),CNE_NOBLE_DIGEST);
+  });
+  const vectors=[['00'.repeat(32),'00'.repeat(16),1],['ff'.repeat(32),'ab'.repeat(16),2],['0123456789abcdef'.repeat(4),'deadbeef'.repeat(4),4096]];
+  check('Active engine agrees with native Node crypto across byte vectors and iteration boundaries',()=>{
+    for(const [key,salt,c] of vectors){const expected=pbkdf2Sync(Buffer.from(key,'hex'),Buffer.from(salt,'hex'),c,32,'sha256').toString('hex');assert.equal(ctx.cnePbkdf2_(key,salt,c),expected);}
+  });
+  const key='a'.repeat(64),salt='b'.repeat(32);let elapsed;
+  check('Full-cost active engine matches native and previously verified compatibility benchmark vector',()=>{
+    const expected=pbkdf2Sync(Buffer.from(key,'hex'),Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex');
+    assert.equal(expected,'4f6fbf4f831cd289ccb57b1fd47b4e4ccfa952eb4cf9b762768513af90e79b19');
+    const start=Date.now();assert.equal(ctx.cnePbkdf2_(key,salt,600000),expected);elapsed=Date.now()-start;
+  });
+  check('Existing PBKDF2 hash format and non-ASCII peppered credentials preserved',()=>{
+    const pwd='CNE test 密碼 123';const peppered=createHmac('sha256','V21_TEST_PEPPER').update('CNE-password-v2:'+pwd).digest();
+    const record={passwordSalt:salt,passwordHash:'pbkdf2-sha256$600000$'+pbkdf2Sync(peppered,Buffer.from(salt,'hex'),600000,32,'sha256').toString('hex')};
+    assert.equal(ctx.cneAdaptivePasswordHash_(pwd,salt),record.passwordHash);assert(ctx.cneVerifyPassword_(pwd,record));assert(!ctx.cneVerifyPassword_('Wrong password',record));
+  });
+  check('Malformed inputs and stored work factors fail closed; no adaptive fallback',()=>{
+    for(const args of [['bad',salt,600000],[key,'bad',600000],[null,salt,600000],[key,salt,0],[key,salt,600001],[key,salt,1.5],[key,salt,'600000']]) assert.throws(()=>ctx.cnePbkdf2_(...args),/Invalid PBKDF2 input/);
+    assert(!ctx.cneVerifyPassword_('test',{passwordHash:'pbkdf2-sha256$1$'+'a'.repeat(64),passwordSalt:salt}));
+    assert(!ctx.cneVerifyPassword_('test',{passwordHash:'pbkdf2-sha256$600000$'+'a'.repeat(64),passwordSalt:'bad'}));
+    const saved=ctx.cneNoblePasswordEngine_;try{ctx.cneNoblePasswordEngine_=()=>{throw new Error('engine unavailable');};assert.throws(()=>ctx.cnePbkdf2_(key,salt,600000),/engine unavailable/);}finally{ctx.cneNoblePasswordEngine_=saved;}
+  });
+  console.log(`AUTHENTICATION V2.1 CHECKS: ${count}/${count} PASS; active Noble KDF ${elapsed} ms (not Apps Script)`);
 }
 
 // Run any test category from the same file, including timezone workers.
@@ -11044,6 +11096,10 @@ function runFocusedOnly(name, checks) {
 }
 if (process.argv.includes('--tz-run') || specialSuiteName === 'timezone') {
   runTimezoneVerification();
+  process.exit(0);
+}
+if (specialSuiteName === 'authentication-v21') {
+  runAuthenticationV21Checks();
   process.exit(0);
 }
 if (specialSuiteName === 'authentication-v2') {
@@ -14912,9 +14968,9 @@ if (selected.some(suite => suite.id === 'integration' || suite.id === 'performan
     }],
     ['Script security initialization uses one script-properties read per fast request',()=>{
       let calls=0;
-      ctx.PropertiesService={getScriptProperties:()=>({getProperties(){calls++;return {SESSION_SECRET:'key',PASSWORD_PEPPER:'pepper',OTP_SECRET:'otp',AUTH_CREDENTIALS_V2_MIGRATED:'YES'};}})};
+      ctx.PropertiesService={getScriptProperties:()=>({getProperties(){calls++;return {SESSION_SECRET:'key',PASSWORD_PEPPER:'pepper',OTP_SECRET:'otp'};}})};
       ctx.ensureRuntimeSecurityState_();
-      assert.equal(calls,1);
+      assert.equal(calls,1);assert.equal(typeof ctx.migrateLegacyCredentialsToAuthCredentials,'undefined');
     }],
     ['Approved Quiz metadata caches only counts, never question answers',()=>{
       const stored=new Map();let sourceReads=0;
@@ -18662,4 +18718,5 @@ if (passed !== selected.length || focusedPassed !== focusedChecks.length) proces
 if (!wantedSuite) await runPerformanceFirstChecks();
 if (!wantedSuite) await runAuthenticationV2Checks();
 if (!wantedSuite || process.argv.includes('--with-timezone')) runTimezoneVerification();
+if (!wantedSuite) runAuthenticationV21Checks();
 
