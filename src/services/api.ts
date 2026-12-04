@@ -1319,7 +1319,13 @@ export class ApiService {
 
   /** Admin-only, reporting-period aggregates. Never persists employee-level data in browser storage. */
   static async getCNEAnalytics(params: {fromDate: string; toDate: string; search?: string; includeEmployees?: boolean}): Promise<ApiResponse<CNEAnalytics>> {
-    return this.executeAction<CNEAnalytics>('getCNEAnalytics', params);
+    // Separate overview and employee-register keys; identical filters share the
+    // existing bounded single-flight cache. Never persist this data.
+    const canonical = { fromDate: params.fromDate, toDate: params.toDate,
+      search: String(params.search || '').trim().toLowerCase().slice(0, 120),
+      includeEmployees: params.includeEmployees === true };
+    if (this.getSessionUser()?.role !== 'ADMIN') return this.executeAction<CNEAnalytics>('getCNEAnalytics', canonical);
+    return this.cachedRead<CNEAnalytics>('getCNEAnalytics', canonical, 2 * 60 * 1000);
   }
 
   /** Admin-only multi-CNE selection options. Never stored in persistent browser storage. */
@@ -1376,7 +1382,7 @@ export class ApiService {
 
   /** One short-lived authorized Schedule dataset shared in browser RAM across views; never persisted. */
   static async getCNEScheduleAll(forceFresh = false): Promise<ApiResponse<{records: CNERecord[]; total: number}>> {
-    return this.cachedRead<{records:CNERecord[];total:number}>('getCNEScheduleAll', {}, 3 * 60 * 1000, forceFresh);
+    return this.cachedRead<{records:CNERecord[];total:number}>('getCNEScheduleAll', {}, 5 * 60 * 1000, forceFresh);
   }
 
   static async getCNECalendarMonth(year: number, month: number): Promise<ApiResponse<CNERecord[]>> {
@@ -1459,7 +1465,7 @@ export class ApiService {
    * Gallery & Drive Images
    */
   static async getGallery(): Promise<ApiResponse<GalleryItem[]>> {
-    return this.cachedRead<GalleryItem[]>('getGallery', {}, 2 * 60 * 1000);
+    return this.cachedRead<GalleryItem[]>('getGallery', {}, 10 * 60 * 1000);
   }
 
   static async uploadImage(
@@ -1526,7 +1532,7 @@ export class ApiService {
    * Chairperson photo (public read-only; source is CHAIRPERSON_PHOTO Script Property)
    */
   static async getChairpersonPhoto(): Promise<ApiResponse<{ photoUrl: string }>> {
-    return this.cachedRead<{ photoUrl: string }>('getChairpersonPhoto', {}, 2 * 60 * 1000);
+    return this.cachedRead<{ photoUrl: string }>('getChairpersonPhoto', {}, 30 * 60 * 1000);
   }
 
   /**
@@ -1587,6 +1593,14 @@ export class ApiService {
    * Optimized home bootstrap: one Apps Script request returns all homepage datasets.
    * This avoids multiple network round-trips / Apps Script executions on first render.
    */
+  /** Synchronous hydration from the same signed-session memory entry only. */
+  static getCachedHomeDashboard(): HomeDashboardData | null {
+    const session = this.getSessionUser();
+    const scope = session ? `${session.employeeId.toUpperCase()}:${session.token}` : 'PUBLIC';
+    const cached = peekMemoryResponse<ApiResponse<HomeDashboardData>>('getHomeDashboard', scope, {});
+    return cached?.success && cached.data ? cached.data : null;
+  }
+
   static async getHomeDashboard(forceFresh = false): Promise<ApiResponse<HomeDashboardData>> {
     // A user-triggered refresh bypasses both browser memory and the backend's
     // short-lived Program Impact cache. Normal navigation keeps both caches.
@@ -2010,7 +2024,7 @@ export class ApiService {
   private static invalidateParticipantViews(): void {
     ['getCNEParticipants','getCNERecords','getCNESchedulePage','getCNEScheduleAll',
       'getMyCNERecordsPage','getCNEAnalytics','getCNEAttendanceSessions','getCNEAttendanceAnalysis',
-      'getProgramImpact','getWardLevelCneOutcomeReport'].forEach(
+      'getProgramImpact','getWardLevelCneOutcomeReport','getHomeDashboard'].forEach(
       action=>this.invalidateCache(action));
   }
 

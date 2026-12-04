@@ -66,7 +66,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
 }) => {
   // Home uses the lightweight dashboard bootstrap; when a fresh authorized Schedule
   // response is already cached, its today's-CNE records can be reused.
-  const [upcomingClasses, setUpcomingClasses] = useState<CNERecord[]>([]);
+  const [upcomingClasses, setUpcomingClasses] = useState<CNERecord[]>(() => ApiService.getCachedHomeDashboard()?.upcomingClasses || []);
   const [newsEvents, setNewsEvents] = useState<NewsEventItem[]>(() => ApiService.getCachedData<NewsEventItem[]>('getNewsEvents') || INITIAL_NEWS_EVENTS);
   const [galleryItems, setGalleryItems] = useState<GalleryItem[]>(() => ApiService.getCachedData<GalleryItem[]>('getGallery') || []);
   const [galleryLoading, setGalleryLoading] = useState(true);
@@ -74,7 +74,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
   const [quickLinks, setQuickLinks] = useState<QuickLinkItem[]>(() => ApiService.getCachedData<QuickLinkItem[]>('getQuickLinks') || INITIAL_QUICK_LINKS);
   const [coordinatorDesk, setCoordinatorDesk] = useState<CoordinatorDeskInfo>(() => ApiService.getCachedData<CoordinatorDeskInfo>('getCoordinatorDesk') || INITIAL_COORDINATOR_DESK);
   const [chairpersonPhotoUrl, setChairpersonPhotoUrl] = useState('');
-  const [impactStats, setImpactStats] = useState<ProgramImpactStats | null>(() => ApiService.getCachedData<ProgramImpactStats>('getProgramImpact') || INITIAL_PROGRAM_IMPACT);
+  const [impactStats, setImpactStats] = useState<ProgramImpactStats | null>(() => ApiService.getCachedHomeDashboard()?.impactStats || INITIAL_PROGRAM_IMPACT);
   const [impactLoading, setImpactLoading] = useState(false);
   const [impactError, setImpactError] = useState<string | null>(null);
   const cnoMessage = {
@@ -82,7 +82,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
     photoUrl: chairpersonPhotoUrl
   };
   
-  const [classesLoading, setClassesLoading] = useState(true);
+  const [classesLoading, setClassesLoading] = useState(() => !ApiService.getCachedHomeDashboard());
   const homeRequestRef = useRef(0);
   const sessionKey = `${user?.employeeId || ''}:${user?.role || ''}:${user?.token || ''}`;
   const { error: showErrorToast } = useToast();
@@ -103,12 +103,20 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
     setSelectedQuickLink(null);
     setSelectedClass(null);
 
-    const cachedImpact = ApiService.getCachedData<ProgramImpactStats>('getProgramImpact');
-    if (cachedImpact) setImpactStats(cachedImpact);
+    const cachedHome = ApiService.getCachedHomeDashboard();
+    const cachedImpact = cachedHome?.impactStats;
+    // Never keep the previous employee's impact or CNE preview after a session change.
+    setUpcomingClasses(cachedHome?.upcomingClasses || []);
+    setImpactStats(cachedImpact || INITIAL_PROGRAM_IMPACT);
+    if (cachedHome) {
+      setNewsEvents(cachedHome.newsEvents || INITIAL_NEWS_EVENTS);
+      setQuickLinks(cachedHome.quickLinks || INITIAL_QUICK_LINKS);
+      setCoordinatorDesk(cachedHome.coordinatorDesk || INITIAL_COORDINATOR_DESK);
+    }
     setImpactLoading(!cachedImpact);
     setImpactError(null);
     setChairpersonPhotoUrl('');
-    setClassesLoading(true);
+    setClassesLoading(!cachedHome);
 
     // Load the Chairperson photo independently because Drive/remote image access can
     // occasionally be slow. A photo delay must never block Schedule/Impact/CMS data.

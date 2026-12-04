@@ -10967,6 +10967,136 @@ async function runPerformanceFirstChecks() {
   await test('Full cache clear prevents stale session repopulation',async()=>{cache.clearMemoryCache();const d=deferred();const p=cache.readMemoryCached('A','old',{},1000,()=>d.promise);cache.clearMemoryCache();d.resolve(ok('old'));await p;assert.equal(cache.peekMemoryResponse('A','old',{}),null);});
   await test('Failed cache reads are never retained',async()=>{cache.clearMemoryCache();await cache.readMemoryCached('A','u',{},1000,async()=>({success:false}));assert.equal(cache.peekMemoryResponse('A','u',{}),null);});
   await test('API timing is bounded, excludes deferred flows and rejects old session samples',()=>{timing.clearApiTimings();const generation=timing.apiTimingGeneration();for(let i=0;i<110;i++)timing.recordApiTiming('getAreas',i,10,true,generation);timing.recordApiTiming('getQuizHome',1,1,true,generation);assert.equal(timing.getApiTimings().length,100);assert(!timing.getApiTimings().some(t=>t.action.includes('Quiz')));timing.clearApiTimings();timing.recordApiTiming('getAreas',1,1,true,generation);assert.equal(timing.getApiTimings().length,0);});
+  // Phase 1: exercise the real read handlers against shuffled, instrumented Sheet fixtures.
+  const phaseContext={console,Date,Logger:{log:()=>{}}};
+  vm.createContext(phaseContext);vm.runInContext(gas,phaseContext,{timeout:12000});
+  const phaseHeaders=phaseContext.CNE_SHEET_HEADERS;
+  const phaseReads=[];
+  const phaseLogs=[];
+  const phaseSheet=(name,objects)=>{
+    const headers=Array.from(phaseHeaders[name]).reverse();
+    const rows=[headers,...objects.map(obj=>headers.map(h=>obj[h]??''))];
+    const range=(r,c,h,w)=>({
+      getValues(){phaseReads.push({name,kind:'raw',r,c,h,w,columns:headers.slice(c-1,c-1+w)});return rows.slice(r-1,r-1+h).map(row=>row.slice(c-1,c-1+w));},
+      getDisplayValues(){phaseReads.push({name,kind:'display',r,c,h,w});return rows.slice(r-1,r-1+h).map(row=>row.slice(c-1,c-1+w).map((v,i)=>headers[c-1+i]==='Duration'&&typeof v==='number'?'25:30:00':String(v)));}
+    });
+    return {getName:()=>name,getLastRow:()=>rows.length,getLastColumn:()=>headers.length,getDataRange:()=>range(1,1,rows.length,headers.length),getRange:range};
+  };
+  const baseCne={Area:'ICU',Status:'Completed',From_Date:'2026-11-20',To_Date:'2026-11-20',Duration:1.0625,Topic:'Fixture Topic',CNE_Type:'WARD_LEVEL',Internal_Resource_Person_IDs:'RP1,RP2',Created_By:'E1',Admin_Remarks:'PRIVATE_ADMIN_REMARK',Remarks:'Public remark'};
+  const phaseSchedule=phaseSheet('CNE_Schedule',[{...baseCne,CNE_ID:'CNE-A'},{...baseCne,CNE_ID:'CNE-B'}]);
+  const attendee=(id,emp,name,extra={})=>({Participant_ID:id,CNE_ID:'CNE-A',Employee_ID:emp,Participant_Name:name,Participant_Type:'INTERNAL',Attendance_Status:'ATTENDED',Attendance_Source:'MANUAL',Post_Test_Answers_JSON:'DO_NOT_READ',...extra});
+  const phaseParticipants=phaseSheet('CNE_Participants',[
+    attendee('P1','E1','Nurse One'),attendee('P2','E1','Duplicate'),attendee('P3','E2','Pending',{Attendance_Status:'PENDING'}),
+    attendee('P4','','Guest',{Participant_Type:'EXTERNAL'}),attendee('P5','E3','Untrusted',{Attendance_Source:'UNKNOWN'}),
+    attendee('P6','E9','Unrelated',{CNE_ID:'ARCHIVED'})
+  ]);
+  phaseContext.getSpreadsheet=()=>({getSheetByName:name=>name==='CNE_Schedule'?phaseSchedule:phaseParticipants});
+  phaseContext.getOfficerNameMap=()=>({RP1:'Resource One',E1:'Nurse One'});
+  phaseContext.logPerf=(tag,started,extra)=>{phaseLogs.push([tag,extra||'']);return 0;};
+  const phaseAdmin={employeeId:'ADMIN',role:'ADMIN'};
+  const phaseStaff={employeeId:'E1',role:'EMPLOYEE'};
+  let phaseAdminData;
+  await test('Phase 1 Schedule: one raw snapshot, one duration-only display read, one strict participant header read',()=>{
+    phaseReads.length=0;phaseContext._executionCneScheduleSnapshot=null;phaseContext._executionScheduleParticipantRows=null;
+    phaseAdminData=phaseContext.handleGetCNEScheduleAll({},phaseAdmin);
+    assert(phaseAdminData.success);assert.equal(phaseAdminData.data.records.map(r=>r.cneId).join(','),'CNE-B,CNE-A');
+    const scheduleReads=phaseReads.filter(r=>r.name==='CNE_Schedule');
+    assert.equal(scheduleReads.filter(r=>r.kind==='raw').length,1);
+    assert.equal(scheduleReads.filter(r=>r.kind==='display').length,1);
+    assert.equal(scheduleReads.find(r=>r.kind==='display').w,1);
+    const participantReads=phaseReads.filter(r=>r.name==='CNE_Participants');
+    assert.equal(participantReads.filter(r=>r.r===1).length,1);
+    assert(participantReads.filter(r=>r.r>1).every(r=>r.columns.every(h=>!['Post_Test_Answers_JSON','Post_Test_Questions_JSON'].includes(h))));
+    assert.equal(phaseAdminData.data.records[1].duration,'25:30:00');
+  });
+  await test('Phase 1 Schedule: attendance eligibility, stable ordering and name/ID privacy preserved',()=>{
+    const a=phaseAdminData.data.records[1];assert.equal(a.participantCount,2);assert.equal(a.staffCount,4);
+    assert.equal(a.staffEmpIds.join(','),'E1,E2,E3');assert.equal(a.staffNames.join(','),'Nurse One,Staff Member,Staff Member');
+    assert.equal(a.resourcePersonName,'Resource One, Resource Person');assert.equal(a.adminRemarks,'PRIVATE_ADMIN_REMARK');
+    const b=phaseContext.handleGetCNEScheduleAll({},phaseStaff).data.records[1];
+    assert.equal(b.participantCount,2);assert.equal(b.staffEmpIds.join(','),'E1');assert.equal(b.resourcePersonEmpId,'');assert.equal(b.adminRemarks,'');assert.equal(b.proposedByEmpId,'');
+    assert.equal(b.remarks,'Public remark');assert.equal(phaseContext.handleGetCNEScheduleAll({},null).errorCode,'UNAUTHORIZED');
+    assert.equal(phaseContext.handleGetCNEScheduleAll({}, {employeeId:'RP1',role:'EMPLOYEE'}).data.records[1].resourcePersonEmpId,'RP1');
+  });
+  await test('Phase 1 Schedule: selected snapshot indexes only relevant CNE participants and emits safe stage timings',()=>{
+    const snapshot=phaseContext.getCNEScheduleSnapshot_();const selected={...snapshot,data:[snapshot.data[0],snapshot.data[2]],displayValues:[snapshot.displayValues[0],snapshot.displayValues[2]]};
+    phaseLogs.length=0;const r=phaseContext.handleGetCNERecords({},phaseAdmin,selected);
+    assert.equal(r.data.length,1);assert.equal(r.data[0].cneId,'CNE-B');assert.equal(r.data[0].participantCount,0);
+    assert(phaseLogs.some(([tag,detail])=>tag.includes('[participant index]')&&detail==='CNEs:0'));
+    for(const suffix of ['[schedule snapshot]','[officer name map]','[participant projected read]','[authorized record assembly]'])assert(phaseLogs.some(([tag])=>tag.includes(suffix)));
+    assert(!JSON.stringify(phaseLogs).includes('PRIVATE_ADMIN_REMARK'));
+    assert(!JSON.stringify(phaseLogs).includes('Nurse One'));
+  });
+  await test('Phase 1 Home: Schedule and Impact reuse one projected register in a request; reset restores fresh reads',()=>{
+    phaseContext._executionScheduleParticipantRows=null;phaseContext._executionCneScheduleSnapshot=null;phaseReads.length=0;
+    phaseContext.getFromScriptCache=()=>null;phaseContext.putToScriptCache=()=>{};
+    const impact=phaseContext.handleGetProgramImpact({forceFresh:true},null);assert(impact.success);
+    const first=phaseReads.filter(r=>r.name==='CNE_Participants').length;assert(first>0);
+    assert(phaseContext.handleGetCNEScheduleAll({},phaseAdmin).success);
+    assert.equal(phaseReads.filter(r=>r.name==='CNE_Participants').length,first);
+    phaseContext._executionScheduleParticipantRows=null;
+    assert(phaseContext.handleGetCNEScheduleAll({},phaseAdmin).success);
+    assert.equal(phaseReads.filter(r=>r.name==='CNE_Participants').length,first*2);
+    const dispatcher=gas.slice(gas.indexOf('function handleRequest('),gas.indexOf('var output = { success: false, message:',gas.indexOf('function handleRequest(')));
+    assert(dispatcher.includes('_executionScheduleParticipantRows = null;'));
+  });
+  await test('Phase 1 projected reads fail closed for a missing/duplicate participant header',()=>{
+    const broken=phaseSheet('CNE_Participants',[]);
+    const old=phaseContext.getSpreadsheet;
+    broken.getRange=()=>({getValues:()=>[Array.from(phaseHeaders.CNE_Participants).map(h=>h==='Attendance_Source'?'Attendance_Status':h)]});
+    phaseContext.getSpreadsheet=()=>({getSheetByName:name=>name==='CNE_Schedule'?phaseSchedule:broken});
+    phaseContext._executionScheduleParticipantRows=null;
+    try{assert.throws(()=>phaseContext.handleGetCNEScheduleAll({},phaseAdmin),/DUPLICATE_HEADER/);}finally{phaseContext.getSpreadsheet=old;}
+  });
+  // Compile the actual API service with its existing memory cache, mock only transport/storage.
+  const phaseStorageMap=new Map();
+  const phaseStorage={get length(){return phaseStorageMap.size;},key:i=>Array.from(phaseStorageMap.keys())[i]??null,getItem:k=>phaseStorageMap.get(k)??null,setItem:(k,v)=>phaseStorageMap.set(k,String(v)),removeItem:k=>phaseStorageMap.delete(k)};
+  const initialStub={INITIAL_CNE_RECORDS:[],INITIAL_UPCOMING_CLASSES:[],INITIAL_AREAS:[],INITIAL_COORDINATOR_DESK:{},INITIAL_NEWS_EVENTS:[],INITIAL_QUICK_LINKS:[],INITIAL_GALLERY:[],INITIAL_PROGRAM_IMPACT:{}};
+  const apiCode=ts.transpileModule(read('src/services/api.ts').replace('(import.meta as any).env','({})'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const moduleStub={exports:{}};
+  const apiCtx={exports:moduleStub.exports,module:moduleStub,console,Date,localStorage:phaseStorage,require:name=>{
+    if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
+  }};
+  vm.createContext(apiCtx);vm.runInContext(apiCode,apiCtx);
+  const phaseApi=moduleStub.exports.ApiService;
+  const phaseSession=(id,role)=>({employeeId:id,role,token:`${id}:${Date.now()}:${'a'.repeat(32)}~YQ:1:fake-signature`});
+  const period={fromDate:'2026-01-01',toDate:'2026-12-31',search:' ICU '};
+  let phaseCalls=[];
+  const phaseLoader=async(action,params)=>{phaseCalls.push({action,params});await Promise.resolve();return {success:true,data:action==='getHomeDashboard'?{upcomingClasses:[],impactStats:{scope:'user'},newsEvents:[],quickLinks:[],coordinatorDesk:{}}:{marker:phaseCalls.length}};};
+  phaseApi.executeAction=phaseLoader;
+  await test('Phase 1 Reports: canonical identical concurrent queries deduplicate; register and overview stay separate',async()=>{
+    phaseApi.saveSessionUser(phaseSession('ADMIN-A','ADMIN'));phaseCalls=[];
+    await Promise.all([phaseApi.getCNEAnalytics(period),phaseApi.getCNEAnalytics({...period,search:'icu',includeEmployees:false})]);
+    assert.equal(phaseCalls.length,1);assert.equal(phaseCalls[0].params.includeEmployees,false);
+    await phaseApi.getCNEAnalytics({...period,includeEmployees:true});assert.equal(phaseCalls.length,2);
+    await phaseApi.getCNEAnalytics({...period,includeEmployees:true});assert.equal(phaseCalls.length,2);
+    await phaseApi.getCNEAnalytics({...period,toDate:'2026-11-30'});assert.equal(phaseCalls.length,3);
+    assert(!phaseStorageMap.has('cne_cache_getCNEAnalytics'));assert.equal(moduleStub.exports.isPublicCacheableAction('getCNEAnalytics'),false);
+  });
+  await test('Phase 1 Reports: explicit refresh and CNE mutation invalidate both report variants',async()=>{
+    phaseApi.invalidateCache('getCNEAnalytics');phaseCalls=[];
+    await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics({...period,includeEmployees:true});assert.equal(phaseCalls.length,2);
+    phaseApi.invalidateCache('getCNERecords');await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics({...period,includeEmployees:true});assert.equal(phaseCalls.length,4);
+    assert(read('src/components/AdminReports.tsx').includes("ApiService.invalidateCache('getCNEAnalytics');"));
+    assert(read('src/components/AdminReports.tsx').includes('loadedOverview.current!==overviewKey'));
+  });
+  await test('Phase 1 Home/static datasets: same-session revisits reuse cache; logout/new account cannot reuse report or private home data',async()=>{
+    phaseCalls=[];await Promise.all([phaseApi.getHomeDashboard(),phaseApi.getGallery(),phaseApi.getChairpersonPhoto()]);assert.equal(phaseCalls.length,3);
+    assert(phaseApi.getCachedHomeDashboard()?.impactStats);
+    await Promise.all([phaseApi.getHomeDashboard(),phaseApi.getGallery(),phaseApi.getChairpersonPhoto()]);assert.equal(phaseCalls.length,3);
+    phaseApi.invalidateCache('getGallery');await phaseApi.getGallery();assert.equal(phaseCalls.length,4);
+    phaseApi.saveSessionUser(phaseSession('ADMIN-B','ADMIN'));assert.equal(phaseApi.getCachedHomeDashboard(),null);
+    await phaseApi.getCNEAnalytics(period);assert.equal(phaseCalls.length,5);
+    phaseApi.logout();assert.equal(phaseApi.getCachedHomeDashboard(),null);assert.equal(cache.getMemoryCacheStats().entries,0);
+  });
+  await test('Phase 1 Reports: non-admin requests do not use a protected report cache; failures not retained',async()=>{
+    phaseApi.saveSessionUser(phaseSession('STAFF','EMPLOYEE'));phaseCalls=[];
+    phaseApi.executeAction=async(action,params)=>{phaseCalls.push({action,params});return {success:false,errorCode:'FORBIDDEN'};};
+    await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics(period);assert.equal(phaseCalls.length,2);
+    phaseApi.saveSessionUser(phaseSession('ADMIN-C','ADMIN'));phaseCalls=[];
+    await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics(period);assert.equal(phaseCalls.length,2);
+    phaseApi.logout();phaseApi.executeAction=phaseLoader;
+  });
   console.log(`PERFORMANCE-FIRST TARGETED CHECKS: ${passed}/${passed} PASS`);
 }
 
@@ -13609,7 +13739,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   });
   verifySchedule('Schedule API action is prohibited from persistent browser storage', () => {
     assert(apiSource.includes("'getCNEScheduleAll',"));
-    assert(apiSource.includes("('getCNEScheduleAll', {}, 3 * 60 * 1000, forceFresh)"));
+    assert(apiSource.includes("('getCNEScheduleAll', {}, 5 * 60 * 1000, forceFresh)"));
     const denied=apiSource.slice(apiSource.indexOf('const NEVER_CACHEABLE_PROTECTED_ACTIONS'), apiSource.indexOf('export function isPublicCacheableAction'));
     assert(denied.includes("'getCNEScheduleAll'"));
   });

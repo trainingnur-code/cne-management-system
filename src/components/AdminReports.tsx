@@ -90,25 +90,28 @@ export const AdminReports:React.FC<{user:SessionUser}> = ({user}) => {
   const [employeeError,setEmployeeError] = useState('');
   const requestId = useRef(0);
   const employeeRequestId = useRef(0);
+  const loadedOverview = useRef('');
   const sessionKey = `${user?.employeeId||''}:${user?.token||''}:${user?.role||''}`;
   const sessionRef = useRef(sessionKey);sessionRef.current = sessionKey;
   const appliedKey = `${applied.fromDate}|${applied.toDate}|${applied.search}`;
+  const overviewKey = JSON.stringify([appliedKey, reload, sessionKey]);
   useEffect(() => {
+    loadedOverview.current = '';
     const id = ++requestId.current; const originSession = sessionKey;
     ++employeeRequestId.current;
-    setData(null);setEmployeeError('');setError('');
+    setData(null);setEmployeeBusy(false);setEmployeeError('');setError('');
     if(!user?.employeeId || user.role!=='ADMIN'){setBusy(false);setError('Administrator access is required.');return;}
     setBusy(true);
     ApiService.getCNEAnalytics({...applied,includeEmployees:false}).then(res=>{
       if(id!==requestId.current || originSession!==sessionRef.current)return;
-      if(res.success&&res.data)setData(res.data);
+      if(res.success&&res.data){loadedOverview.current=overviewKey;setData(res.data);}
       else setError(res.message||'Unable to generate report.');
     }).catch((e:any)=>{if(id===requestId.current&&originSession===sessionRef.current)setError(e?.message||'Unable to generate report.');})
       .finally(()=>{if(id===requestId.current&&originSession===sessionRef.current)setBusy(false);});
     return ()=>{requestId.current++;employeeRequestId.current++;};
   },[appliedKey,reload,sessionKey]);
   useEffect(()=>{
-    if(active!=='training'||!data||data.employeeRows.length||data.employeeTotal===0||employeeBusy)return;
+    if(active!=='training'||loadedOverview.current!==overviewKey||!data||data.employeeRows.length||data.employeeTotal===0){setEmployeeBusy(false);return;}
     const id=++employeeRequestId.current;const sessionAtStart=sessionKey;
     setEmployeeBusy(true);setEmployeeError('');
     ApiService.getCNEAnalytics({...applied,includeEmployees:true}).then(res=>{
@@ -118,9 +121,11 @@ export const AdminReports:React.FC<{user:SessionUser}> = ({user}) => {
     }).catch((e:any)=>{if(id===employeeRequestId.current&&sessionAtStart===sessionRef.current)setEmployeeError(e?.message||'Cannot retrieve employee register.');})
       .finally(()=>{if(id===employeeRequestId.current&&sessionAtStart===sessionRef.current)setEmployeeBusy(false);});
     return ()=>{employeeRequestId.current++;};
-  },[active,appliedKey,sessionKey,data?.employeeTotal]);
+  },[active,overviewKey,data]);
   const validateAndApply = () => {
     if(!draft.fromDate||!draft.toDate||draft.fromDate>draft.toDate){setError('Select a valid From and To date.');return;}
+    // An explicit Apply is a fresh report, including a repeat of the same filters.
+    ApiService.invalidateCache('getCNEAnalytics');
     setError('');const next={...draft,search:draft.search.trim()};
     if(JSON.stringify(next)===JSON.stringify(applied))setReload(v=>v+1);else setApplied(next);
   };
@@ -170,7 +175,7 @@ export const AdminReports:React.FC<{user:SessionUser}> = ({user}) => {
     {error && !busy && <div role="alert" className="flex flex-col items-center justify-center gap-2 py-6 text-center print:hidden">
       <AlertCircle className="h-6 w-6 text-rose-600" aria-hidden="true" />
       <p className="max-w-lg text-sm font-medium text-slate-700">{error}</p>
-      {error !== 'Select a valid From and To date.' && error !== 'Administrator access is required.' && <button type="button" className="mt-1 inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={()=>{setError('');setReload(v=>v+1);}}>
+      {error !== 'Select a valid From and To date.' && error !== 'Administrator access is required.' && <button type="button" className="mt-1 inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" onClick={()=>{ApiService.invalidateCache('getCNEAnalytics');setError('');setReload(v=>v+1);}}>
         <RefreshCw className="h-4 w-4" aria-hidden="true" /> Retry
       </button>}
     </div>}

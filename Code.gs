@@ -62,6 +62,7 @@ var _executionSpreadsheetCache = {};
 var _executionCredentialCache = {};
 var _executionOfficerById = {};
 var _executionCneScheduleSnapshot = null;
+var _executionScheduleParticipantRows = null;
 var _executionQuizApprovedPool_ = null;
 var _executionQuizScopedPools_ = Object.create(null);
 var _roleHeaderMeta = null;
@@ -799,6 +800,7 @@ function handleRequest(e, method) {
   _cneAuthSettings = null;
   _executionOfficerById = {};
   _executionCneScheduleSnapshot = null;
+  _executionScheduleParticipantRows = null;
   _roleHeaderMeta = null;
   _areaInchargeHeaderMeta = null;
 
@@ -4478,22 +4480,46 @@ function getCNEScheduleSnapshot_() {
   var startedAt = Date.now();
   var ss = getSpreadsheet('CNE');
   var sheet = ss.getSheetByName('CNE_Schedule');
-  if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 1) {
+  if (!sheet || sheet.getLastRow() < 1) {
     _executionCneScheduleSnapshot = { sheet: sheet, data: [], displayValues: [], colMap: {} };
     return _executionCneScheduleSnapshot;
   }
   var range = sheet.getDataRange();
   var data = range.getValues();
-  var displayValues = range.getDisplayValues();
+  logPerf('getCNEScheduleSnapshot [raw values]', startedAt);
   var headers = data.length ? data[0] : [];
+  var colMap = buildHeaderMapFromRow_(headers);
+  // Only Duration uses formatted values in Schedule, Home and Impact. Keep
+  // canonical row indexes, but avoid formatting every cell in the dataset.
+  var displayValues = data.map(function() { return []; });
+  var durationCol = colMap['duration'];
+  var displayStarted = Date.now();
+  if (durationCol !== undefined && data.length > 1) {
+    var durations = sheet.getRange(2, durationCol + 1, data.length - 1, 1).getDisplayValues();
+    for (var i = 0; i < durations.length; i++) displayValues[i+1][durationCol] = durations[i][0];
+  }
+  logPerf('getCNEScheduleSnapshot [duration display]', displayStarted);
   _executionCneScheduleSnapshot = {
     sheet: sheet,
     data: data,
     displayValues: displayValues,
-    colMap: buildHeaderMapFromRow_(headers)
+    colMap: colMap
   };
   logPerf('getCNEScheduleSnapshot [single read]', startedAt, 'rows: ' + data.length);
   return _executionCneScheduleSnapshot;
+}
+
+/** Request-local projection shared only by read handlers (Schedule and Home Impact).
+ * No mutation or persistent cache uses these rows. handleRequest resets the value.
+ * The strict full layout is validated before any projected register read.
+ */
+function getScheduleParticipantRows_() {
+  if (_executionScheduleParticipantRows !== null) return _executionScheduleParticipantRows;
+  var layout = {};
+  var sheet = cneParticipantSheet_(layout);
+  var rows = cneParticipantAllRows_(sheet,['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source'],layout.value);
+  _executionScheduleParticipantRows = rows;
+  return rows;
 }
 
 /**
@@ -4528,12 +4554,16 @@ function handleGetCNERecords(params, session, scheduleSnapshot) {
   var isAdmin = sessionRole === 'ADMIN';
   var loggedInId = session ? normalizeEmpId(session.employeeId) : '';
 
+  var stageStart = Date.now();
   var snapshot = scheduleSnapshot || getCNEScheduleSnapshot_();
+  logPerf('handleGetCNERecords [schedule snapshot]', stageStart);
   var sheet = snapshot.sheet;
   var data = snapshot.data || [];
   var displayValues = snapshot.displayValues || [];
   if (!sheet || data.length <= 1) return { success: true, data: [] };
+  stageStart = Date.now();
   var officerMap = getOfficerNameMap();
+  logPerf('handleGetCNERecords [officer name map]', stageStart);
   var colMap = snapshot.colMap || buildHeaderMapFromRow_(data[0] || []);
 
   var idCol = colMap['cneid'];
@@ -4566,13 +4596,23 @@ function handleGetCNERecords(params, session, scheduleSnapshot) {
   }
 
   // Single register read for the entire schedule page, never one read per CNE.
-  var participantIndex = {};
-  var pSheet=cneParticipantSheet_();
-  if(pSheet.getLastRow()>1) {
-    var allParticipants=cneParticipantAllRows_(pSheet,['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source']);
+  stageStart = Date.now();
+  var participantIndex = Object.create(null);
+  // The selected snapshot may contain only today's / one page's CNEs.
+  // Ignore unrelated participants during indexing, while retaining all matching
+  // pending/confirmed rows for existing visibility and management semantics.
+  var wantedCneIds = Object.create(null);
+  for (var w = 1; w < data.length; w++) {
+    var wanted = String(data[w][idCol] || '').trim().toUpperCase();
+    if (wanted) wantedCneIds[wanted] = true;
+  }
+  var allParticipants=getScheduleParticipantRows_();
+  logPerf('handleGetCNERecords [participant projected read]', stageStart, 'rows:' + allParticipants.length);
+  stageStart = Date.now();
+  if(allParticipants.length) {
     allParticipants.forEach(function(pr){
-      var id=String(pr[1]||'').trim().toUpperCase();if(!id)return;
-      if(!participantIndex[id])participantIndex[id]={staff:[],external:[],seen:{},confirmedSeen:{},participantCount:0};
+      var id=String(pr[1]||'').trim().toUpperCase();if(!id||!wantedCneIds[id])return;
+      if(!participantIndex[id])participantIndex[id]={staff:[],external:[],seen:Object.create(null),confirmedSeen:Object.create(null),participantCount:0};
       var pi=participantIndex[id],emp=normalizeEmpId(pr[2]),name=String(pr[3]||'').trim();
       var confirmedKey=cneParticipantIdentity_(pr[4],pr[2],pr[3]);
       if(cneParticipantHasConfirmedAttendance_(pr) && confirmedKey && !pi.confirmedSeen[confirmedKey]) {
@@ -4583,6 +4623,8 @@ function handleGetCNERecords(params, session, scheduleSnapshot) {
       if(String(pr[4]||'')==='EXTERNAL')pi.external.push(name); else pi.staff.push(emp);
     });
   }
+  logPerf('handleGetCNERecords [participant index]', stageStart, 'CNEs:' + Object.keys(participantIndex).length);
+  stageStart = Date.now();
   var records = [];
   for (var r = 1; r < data.length; r++) {
     var row = data[r];
@@ -4724,6 +4766,7 @@ function handleGetCNERecords(params, session, scheduleSnapshot) {
     });
   }
 
+  logPerf('handleGetCNERecords [authorized record assembly]', stageStart, 'records:' + records.length);
   logPerf('handleGetCNERecords', startedAt, 'records: ' + records.length);
   return { success: true, data: records };
 }
@@ -4973,12 +5016,12 @@ function handleGetCNEScheduleAll(params, session) {
   var records = result.data || [];
   // Preserve existing Schedule ordering: From Date newest first and later
   // worksheet rows first when dates tie. Stable sort indexes represent rows.
-  records = records.map(function(record, index) { return { record: record, index: index }; });
+  var sortStarted = Date.now();
+  records = records.map(function(record, index) { return { record: record, index: index, dateKey: cneScheduleDateKey_(record.fromDate || record.date) }; });
   records.sort(function(a, b) {
-    var aDate = cneScheduleDateKey_(a.record.fromDate || a.record.date);
-    var bDate = cneScheduleDateKey_(b.record.fromDate || b.record.date);
-    return bDate.localeCompare(aDate) || b.index - a.index;
+    return b.dateKey.localeCompare(a.dateKey) || b.index - a.index;
   });
+  logPerf('handleGetCNEScheduleAll [sort]', sortStarted);
   var authorized = records.map(function(item) { return item.record; });
   logPerf('handleGetCNEScheduleAll', startedAt, 'authorized:' + authorized.length);
   return { success: true, data: { records: authorized, total: authorized.length } };
@@ -8021,9 +8064,9 @@ function handleGetProgramImpact(params, session, scheduleSnapshot) {
   var anonymousStaffTrainedByRp = 0;
   // One register read per report, not one Google Sheets call per CNE.
   var impactPeople = {};
-  var impactSheet = cneParticipantSheet_();
-  if (impactSheet.getLastRow() > 1) {
-    cneParticipantAllRows_(impactSheet,['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source']).forEach(function(pr) {
+  var impactRows = getScheduleParticipantRows_();
+  if (impactRows.length) {
+    impactRows.forEach(function(pr) {
       if (!cneParticipantHasConfirmedAttendance_(pr)) return;
       var cne = String(pr[1]||'').trim().toUpperCase();if(!cne)return;
       if(!impactPeople[cne])impactPeople[cne]={staff:[],external:[],seen:{}};
@@ -8170,6 +8213,8 @@ function handleGetHomeDashboard(params, session) {
   // Explicit Home Refresh must bypass the 30-second Program Impact ScriptCache.
   // Routine Home visits retain the existing cached fast path.
   var impactRes = handleGetProgramImpact({forceFresh: Boolean(params && params.forceFresh)}, session);
+  logPerf('handleGetHomeDashboard [impact]', startedAt);
+  var stageStart=Date.now();
   var scheduleSnapshot = _executionCneScheduleSnapshot;
   var today = getIndiaTodayString();
   var todaySnapshot;
@@ -8220,9 +8265,12 @@ function handleGetHomeDashboard(params, session) {
         String(a.cneId || '').localeCompare(String(b.cneId || ''));
     });
   }
+  logPerf('handleGetHomeDashboard [today schedule]', stageStart);
+  stageStart=Date.now();
   var newsRes = handleGetNewsEvents({});
   var linksRes = handleGetQuickLinks({});
   var coordinatorRes = handleGetCoordinatorDesk({});
+  logPerf('handleGetHomeDashboard [CMS reads]', stageStart);
   var response = {
     success: true,
     data: {
@@ -8416,9 +8464,14 @@ function cneParticipantLayout_(sheet){return cneHeaderLayout_(sheet,CNE_SHEET_HE
 /** Read only named physical columns, merging adjacent columns into a Sheets batch.
  * No fixed positions, and aggregate reports avoid loading answer JSON payloads.
  */
-function cneReadNamedColumns_(sheet,names,startRow,count){
+function cneReadNamedColumns_(sheet,names,startRow,count,validatedLayout){
   if(!count)return [];
-  var m=cneHeaderLayout_(sheet,names),pairs=m.positions.map(function(col,i){return {column:col,index:i};});
+  // An optional full, strictly validated layout belongs to this same sheet read.
+  var m=validatedLayout?{positions:names.map(function(name){
+    var index=validatedLayout.names.indexOf(name);
+    if(index<0)throw new Error('MISSING_HEADER: '+name);
+    return validatedLayout.positions[index];
+  })}:cneHeaderLayout_(sheet,names),pairs=m.positions.map(function(col,i){return {column:col,index:i};});
   pairs.sort(function(a,b){return a.column-b.column;});
   var result=Array.from({length:count},function(){return Array(names.length).fill('');});
   for(var k=0;k<pairs.length;){
@@ -8430,12 +8483,12 @@ function cneReadNamedColumns_(sheet,names,startRow,count){
   return result;
 }
 /** Canonical participant arrays, optionally projecting only the requested fields. */
-function cneParticipantAllRows_(sheet,needed){
+function cneParticipantAllRows_(sheet,needed,validatedLayout){
   var sh=sheet||cneParticipantSheet_(),all=CNE_SHEET_HEADERS['CNE_Participants'];
   var names=needed||all;
   var count=sh.getLastRow()-1;
   if(count<=0)return [];
-  var projected=cneReadNamedColumns_(sh,names,2,count);
+  var projected=cneReadNamedColumns_(sh,names,2,count,validatedLayout);
   if(!needed)return projected;
   var indexes=names.map(function(name){return all.indexOf(name);});
   return projected.map(function(row){var out=Array(all.length).fill('');indexes.forEach(function(idx,i){out[idx]=row[i];});return out;});
@@ -16643,10 +16696,11 @@ function countActiveCNEQuestions(cneId) {
  * Post-test answers, status and scoring are stored in the same participant row.
  */
 
-function cneParticipantSheet_() {
+function cneParticipantSheet_(layoutOut) {
   var sh=getSpreadsheet('CNE').getSheetByName('CNE_Participants');
   if(!sh)throw new Error('CNE_Participants is missing. Run Admin Verify Sheets first.');
-  cneParticipantLayout_(sh); // Fail closed if a named header is missing or duplicated.
+  var layout = cneParticipantLayout_(sh); // Fail closed if a named header is missing or duplicated.
+  if (layoutOut) layoutOut.value = layout;
   return sh;
 }
 function cneParticipantIdentity_(type, id, name) {
@@ -20974,6 +21028,7 @@ function handleGetCNEAnalytics(params, session) {
       return {success:true,data:cachedAnalytics};
     }
   }
+  var stageStart = Date.now();
   var sheet = getSpreadsheet('CNE').getSheetByName('CNE_Schedule');
   var empty = {period:{fromDate:from,toDate:to,search:query},status:[],months:[],areas:[],topics:[],modes:[],postTestTopics:[],participantHours:[],resourceHours:[],employeeRows:[],employeeTotal:0,
     kpis:{total:0,completed:0,scheduled:0,canceled:0,deliveredHours:0,participantHours:0,resourceHours:0,attendanceVisits:0,uniqueParticipants:0,postTestCount:0,averagePostTestPercent:null,activeAreas:0}};
@@ -20986,12 +21041,16 @@ function handleGetCNEAnalytics(params, session) {
   if (cId < 0) throw new Error('CNE Schedule is missing the required CNE ID header. Run Verify Sheets.');
   // This helper reads the date column first and fetches only matching full rows where efficient.
   var rows=readWardLevelOutcomeScheduleRows_(sheet,cDate,from,to);
+  logPerf('handleGetCNEAnalytics [schedule read]', stageStart, 'rows:' + rows.length);
+  stageStart=Date.now();
   var selected={}, statuses={Scheduled:0,Completed:0,Canceled:0}, months={}, areas={}, topics={}, modes={}, testTopics={};
   var rpHours={}, attendees={}, employeeHours={}, seenCne={}, allSelected=[];
   var completed=0, deliveredSeconds=0, rpSeconds=0, participantSeconds=0;
   var currentDay=getIndiaTodayString();
   var overdue=0;
   var officerNames=getOfficerNameMap();
+  logPerf('handleGetCNEAnalytics [officer name map]', stageStart);
+  stageStart=Date.now();
   function round1(n){return Math.round(n*10)/10;}
   function getGroup(obj,key,defaults){key=String(key||'Unspecified').trim()||'Unspecified';if(!obj[key]){obj[key]=defaults();obj[key].name=key;}return obj[key];}
   for(var i=0;i<rows.length;i++){
@@ -21031,10 +21090,15 @@ function handleGetCNEAnalytics(params, session) {
   }
   // All attendance and completed Post-Tests come from one read of CNE_Participants.
   var attendanceByCne={},sourceSeen={},testScoreSum=0,testPercentCount=0,weightedEarned=0,weightedPossible=0;
-  var registerSheet=cneParticipantSheet_();
-  if(registerSheet.getLastRow()>1) {
+  logPerf('handleGetCNEAnalytics [schedule aggregation]', stageStart);
+  stageStart=Date.now();
+  var registerLayout={};
+  var registerSheet=cneParticipantSheet_(registerLayout);
+  { 
     // Do not fetch Answers_JSON or Questions_JSON for aggregate reporting.
-    var people=cneParticipantAllRows_(registerSheet,['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage']);
+    var people=cneParticipantAllRows_(registerSheet,['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage'],registerLayout.value);
+    logPerf('handleGetCNEAnalytics [participant projected read]', stageStart, 'rows:' + people.length);
+    stageStart=Date.now();
     // Canonical 19-column rows, no raw answer JSON needed by aggregations.
     for(var j=0;j<people.length;j++) {
       var row=people[j],idKey=String(row[1]||'').trim().toUpperCase(),data=selected[idKey];
@@ -21100,6 +21164,7 @@ function handleGetCNEAnalytics(params, session) {
     // Do not send employee-level rows with initial charts, even if caching fails.
     dataOut.employeeRows = [];
   }
+  logPerf('handleGetCNEAnalytics [participant aggregation and output]',stageStart);
   logPerf('handleGetCNEAnalytics [read-only]',startedAt,'CNEs:'+allSelected.length+', responses:'+(totalAtt)+', employeeRows:'+employeeRows.length);
   return {success:true,data:dataOut};
 }
