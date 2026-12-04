@@ -1,6 +1,6 @@
 {
-  "name": "Remix CNE-Management-System",
-  "description": "CNE-Management-System",
+  "name": "Clinical Nursing Education (CNE) Portal",
+  "description": "Clinical Nursing Education (CNE) Portal & Management System for CNE scheduling, learning resources, post-tests, training records, reports, and Google Sheets/Drive integration.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
