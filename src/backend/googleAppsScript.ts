@@ -1348,6 +1348,7 @@ function handleRequest(e, method) {
     };
   }
   
+  cneReportInvalidateAfterMutation_(action,output);
   if (output && typeof output === 'object') {
     output._perfMs = Date.now() - requestStart;
   }
@@ -4907,7 +4908,7 @@ function cneScheduleOrder_(a, b, status) {
  * Tradeoff: dispersed records may require several small Spreadsheet RPCs, but
  * large sheets avoid massive getValues/getDisplayValues payloads. No writes.
  */
-function cneReadSelectedRowsBounded_(sheet, rowNumbers, columnCount, withDisplay) {
+function cneReadSelectedRowsBounded_(sheet, rowNumbers, columnCount, withDisplay, reportDurationCol) {
   if (!rowNumbers.length) return [];
   var ordered = rowNumbers.slice();
   var sorted = rowNumbers.slice().sort(function(a, b) { return a - b; });
@@ -4935,7 +4936,9 @@ function cneReadSelectedRowsBounded_(sheet, rowNumbers, columnCount, withDisplay
     var range = sheet.getRange(window[0], 1, window[1] - window[0] + 1, columnCount);
     var values = range.getValues();
     var display = withDisplay ? range.getDisplayValues() : null;
+    var durations = reportDurationCol === undefined ? null : sheet.getRange(window[0], reportDurationCol + 1, window[1] - window[0] + 1, 1).getDisplayValues();
     for (var k = 0; k < values.length; k++) {
+      if(durations)values[k]._reportDuration=durations[k][0];
       var number = window[0] + k;
       if (wanted[number]) resultByRow[number] = { data: values[k], display: display ? display[k] : null };
     }
@@ -6758,7 +6761,7 @@ function handleDeleteGalleryItem(params, session) {
  * calls; fall back only in that case. Never changes the CNE Schedule sheet.
  * A date-scoped report excludes undated/unparseable CNEs (fail closed).
  */
-function readWardLevelOutcomeScheduleRows_(sheet, dateCol, fromDay, toDay) {
+function readWardLevelOutcomeScheduleRows_(sheet, dateCol, fromDay, toDay, reportDurationCol) {
   var lastRow = sheet.getLastRow();
   var lastCol = sheet.getLastColumn();
   if (lastRow < 2 || lastCol < 1) return [];
@@ -6779,7 +6782,7 @@ function readWardLevelOutcomeScheduleRows_(sheet, dateCol, fromDay, toDay) {
   // Sparse reporting periods must never download the entire historic schedule.
   // Dates are index-only; full details are read in bounded selected-row windows.
   var rowNumbers = matched.map(function(index) { return index + 2; });
-  return cneReadSelectedRowsBounded_(sheet, rowNumbers, lastCol, false)
+  return cneReadSelectedRowsBounded_(sheet, rowNumbers, lastCol, false, reportDurationCol)
     .map(function(item) { return item.data; });
 }
 
@@ -21068,174 +21071,183 @@ function handleGetCNEAttendanceAnalysis(params,session) {
     hasMore:!snapshot&&start+pageSize<total}};
 }
 
-function handleGetCNEAnalytics(params, session) {
-  var authError = requireAdmin(session);
-  if (authError) return authError;
-  params = params || {};
-  var from = getCNECanonicalDay(params.fromDate);
-  var to = getCNECanonicalDay(params.toDate);
-  if (!from || !to || from > to || !/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to)) {
-    return {success:false,errorCode:'INVALID_DATE_RANGE',message:'Select a valid From and To date.'};
-  }
-  var query = String(params.search || '').trim().toLowerCase().slice(0,120);
-  var startedAt = Date.now();
-  // An overview ALWAYS reads live Sheets. Its already-calculated employee rows
-  // are retained for 45 seconds solely to serve the corresponding Training tab.
-  // The role/credential checks run afresh on BOTH requests. No browser persistence.
-  var analyticsCacheKey = '';
+// Report-specific read-only helpers. No new Sheet columns, Script Properties or persistence.
+function cneReportCacheGeneration_() {
   try {
-    var scope = [normalizeEmpId(session.employeeId), String(session.passwordVersion || 0), from, to, query].join('|');
-    var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, scope);
-    analyticsCacheKey = 'cne_analytics_register_' + digest.map(function(b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
-  } catch (cacheKeyError) { /* Cache unavailable: use authoritative reads. */ }
-  if (params.includeEmployees === true && analyticsCacheKey) {
-    var cachedAnalytics = getFromScriptCache(analyticsCacheKey);
-    if (cachedAnalytics && cachedAnalytics.period &&
-        cachedAnalytics.period.fromDate === from && cachedAnalytics.period.toDate === to &&
-        cachedAnalytics.period.search === query && Array.isArray(cachedAnalytics.employeeRows)) {
-      logPerf('handleGetCNEAnalytics [register cache]', startedAt, 'employeeRows:' + cachedAnalytics.employeeRows.length);
-      return {success:true,data:cachedAnalytics};
+    var cache=CacheService.getScriptCache(), key='cne_reports_generation_v2';
+    var value=cache.get(key);
+    if(!value){value=Utilities.getUuid();cache.put(key,value,21600);}
+    return value;
+  } catch(e){return '';}
+}
+function cneReportInvalidateAfterMutation_(action, output) {
+  if(!output || !output.success || ['createCNE','addUnscheduledCNE','updateCNE','addWardLevelSchedule','addManualParticipants','removeManualParticipant','finalizeCNE','cancelCNE','deleteCNE','submitPostTest','saveCNEQuestions','importCNEReferenceQuestion','setupAndVerifyCNESheets','addArea','updateArea','addTeachingMode','updateTeachingMode','addKayakalpModule','updateKayakalpModule'].indexOf(action)<0)return;
+  try {CacheService.getScriptCache().put('cne_reports_generation_v2',Utilities.getUuid(),21600);} catch(e) { /* Short register TTL bounds failure. */ }
+}
+function cneReportRoster_(employeeRows,to) {
+  var info={available:false,postingAvailable:false,eligible:0,trained:0,zeroAttendance:0,unknownJoining:0,missingFromRoster:0,joinedLater:0};
+  var map=Object.create(null), postings=Object.create(null), valid=Object.create(null), result=employeeRows.map(function(e){return Object.assign({},e,{inCoverage:false,posting:null,joiningUnknown:false,rosterKnown:false,joiningDay:null});});
+  result.forEach(function(e){map[e.employeeId]=e;});
+  try {
+    var roster=getExecutionRosterData();
+    if(!roster || !roster.byNormId || !roster.displayData || !roster.displayData.length)return {rows:result,coverage:info,postings:[]};
+    var headers=roster.displayData[0], candidates=[];
+    headers.forEach(function(h,i){if(['currentposting','currentward','currentdepartment','currentarea','currentplaceofposting','presentposting','presentward'].indexOf(String(h||'').toLowerCase().replace(/[^a-z0-9]/g,''))>=0)candidates.push(i);});
+    // Explicit current-posting headers only. Ambiguous or generic fields are not authoritative.
+    var postingCol=candidates.length===1?candidates[0]:-1;
+    info.postingAvailable=postingCol>=0;
+    var postingMap=Object.create(null), postingConflict=Object.create(null);
+    if(postingCol>=0)roster.displayData.slice(1).forEach(function(row){var id=normalizeEmpId(row[roster.colMap.empCol]), p=String(row[postingCol]||'').trim();if(!id)return;if(Object.prototype.hasOwnProperty.call(postingMap,id)&&postingMap[id]!==p)postingConflict[id]=true;else postingMap[id]=p;});
+    Object.keys(roster.byNormId).forEach(function(id){
+      var officer=roster.byNormId[id];if(!id||!String(officer.name||'').trim())return;
+      valid[id]=true;
+      var day=getCNECanonicalDay(officer.doj)||getCNECanonicalDay(officer.dojFormatted);
+      if(day && day>to){info.joinedLater++;if(map[id]){map[id].rosterKnown=true;map[id].joiningDay=day;}return;}
+      var e=map[id];if(!e){e={employeeId:id,name:officer.name,participantHours:0,cnesAttended:0,postTestCount:0,scoredPostTests:0,averageScore:null,unknownDurationCount:0,visits:[],inCoverage:true,posting:null,joiningUnknown:!day};result.push(e);map[id]=e;}
+      e.name=officer.name;e.designation=String(officer.designation||'').trim()||null;e.inCoverage=true;e.rosterKnown=true;e.joiningDay=day||null;e.joiningUnknown=!day;e.posting=postingCol>=0&&!postingConflict[id]?(postingMap[id]||null):null;
+      info.eligible++;if(!day)info.unknownJoining++;if(e.cnesAttended>0)info.trained++;else info.zeroAttendance++;
+      if(info.postingAvailable){var p=e.posting||'Unknown current posting';if(!postings[p])postings[p]={name:p,eligible:0,trained:0,attendance:0,participantHours:0};var g=postings[p];g.eligible++;g.trained+=e.cnesAttended>0?1:0;g.attendance+=e.cnesAttended;g.participantHours+=e.participantHours;}
+    });
+    info.available=true;info.missingFromRoster=employeeRows.filter(function(e){return !valid[e.employeeId];}).length;
+  }catch(e){return {rows:employeeRows.map(function(e){return Object.assign({},e,{inCoverage:false,posting:null,joiningUnknown:false});}),coverage:{available:false,postingAvailable:false,eligible:0,trained:0,zeroAttendance:0,unknownJoining:0,missingFromRoster:0,joinedLater:0},postings:[]};}
+  return {rows:result,coverage:info,postings:Object.keys(postings).sort().map(function(k){return postings[k];})};
+}
+function cneReportApplicableTests_(sheet,selected,quality) {
+  var result=Object.create(null);if(!sheet)throw new Error('MISSING_SHEET: Post_Test_Questions');if(sheet.getLastRow()<2)return result;
+  // Verify a stored applicable question set (5–10 distinct active finalized questions).
+  // Read the minimal question metadata and answer option for structural validity; never return answer keys or retrieve Drive images.
+  var names=['CNE_ID','Question_ID','Question_Text','Is_Finalized','Status','Question_Type','Option_A','Option_B','Option_C','Option_D','Correct_Option','Image_Drive_File_ID'];
+  var rows=cneReadNamedColumns_(sheet,names,2,sheet.getLastRow()-1), counts=Object.create(null), seen=Object.create(null), invalid=Object.create(null);
+  rows.forEach(function(r){var id=String(r[0]||'').trim().toUpperCase(),qid=String(r[1]||'').trim(),status=String(r[4]||'ACTIVE').trim().toUpperCase(),type=String(r[5]||'').trim().toUpperCase();
+    if(!selected[id]||selected[id].status!=='Completed'||String(r[3]||'').trim().toUpperCase()!=='YES'||status==='INACTIVE'||status==='REPLACED')return;
+    // Historical applicability is based on valid stored metadata, not live Drive accessibility.
+    if(status!=='ACTIVE'||!qid||!String(r[2]||'').trim()||(type!=='TEXT'&&(type!=='IMAGE'||!cneQuestionImageFileId_(r[11])))||!r.slice(6,10).every(function(v){return !!String(v||'').trim();})||!/^[ABCD]$/.test(String(r[10]||'').trim().toUpperCase())){invalid[id]=true;return;}
+    var pair=JSON.stringify([id,qid]);if(seen[pair]){invalid[id]=true;return;}seen[pair]=true;counts[id]=(counts[id]||0)+1;
+  });
+  Object.keys(counts).forEach(function(k){if(!invalid[k]&&counts[k]>=5&&counts[k]<=10)result[k]=true;else invalid[k]=true;});Object.keys(invalid).forEach(function(id){if(selected[id])selected[id].unverifiedPostTest=true;});if(quality)quality.unverifiedPostTestSessions=Object.keys(invalid).length;return result;
+}
+function handleGetCNEAnalytics(params, session) {
+  var authError=requireAdmin(session);if(authError)return authError;
+  params=params||{};
+  var from=getCNECanonicalDay(params.fromDate),to=getCNECanonicalDay(params.toDate);
+  function validDay(d){return /^\\d{4}-\\d{2}-\\d{2}$/.test(d)&&isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;}
+  if(!validDay(from)||!validDay(to)||from>to)return {success:false,errorCode:'INVALID_DATE_RANGE',message:'Select a valid From and To date.'};
+  var query=String(params.search||'').trim().toLowerCase().slice(0,120),type=String(params.cneType||'').trim().slice(0,120),areaFilter=String(params.area||'').trim().slice(0,250),modeFilter=String(params.mode||'').trim().slice(0,250);
+  var period={fromDate:from,toDate:to,search:query,cneType:type,area:areaFilter,mode:modeFilter};
+  var include=params.includeEmployees===true, startedAt=Date.now(), cacheKey='';
+  try {var generation=cneReportCacheGeneration_();if(generation){var digest=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([normalizeEmpId(session.employeeId),String(session.passwordVersion||0),generation,period]));cacheKey='cne_analytics_v4_'+digest.map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}}catch(e){}
+  function packAttendance(rows){return rows.map(function(v){return [v.sessionId,v.identity,v.employeeId,v.name,v.participantType,v.source,v.postTestCompleted?1:0,v.score,v.earned,v.possible];});}
+  function unpackAttendance(rows){return rows.map(function(v){return {sessionId:v[0],identity:v[1],employeeId:v[2],name:v[3],participantType:v[4],source:v[5],postTestCompleted:!!v[6],score:v[7],earned:v[8],possible:v[9]};});}
+  function packEmployees(rows){return rows.map(function(e){return [e.employeeId,e.name,e.participantHours,e.cnesAttended,e.postTestCount,e.scoredPostTests,e.averageScore,e.unknownDurationCount];});}
+  function unpackEmployees(rows,attendanceRows){var visits=Object.create(null);attendanceRows.forEach(function(v){if(v.participantType==='INTERNAL'&&v.employeeId){if(!visits[v.employeeId])visits[v.employeeId]=[];visits[v.employeeId].push({id:v.sessionId,postTestCompleted:v.postTestCompleted,score:v.score});}});return rows.map(function(e){return {employeeId:e[0],name:e[1],participantHours:e[2],cnesAttended:e[3],postTestCount:e[4],scoredPostTests:e[5],averageScore:e[6],unknownDurationCount:e[7],visits:visits[e[0]]||[]};});}
+  function register(rows,revision,attendanceRows){var merged=cneReportRoster_(rows,to);var response={success:true,data:{period:period,employeeRows:merged.rows,coverage:merged.coverage,postings:merged.postings,attendancePacked:packAttendance(attendanceRows),snapshotVersion:1,snapshotRevision:revision}};if(JSON.stringify(response).length>1000000)return {success:false,errorCode:'REPORT_SNAPSHOT_TOO_LARGE',message:'Employee register is too large. Select a shorter date range.'};return response;}
+  if(include&&params.fresh!==true&&cacheKey){var cached=getFromScriptCache(cacheKey);if(cached&&Array.isArray(cached.employeePacked)&&Array.isArray(cached.attendancePacked)){logPerf('handleGetCNEAnalytics [register cache]',startedAt);var cachedAttendance=unpackAttendance(cached.attendancePacked);return register(unpackEmployees(cached.employeePacked,cachedAttendance),cached.snapshotRevision||'',cachedAttendance);}}
+  var ss=getSpreadsheet('CNE'), sheet=ss.getSheetByName('CNE_Schedule');
+  if(!sheet)throw new Error('MISSING_SHEET: CNE_Schedule');
+  var map=getHeaderMap(sheet);
+  function col(key,required){if(map[key]===undefined){if(required)throw new Error('MISSING_HEADER: CNE_Schedule '+key);return -1;}return map[key];}
+  var cId=col('cneid',true),cDate=col('fromdate',true),cDuration=col('duration',true),cTopic=col('topic',true),cArea=col('area',true),cStatus=col('status',true),cMode=col('modeofteaching',true),cRp=col('internalresourcepersonids',true),cType=col('cnetype',false),cExternal=col('externalresourcepersons',false),cModule=col('kayakalpmodule',false);
+  var rows=readWardLevelOutcomeScheduleRows_(sheet,cDate,from,to,cDuration);
+  logPerf('handleGetCNEAnalytics [schedule read]',startedAt,'rows:'+rows.length);
+  var names=rows.length?getOfficerNameMap():{}, selected=Object.create(null),seen=Object.create(null),sessions=[],employees=Object.create(null),resources=Object.create(null), pairs=Object.create(null), attendanceRows=[];
+  var groups={areas:Object.create(null),topics:Object.create(null),modes:Object.create(null),types:Object.create(null),categories:Object.create(null),modules:Object.create(null)};
+  var options={types:Object.create(null),areas:Object.create(null),modes:Object.create(null)};
+  var months=Object.create(null),statuses={Scheduled:0,Completed:0,Canceled:0},quality={invalidStatus:0,missingDuration:0,invalidType:0,duplicateSessions:0,duplicateAttendance:0,unknownParticipantType:0,internalMissingId:0,invalidScore:0,missingSessionId:0,unverifiedPostTestSessions:0};
+  var k={total:0,completed:0,scheduled:0,canceled:0,overdueScheduled:0,deliveredHours:0,participantHours:0,resourceHours:0,attendanceVisits:0,internalVisits:0,externalVisits:0,unknownVisits:0,uniqueParticipants:0,postTestCount:0,scoredPostTests:0,averagePostTestPercent:null,weightedPostTestPercent:null,activeAreas:0,postTestEligibleAttendance:0,applicableCompletions:0,postTestCompletionRate:null};
+  var scoreSum=0,earned=0,possible=0;
+  function text(v,fallback){return String(v===null||v===undefined?'':v).trim()||fallback||'';}
+  function group(obj,key){if(!obj[key])obj[key]={name:key,completed:0,attendance:0,deliveredHours:0,participantHours:0,postTestCount:0,scoredPostTests:0,postTestEligibleAttendance:0,applicableCompletions:0,scoreSum:0,avgPostTestPercent:null};return obj[key];}
+  function month(key){if(!months[key])months[key]={month:key,Scheduled:0,Completed:0,Canceled:0,attendance:0,participantHours:0,deliveredHours:0,postTestCount:0};return months[key];}
+  // Fill all calendar months (bounded by the validated four-digit date range).
+  var y=Number(from.slice(0,4)),m=Number(from.slice(5,7)),endMonth=to.slice(0,7);
+  while(('0000'+y).slice(-4)+'-'+('0'+m).slice(-2)<=endMonth&&y<=9999){month(('0000'+y).slice(-4)+'-'+('0'+m).slice(-2));if(++m===13){m=1;y++;}}
+  var canonical=['CENTRAL','WARD_LEVEL','UNSCHEDULED_CENTRAL','UNSCHEDULED_WARD_LEVEL','EXTERNAL_OFFSITE','EXTERNAL_ONSITE','DEPARTMENTAL'];
+  canonical.forEach(function(t){group(groups.types,t);options.types[t]=true;});['Common','Area-specific','External'].forEach(function(t){group(groups.categories,t);});
+  function category(t){return ['CENTRAL','UNSCHEDULED_CENTRAL'].indexOf(t)>=0?'Common':['WARD_LEVEL','UNSCHEDULED_WARD_LEVEL','DEPARTMENTAL'].indexOf(t)>=0?'Area-specific':t==='EXTERNAL_ONSITE'||t==='EXTERNAL_OFFSITE'?'External':'Unclassified';}
+  rows.forEach(function(r){
+    var id=text(r[cId]),day=getCNECanonicalDay(r[cDate]);if(!day||day<from||day>to)return;
+    if(!id){quality.missingSessionId++;return;}
+    var topic=text(r[cTopic],'Untitled CNE'),area=text(r[cArea],'Unspecified'),mode=text(r[cMode],'Unspecified'),kind=text(r[cType],'Unspecified'),module=text(r[cModule],'Unclassified'),rp=text(r[cRp]),ext=text(r[cExternal]);
+    options.types[kind]=true;options.areas[area]=true;options.modes[mode]=true;
+    if(type&&kind!==type||areaFilter&&area!==areaFilter||modeFilter&&mode!==modeFilter)return;
+    var rpNames=rp.split(/[,;\\n]+/).map(function(v){return names[normalizeEmpId(v)]||'';}).join(' ');
+    if(query&&[id,topic,area,mode,kind,module,rp,ext,rpNames].join(' ').toLowerCase().indexOf(query)<0)return;
+    var key=id.toUpperCase();if(seen[key]){quality.duplicateSessions++;return;}seen[key]=true;
+    var status=normalizeCNEStatus(r[cStatus]);if(['Scheduled','Completed','Canceled'].indexOf(status)<0){quality.invalidStatus++;return;}
+    var normalizedDuration=formatDurationValue(r[cDuration],r._reportDuration||'');
+    // Raw Date fallback is timezone-dependent. Require an authoritative display value for Dates.
+    var seconds=Object.prototype.toString.call(r[cDuration])==='[object Date]'&&!/^\\d+:[0-5]?\\d(?::[0-5]?\\d)?$/.test(String(r._reportDuration||'').trim())?null:parseDurationToSeconds(normalizedDuration||'');
+    if(!isFinite(seconds)||seconds===null||seconds<=0)seconds=null;
+    var s={id:id,day:day,topic:topic,area:area,mode:mode,type:kind,category:category(kind),module:module,status:status,durationHours:seconds===null?null:seconds/3600,attendance:0,internalVisits:0,externalVisits:0,participantHours:0,postTestCount:0,scoredPostTests:0,avgPostTestPercent:null,applicablePostTest:false,scoreSum:0,weightedEarned:0,weightedPossible:0,applicableCompletions:0,internalKeys:[],searchText:[id,topic,area,mode,kind,module,rp,ext,rpNames].join(' ').toLowerCase(),moduleAssigned:!!text(r[cModule]),reportQuality:{duplicateAttendance:0,internalMissingId:0,unknownParticipantType:0,invalidScore:0}};
+    selected[key]=s;sessions.push(s);statuses[status]++;month(day.slice(0,7))[status]++;
+    if(status==='Scheduled'&&day<getIndiaTodayString())k.overdueScheduled++;
+    if(canonical.indexOf(kind)<0)quality.invalidType++;
+    if(status!=='Completed')return;
+    if(seconds===null)quality.missingDuration++;
+    var hrs=s.durationHours||0;k.deliveredHours+=hrs;month(day.slice(0,7)).deliveredHours+=hrs;
+    s.groupRefs=[group(groups.areas,area),group(groups.topics,topic),group(groups.modes,mode),group(groups.types,kind),group(groups.categories,s.category),group(groups.modules,module)];
+    s.groupRefs.forEach(function(g){g.completed++;g.deliveredHours+=hrs;});
+    var perSession=Object.create(null);
+    function addRp(id,name,external){if(!id)return;var rk=(external?'E:':'I:')+id;if(perSession[rk])return;perSession[rk]=true;
+      if(!resources[rk])resources[rk]={employeeId:external?'':id,name:name,external:external,resourceHours:0,sessions:0,unknownDurationCount:0,sessionIds:[]};
+      var v=resources[rk];v.sessions++;v.resourceHours+=hrs;if(seconds===null)v.unknownDurationCount++;v.sessionIds.push(s.id);if(!external)k.resourceHours+=hrs;
     }
-  }
-  var stageStart = Date.now();
-  var sheet = getSpreadsheet('CNE').getSheetByName('CNE_Schedule');
-  var empty = {period:{fromDate:from,toDate:to,search:query},status:[],months:[],areas:[],topics:[],modes:[],postTestTopics:[],participantHours:[],resourceHours:[],employeeRows:[],employeeTotal:0,
-    kpis:{total:0,completed:0,scheduled:0,canceled:0,deliveredHours:0,participantHours:0,resourceHours:0,attendanceVisits:0,uniqueParticipants:0,postTestCount:0,averagePostTestPercent:null,activeAreas:0}};
-  if (!sheet || sheet.getLastRow()<2) return {success:true,data:empty};
-  var map = getHeaderMap(sheet);
-  var getCol = function(keys,fallback){for(var i=0;i<keys.length;i++) if(map[keys[i]]!==undefined)return map[keys[i]];return fallback;};
-  var cId=getCol(['cneid'],-1), cDate=getCol(['fromdate','date'],2), cDuration=getCol(['duration'],4);
-  var cTopic=getCol(['topic'],-1), cArea=getCol(['area'],-1), cStatus=getCol(['status'],-1);
-  var cMode=getCol(['modeofteaching','mode'],7), cRp=getCol(['internalresourcepersonids'],-1), cAllot=getCol(['totalallottedstaff'],-1);
-  if (cId < 0) throw new Error('CNE Schedule is missing the required CNE ID header. Run Verify Sheets.');
-  // This helper reads the date column first and fetches only matching full rows where efficient.
-  var rows=readWardLevelOutcomeScheduleRows_(sheet,cDate,from,to);
-  logPerf('handleGetCNEAnalytics [schedule read]', stageStart, 'rows:' + rows.length);
-  stageStart=Date.now();
-  var selected={}, statuses={Scheduled:0,Completed:0,Canceled:0}, months={}, areas={}, topics={}, modes={}, testTopics={};
-  var rpHours={}, attendees={}, employeeHours={}, seenCne={}, allSelected=[];
-  var completed=0, deliveredSeconds=0, rpSeconds=0, participantSeconds=0;
-  var currentDay=getIndiaTodayString();
-  var overdue=0;
-  var officerNames=getOfficerNameMap();
-  logPerf('handleGetCNEAnalytics [officer name map]', stageStart);
-  stageStart=Date.now();
-  function round1(n){return Math.round(n*10)/10;}
-  function getGroup(obj,key,defaults){key=String(key||'Unspecified').trim()||'Unspecified';if(!obj[key]){obj[key]=defaults();obj[key].name=key;}return obj[key];}
-  for(var i=0;i<rows.length;i++){
-    var r=rows[i], id=String(r[cId]||'').trim();if(!id)continue;
-    var day=getCNECanonicalDay(r[cDate]);if(!day||day<from||day>to)continue;
-    var topic=String(r[cTopic]||'Untitled CNE').trim()||'Untitled CNE';
-    var area=String(r[cArea]||'Unspecified').trim()||'Unspecified';
-    var mode=String(r[cMode]||'Unspecified').trim()||'Unspecified';
-    var rpString=String(r[cRp]||'');
-    var rpNamesForSearch=rpString.split(/[,;\\n]+/).map(function(rp){return officerNames[normalizeEmpId(rp)]||'';}).join(' ');
-    if(query && [id,topic,area,mode,rpString,rpNamesForSearch].join(' ').toLowerCase().indexOf(query)===-1)continue;
-    var key=id.toUpperCase();if(seenCne[key])continue;seenCne[key]=true;
-    var status=cStatus<0?'Scheduled':normalizeCNEStatus(r[cStatus]);
-    statuses[status]=(statuses[status]||0)+1;
-    if(status==='Scheduled'&&day<currentDay)overdue++;
-    var mo=day.slice(0,7), mm=getGroup(months,mo,function(){return {Scheduled:0,Completed:0,Canceled:0,postTestCount:0};});mm[status]=(mm[status]||0)+1;
-    var ag=getGroup(areas,area,function(){return {completed:0,attendance:0,uniqueParticipants:0,staffAllotted:null,postTestCount:0,scoreSum:0};});
-    var tg=getGroup(topics,topic,function(){return {completed:0,attendance:0,postTestCount:0,scoreSum:0};});
-    var mg=getGroup(modes,mode,function(){return {completed:0,attendance:0,scoreSum:0,postTestCount:0};});
-    // Allotted staff is a snapshot of department staffing, not CNE invitations. Never sum it by session.
-    if(cAllot>=0 && r[cAllot]!=='' && r[cAllot]!==null && isFinite(Number(r[cAllot])))ag.staffAllotted=Math.max(0,Number(r[cAllot]));
-    var durationRaw=r[cDuration];
-    var duration=formatDurationValue(durationRaw,'');
-    var seconds=parseDurationToSeconds(duration)||0;
-    var data={id:id,topic:topic,area:area,mode:mode,month:mo,seconds:seconds,status:status,ref:tg,areaRef:ag,modeRef:mg};
-    selected[key]=data;allSelected.push(data);
-    if(status!=='Completed')continue;
-    completed++;deliveredSeconds+=seconds;
-    ag.completed++;tg.completed++;mg.completed++;
-    var ids=rpString.split(/[,;\\n]+/).map(function(v){return normalizeEmpId(v);}).filter(Boolean);
-    var perSession={};
-    for(var a=0;a<ids.length;a++){
-      var rpId=ids[a];if(perSession[rpId])continue;perSession[rpId]=true;
-      if(!rpHours[rpId])rpHours[rpId]={employeeId:rpId,name:officerNames[rpId]||rpId,hours:0,sessions:0};
-      rpHours[rpId].hours+=seconds/3600;rpHours[rpId].sessions++;rpSeconds+=seconds;
-    }
-  }
-  // All attendance and completed Post-Tests come from one read of CNE_Participants.
-  var attendanceByCne={},sourceSeen={},testScoreSum=0,testPercentCount=0,weightedEarned=0,weightedPossible=0;
-  logPerf('handleGetCNEAnalytics [schedule aggregation]', stageStart);
-  stageStart=Date.now();
-  var registerLayout={};
-  var registerSheet=cneParticipantSheet_(registerLayout);
-  { 
-    // Do not fetch Answers_JSON or Questions_JSON for aggregate reporting.
-    var people=cneParticipantAllRows_(registerSheet,['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage'],registerLayout.value);
-    logPerf('handleGetCNEAnalytics [participant projected read]', stageStart, 'rows:' + people.length);
-    stageStart=Date.now();
-    // Canonical 19-column rows, no raw answer JSON needed by aggregations.
-    for(var j=0;j<people.length;j++) {
-      var row=people[j],idKey=String(row[1]||'').trim().toUpperCase(),data=selected[idKey];
-      if(!data || data.status!=='Completed')continue;
-      var employeeId=String(row[2]||'').trim(),empId=normalizeEmpId(employeeId);
-      var name=String(row[3]||'').trim(),ptype=String(row[4]||'').toUpperCase();
-      var identity=empId?('ID:'+empId):('NAME:'+name.toLowerCase());
-      if(identity==='NAME:')continue;
-      var pair=idKey+'|'+identity;
-      var attended=cneParticipantHasConfirmedAttendance_(row);
-      if(!attended)continue; // Also exclude invalid-source rows from post-test statistics.
-      var complete=String(row[8]||'').toUpperCase()==='COMPLETED';
-      if(!attendanceByCne[pair]) {
-        attendanceByCne[pair]=true;
-        data.ref.attendance++;data.areaRef.attendance++;data.modeRef.attendance++;
-        if(ptype==='INTERNAL'&&empId) {
-          var entry=employeeHours[empId];
-          if(!entry)entry=employeeHours[empId]={employeeId:empId,name:officerNames[empId]||name||empId,department:data.area,hours:0,sessions:0,postTests:0,scoreSum:0};
-          entry.hours+=data.seconds/3600;entry.sessions++;participantSeconds+=data.seconds;
-          attendees[empId]=true;
-        }
+    rp.split(/[,;\\n]+/).forEach(function(v){var id=normalizeEmpId(v);addRp(id,names[id]||id,false);});
+    ext.split(/[,;\\n]+/).forEach(function(v){var name=text(v);addRp(name.toLowerCase(),name,true);});
+  });
+  k.completed=statuses.Completed;k.scheduled=statuses.Scheduled;k.canceled=statuses.Canceled;k.total=sessions.length;
+  logPerf('handleGetCNEAnalytics [schedule aggregation]',startedAt);
+  if(k.completed>0){
+    var applicable=Object.create(null);
+    try {applicable=cneReportApplicableTests_(ss.getSheetByName('Post_Test_Questions'),selected,quality);}catch(e){quality.unverifiedPostTestSessions=k.completed;sessions.forEach(function(s){if(s.status==='Completed')s.unverifiedPostTest=true;});}
+    Object.keys(applicable).forEach(function(id){selected[id].applicablePostTest=true;});
+    var registerLayout={},pSheet=cneParticipantSheet_(registerLayout);
+    var people=cneParticipantAllRows_(pSheet,['Participant_ID','CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage'],registerLayout.value);
+    logPerf('handleGetCNEAnalytics [participant projected read]',startedAt,'rows:'+people.length);
+    function numeric(v){return v!==''&&v!==null&&v!==undefined&&typeof v!=='boolean'&&String(v).trim()!==''&&isFinite(Number(v));}
+    people.forEach(function(row,index){var cid=text(row[1]).toUpperCase(),s=selected[cid];if(!s||s.status!=='Completed'||!cneParticipantHasConfirmedAttendance_(row))return;
+      var eid=normalizeEmpId(row[2]),ptype=text(row[4]).toUpperCase(),name=text(row[3],eid||'Unidentified participant');
+      var identity=eid?((ptype==='EXTERNAL'?'E:':ptype==='INTERNAL'?'I:':'X:')+eid):'U:'+cid+':'+text(row[0],String(index));
+      var pairKey=JSON.stringify([cid,identity]),p=pairs[pairKey];
+      if(!p)pairs[pairKey]=p={session:s,eid:eid,ptype:ptype,name:name,identity:identity,source:text(row[7]).toUpperCase(),complete:false,score:null,earned:null,possible:null};else {quality.duplicateAttendance++;s.reportQuality.duplicateAttendance++;var nextSource=text(row[7]).toUpperCase();if(nextSource==='POST_TEST'||nextSource==='QR'&&p.source==='MANUAL')p.source=nextSource;}
+      if(text(row[8]).toUpperCase()!=='COMPLETED')return;
+      p.complete=true;var pct=row[13],score=row[11],total=row[12];
+      var validMarks=numeric(score)&&numeric(total)&&Number(total)>0&&Number(score)>=0&&Number(score)<=Number(total);
+      var noMarks=!numeric(score)&&!numeric(total)&&text(score)===''&&text(total)==='';
+      if(!numeric(pct)||Number(pct)<0||Number(pct)>100||(!validMarks&&!noMarks)||validMarks&&Math.abs(Number(pct)-100*Number(score)/Number(total))>1)return;
+      if(p.score===null){p.score=Number(pct);if(validMarks){p.earned=Number(score);p.possible=Number(total);}}
+      else if(p.earned===null&&validMarks&&p.score===Number(pct)){p.earned=Number(score);p.possible=Number(total);}
+    });
+    Object.keys(pairs).forEach(function(key){var p=pairs[key],s=p.session,mo=month(s.day.slice(0,7)),hours=s.durationHours||0,e=null;
+      attendanceRows.push({sessionId:s.id,identity:p.identity,employeeId:p.eid,name:p.ptype==='INTERNAL'&&p.eid?(names[p.eid]||p.name):p.name,participantType:p.ptype||'UNKNOWN',source:p.source,postTestCompleted:p.complete,score:p.score,earned:p.earned,possible:p.possible});
+      k.attendanceVisits++;s.attendance++;mo.attendance++;s.groupRefs.forEach(function(g){g.attendance++;});
+      if(p.ptype==='INTERNAL'){k.internalVisits++;s.internalVisits++;if(!p.eid){quality.internalMissingId++;s.reportQuality.internalMissingId++;}}
+      else if(p.ptype==='EXTERNAL'){k.externalVisits++;s.externalVisits++;}else{k.unknownVisits++;quality.unknownParticipantType++;s.reportQuality.unknownParticipantType++;}
+      if(p.ptype==='INTERNAL'&&p.eid){e=employees[p.eid];if(!e)e=employees[p.eid]={employeeId:p.eid,name:names[p.eid]||p.name,participantHours:0,cnesAttended:0,postTestCount:0,scoredPostTests:0,scoreSum:0,averageScore:null,unknownDurationCount:0,visits:[]};
+        s.internalKeys.push(p.eid);e.cnesAttended++;e.participantHours+=hours;if(s.durationHours===null)e.unknownDurationCount++;k.participantHours+=hours;s.participantHours+=hours;mo.participantHours+=hours;s.groupRefs.forEach(function(g){g.participantHours+=hours;});
+        e.visits.push({id:s.id,postTestCompleted:p.complete,score:p.score});
       }
-      if(!complete||sourceSeen[pair])continue;
-      sourceSeen[pair]=true;
-      var score=row[11],total=row[12],pct=row[13];
-      if(pct===''||pct===null||pct===undefined||!isFinite(Number(pct)))continue;
-      var percentage=Number(pct);if(percentage<0||percentage>100)continue;
-      testScoreSum+=percentage;testPercentCount++;
-      data.ref.postTestCount++;data.ref.scoreSum+=percentage;
-      data.areaRef.postTestCount++;data.areaRef.scoreSum+=percentage;
-      data.modeRef.postTestCount++;data.modeRef.scoreSum+=percentage;
-      months[data.month].postTestCount++;
-      var tt=getGroup(testTopics,data.topic,function(){return {count:0,scoreSum:0};});tt.count++;tt.scoreSum+=percentage;
-      if(score!==''&&total!==''&&isFinite(Number(score))&&isFinite(Number(total))&&Number(total)>0){
-        weightedEarned+=Number(score);weightedPossible+=Number(total);
-      }
-      if(ptype==='INTERNAL'&&empId&&employeeHours[empId]) {
-        employeeHours[empId].postTests++;employeeHours[empId].scoreSum+=percentage;
-      }
-    }
+      if(s.applicablePostTest){k.postTestEligibleAttendance++;if(p.complete){k.applicableCompletions++;s.applicableCompletions++;}s.groupRefs.forEach(function(g){g.postTestEligibleAttendance++;if(p.complete)g.applicableCompletions++;});}
+      if(!p.complete)return;k.postTestCount++;s.postTestCount++;mo.postTestCount++;s.groupRefs.forEach(function(g){g.postTestCount++;});if(e)e.postTestCount++;
+      if(p.score===null){quality.invalidScore++;s.reportQuality.invalidScore++;return;}k.scoredPostTests++;s.scoredPostTests++;scoreSum+=p.score;s.scoreSum+=p.score;
+      s.groupRefs.forEach(function(g){g.scoredPostTests++;g.scoreSum+=p.score;});if(e){e.scoredPostTests++;e.scoreSum+=p.score;}
+      if(p.possible!==null){earned+=p.earned;possible+=p.possible;s.weightedEarned+=p.earned;s.weightedPossible+=p.possible;}
+    });
   }
-  var topicRows=Object.keys(topics).map(function(k){var v=topics[k];return {name:v.name,completed:v.completed,attendance:v.attendance,postTestCount:v.postTestCount,avgPostTestPercent:v.postTestCount?round1(v.scoreSum/v.postTestCount):null};});
-  var areaRows=Object.keys(areas).map(function(k){var v=areas[k];return {name:v.name,completed:v.completed,attendance:v.attendance,staffAllotted:v.staffAllotted,postTestCount:v.postTestCount,avgPostTestPercent:v.postTestCount?round1(v.scoreSum/v.postTestCount):null};});
-  var modeRows=Object.keys(modes).map(function(k){var v=modes[k];return {name:v.name,completed:v.completed,attendance:v.attendance,postTestCount:v.postTestCount,avgPostTestPercent:v.postTestCount?round1(v.scoreSum/v.postTestCount):null};});
-  var testRows=Object.keys(testTopics).map(function(k){var v=testTopics[k];return {name:v.name,postTestCount:v.count,avgPostTestPercent:round1(v.scoreSum/v.count)};});
-  var employeeRows=Object.keys(employeeHours).map(function(k){var v=employeeHours[k];return {employeeId:v.employeeId,name:v.name,department:v.department,participantHours:round1(v.hours),cnesAttended:v.sessions,postTestCount:v.postTests,averageScore:v.postTests?round1(v.scoreSum/v.postTests):null};});
-  var rpRows=Object.keys(rpHours).map(function(k){var v=rpHours[k];return {employeeId:v.employeeId,name:v.name,resourceHours:round1(v.hours),sessions:v.sessions};});
-  employeeRows.sort(function(a,b){return a.participantHours-b.participantHours||a.employeeId.localeCompare(b.employeeId);});
-  rpRows.sort(function(a,b){return b.resourceHours-a.resourceHours||a.employeeId.localeCompare(b.employeeId);});
-  areaRows.sort(function(a,b){return b.attendance-a.attendance;});topicRows.sort(function(a,b){return b.attendance-a.attendance;});testRows.sort(function(a,b){return b.postTestCount-a.postTestCount;});
-  var monthly=Object.keys(months).sort().map(function(k){var v=months[k];return {month:k,Scheduled:v.Scheduled,Completed:v.Completed,Canceled:v.Canceled,postTestCount:v.postTestCount};});
-  var totalAtt=Object.keys(attendanceByCne).length;
-  var dataOut={period:{fromDate:from,toDate:to,search:query},
-    kpis:{total:allSelected.length,completed:completed,scheduled:statuses.Scheduled||0,canceled:statuses.Canceled||0,overdueScheduled:overdue,deliveredHours:round1(deliveredSeconds/3600),participantHours:round1(participantSeconds/3600),resourceHours:round1(rpSeconds/3600),attendanceVisits:totalAtt,uniqueParticipants:Object.keys(attendees).length,postTestCount:testPercentCount,averagePostTestPercent:testPercentCount?round1(testScoreSum/testPercentCount):null,weightedPostTestPercent:weightedPossible?round1(100*weightedEarned/weightedPossible):null,activeAreas:areaRows.filter(function(v){return v.completed>0;}).length},
-    status:[{name:'Scheduled',value:statuses.Scheduled||0},{name:'Completed',value:statuses.Completed||0},{name:'Canceled',value:statuses.Canceled||0}],
-    months:monthly,areas:areaRows,topics:topicRows,modes:modeRows,postTestTopics:testRows,
-    participantHours:employeeRows.slice(0,20),resourceHours:rpRows.slice(0,20),employeeTotal:employeeRows.length,
-    employeeRows:employeeRows};
-  // Cache a bounded, short-lived full aggregate for this authenticated ADMIN only.
-  // The existing chunked cache helper fails safely if payload exceeds 400 KB.
-  if (params.includeEmployees !== true) {
-    if (analyticsCacheKey) putToScriptCache(analyticsCacheKey, dataOut, 45);
-    // Do not send employee-level rows with initial charts, even if caching fails.
-    dataOut.employeeRows = [];
-  }
-  logPerf('handleGetCNEAnalytics [participant aggregation and output]',stageStart);
-  logPerf('handleGetCNEAnalytics [read-only]',startedAt,'CNEs:'+allSelected.length+', responses:'+(totalAtt)+', employeeRows:'+employeeRows.length);
-  return {success:true,data:dataOut};
+  var employeeRows=Object.keys(employees).map(function(id){var e=employees[id];e.averageScore=e.scoredPostTests?e.scoreSum/e.scoredPostTests:null;delete e.scoreSum;return e;});
+  k.uniqueParticipants=employeeRows.length;k.averagePostTestPercent=k.scoredPostTests?scoreSum/k.scoredPostTests:null;k.weightedPostTestPercent=possible?100*earned/possible:null;k.postTestCompletionRate=k.postTestEligibleAttendance?100*k.applicableCompletions/k.postTestEligibleAttendance:null;
+  function groupRows(key){return Object.keys(groups[key]).sort().map(function(n){var g=groups[key][n];g.avgPostTestPercent=g.scoredPostTests?g.scoreSum/g.scoredPostTests:null;delete g.scoreSum;return g;});}
+  var areaRows=groupRows('areas'),topicRows=groupRows('topics');k.activeAreas=areaRows.length;
+  var ordinal=Object.create(null);employeeRows.forEach(function(e,i){ordinal[e.employeeId]=i;});
+  sessions.forEach(function(s){s.internalKeys=s.internalKeys.map(function(id){return ordinal[id];});s.avgPostTestPercent=s.scoredPostTests?s.scoreSum/s.scoredPostTests:null;delete s.groupRefs;});
+  // Compare the same attendance/session generation before combining the independently cached register and overview.
+  var revision='';try{revision=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([sessions,employeeRows,resources,attendanceRows])).map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}catch(e){}
+  if(cacheKey)putToScriptCache(cacheKey,{employeePacked:packEmployees(employeeRows),snapshotRevision:revision,attendancePacked:packAttendance(attendanceRows)},45);
+  logPerf('handleGetCNEAnalytics [participant aggregation and output]',startedAt,'CNEs:'+sessions.length+', visits:'+k.attendanceVisits);
+  if(include)return register(employeeRows,revision,attendanceRows);
+  var response={success:true,data:{period:period,kpis:k,status:Object.keys(statuses).map(function(n){return {name:n,value:statuses[n]};}),months:Object.keys(months).sort().map(function(n){return months[n];}),areas:areaRows,topics:topicRows,modes:groupRows('modes'),types:groupRows('types'),categories:groupRows('categories'),modules:groupRows('modules'),sessions:sessions,snapshotVersion:1,snapshotRevision:revision,resourceHours:Object.keys(resources).map(function(n){return resources[n];}),quality:quality,options:{types:Object.keys(options.types).sort(),areas:Object.keys(options.areas).sort(),modes:Object.keys(options.modes).sort()},employeeTotal:employeeRows.length,employeeRows:[]}};
+  if(JSON.stringify(response).length>1000000)return {success:false,errorCode:'REPORT_SNAPSHOT_TOO_LARGE',message:'Report period is too large for a safe browser snapshot. Select a shorter date range.'};
+  return response;
 }
 
 // === TEXT / IMAGE MCQ support (manual upload + referenced Question Bank images) ===

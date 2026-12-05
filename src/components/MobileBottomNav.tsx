@@ -20,24 +20,31 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
     { id: 'dashboard' as ViewMode, label: 'Home', icon: House },
     { id: 'calendar' as ViewMode, label: 'Calendar', icon: CalendarDays },
     { id: 'cne-schedule' as ViewMode, label: 'Schedule', icon: ClipboardList },
-    { id: 'my-cne-records' as ViewMode, label: 'Records', icon: Award }
+    { id: 'quiz' as ViewMode, label: 'Quiz', icon: ClipboardCheck }
   ];
-  const extra = [
-    { id: 'learning-resources' as ViewMode, label: 'Learning Resources', icon: BookOpen },
-    { id: 'quiz' as ViewMode, label: 'Quiz & Clinical Learning', icon: ClipboardCheck },
-    { id: 'gallery' as ViewMode, label: 'Class Photos', icon: Images },
+  const extraGroups = [
+    { label: '', items: [
+      { id: 'my-cne-records' as ViewMode, label: 'My Records', icon: Award },
+      { id: 'learning-resources' as ViewMode, label: 'Learning Resources', icon: BookOpen },
+      { id: 'gallery' as ViewMode, label: 'Class Photos', icon: Images }
+    ] },
     ...(isAdmin ? [
-      { id: 'admin-reports' as ViewMode, label: 'Reports & Statistics', icon: BarChart3 },
-      { id: 'admin-cne-attendance-analysis' as ViewMode, label: 'CNE Attendance Analysis', icon: UsersRound },
-      { id: 'admin-deleted-cne-archive' as ViewMode, label: 'Deleted CNE Archive', icon: Archive },
-      { id: 'admin-content' as ViewMode, label: 'Admin Content', icon: FileText },
-      { id: 'admin-roles' as ViewMode, label: 'Roles & Permissions', icon: ShieldCheck },
-      { id: 'admin-system-health' as ViewMode, label: 'System Health', icon: Activity },
-      { id: 'admin-ward-level-cne-outcome' as ViewMode, label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet }
+      { label: 'Reports & Analysis', items: [
+        { id: 'admin-reports' as ViewMode, label: 'Reports & Statistics', icon: BarChart3 },
+        { id: 'admin-cne-attendance-analysis' as ViewMode, label: 'CNE Attendance Analysis', icon: UsersRound },
+        { id: 'admin-ward-level-cne-outcome' as ViewMode, label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet },
+        { id: 'admin-deleted-cne-archive' as ViewMode, label: 'Deleted CNE Archive', icon: Archive }
+      ] },
+      { label: 'Administration', items: [
+        { id: 'admin-content' as ViewMode, label: 'Admin Content', icon: FileText },
+        { id: 'admin-roles' as ViewMode, label: 'Roles & Permissions', icon: ShieldCheck },
+        { id: 'admin-system-health' as ViewMode, label: 'System Health', icon: Activity }
+      ] }
     ] : [])
   ];
+  const extra = extraGroups.flatMap(group => group.items);
   const extraSelected = extra.some(item => item.id === activeView) ||
-    activeView === 'admin-areas' || activeView === 'admin-teaching-modes';
+    (isAdmin && (activeView === 'admin-areas' || activeView === 'admin-teaching-modes'));
   const goTo = (view: ViewMode) => { setMoreOpen(false); onSelectView(view); };
   useEffect(() => { setMoreOpen(false); }, [activeView, user.employeeId]);
   useEffect(() => {
@@ -85,7 +92,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {extra.map(item => {
+            {extraGroups.map(group => (
+              <div key={group.label || 'staff'} role="group" aria-label={group.label || 'Staff pages'} className="min-w-0">
+                {group.label && <div role="presentation" className="cne-mobile-more-heading mt-2 border-t px-3 py-2 text-xs font-semibold">{group.label}</div>}
+                {group.items.map(item => {
               const Icon = item.icon;
               const selected = activeView === item.id || (item.id === 'admin-content' && (activeView === 'admin-areas' || activeView === 'admin-teaching-modes'));
               return <button key={item.id} type="button" role="menuitem" aria-current={selected ? 'page' : undefined}
@@ -93,7 +103,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
                 className="cne-mobile-nav-link flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium">
                 <Icon className="h-5 w-5 shrink-0" /> {item.label}
               </button>;
-            })}
+                })}
+              </div>
+            ))}
           </div>
         )}
         <nav className="cne-mobile-nav-bar grid grid-cols-5 border-t px-1"
@@ -101,7 +113,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
           {primary.map(item => {
             const Icon = item.icon;
             const selected = activeView === item.id;
-            return <button key={item.id} type="button" aria-current={selected ? 'page' : undefined}
+            return <button key={item.id} type="button" aria-label={item.id === 'quiz' ? 'Quiz & Clinical Learning' : item.label} aria-current={selected ? 'page' : undefined}
               onClick={() => goTo(item.id)} onFocus={() => prefetchRoute(item.id, isAdmin)}
               className="cne-mobile-nav-link flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2">
               <Icon className={`h-5 w-5 ${selected ? 'stroke-[2.5]' : ''}`} />

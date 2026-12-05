@@ -38,7 +38,7 @@ import {
   CneInterestRegistration,
   CneInterestStatusResponse,
   CneInterestedParticipantsResponse,
-  CNEAnalytics,
+  CNEAnalytics, CNEAnalyticsRegister, CNEReportPeriod,
   CNEAttendanceSessionsResult, CNEAttendanceAnalysisResult,
   DeletedCNEArchivePage, DeletedCNEArchiveDetails,
   QuizHomeData, QuizAttempt, QuizQuestion, QuizResult, QuizHistoryItem, ClinicalInsight
@@ -1335,14 +1335,15 @@ export class ApiService {
 
 
   /** Admin-only, reporting-period aggregates. Never persists employee-level data in browser storage. */
-  static async getCNEAnalytics(params: {fromDate: string; toDate: string; search?: string; includeEmployees?: boolean}): Promise<ApiResponse<CNEAnalytics>> {
-    // Separate overview and employee-register keys; identical filters share the
-    // existing bounded single-flight cache. Never persist this data.
-    const canonical = { fromDate: params.fromDate, toDate: params.toDate,
-      search: String(params.search || '').trim().toLowerCase().slice(0, 120),
-      includeEmployees: params.includeEmployees === true };
-    if (this.getSessionUser()?.role !== 'ADMIN') return this.executeAction<CNEAnalytics>('getCNEAnalytics', canonical);
-    return this.cachedRead<CNEAnalytics>('getCNEAnalytics', canonical, 2 * 60 * 1000);
+  static getCNEAnalytics(params: CNEReportPeriod & {includeEmployees:true; fresh?:boolean}): Promise<ApiResponse<CNEAnalyticsRegister>>;
+  static getCNEAnalytics(params: Pick<CNEReportPeriod,'fromDate'|'toDate'> & Partial<CNEReportPeriod> & {includeEmployees?:false; fresh?:boolean}): Promise<ApiResponse<CNEAnalytics>>;
+  static async getCNEAnalytics(params: Pick<CNEReportPeriod,'fromDate'|'toDate'> & Partial<CNEReportPeriod> & {includeEmployees?:boolean; fresh?:boolean}): Promise<ApiResponse<CNEAnalytics | CNEAnalyticsRegister>> {
+    const canonical = {fromDate:params.fromDate,toDate:params.toDate,
+      search:String(params.search||'').trim().toLowerCase().slice(0,120),
+      cneType:String(params.cneType||'').trim().slice(0,120),area:String(params.area||'').trim().slice(0,250),mode:String(params.mode||'').trim().slice(0,250),
+      includeEmployees:params.includeEmployees===true,...(params.fresh===true?{fresh:true}:{})};
+    if (this.getSessionUser()?.role !== 'ADMIN') return this.executeAction<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical);
+    return this.cachedRead<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical, 2 * 60 * 1000);
   }
 
   /** Admin-only multi-CNE selection options. Never stored in persistent browser storage. */
@@ -1929,7 +1930,9 @@ export class ApiService {
     cneId: string;
     questions: CNEQuestion[];
   }): Promise<ApiResponse<{ totalQuestions: number; finalizedCount: number; readyForPostTest: boolean }>> {
-    return this.executeAction('saveCNEQuestions', params);
+    const response=await this.executeAction<{totalQuestions:number;finalizedCount:number;readyForPostTest:boolean}>('saveCNEQuestions', params);
+    if(response.success)this.invalidateCache('getCNEAnalytics');
+    return response;
   }
 
   static async getCNEQuestions(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
@@ -2010,7 +2013,9 @@ export class ApiService {
     participantVerificationToken?: string;
     answers: Record<string, string>;
   }): Promise<ApiResponse<PostTestSubmissionResult>> {
-    return this.executeAction<PostTestSubmissionResult>('submitPostTest', params);
+    const response=await this.executeAction<PostTestSubmissionResult>('submitPostTest', params);
+    if(response.success)this.invalidateCache('getCNEAnalytics');
+    return response;
   }
 
   /**

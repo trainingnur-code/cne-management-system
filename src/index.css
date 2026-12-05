@@ -306,3 +306,14 @@
   .cne-schedule-status .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cne-calendar-grid .cne-calendar-day { width: 100%; }
 }
+
+/* Reports V2: only this reporting page expands its table rows for printing. */
+@media print {
+  .cne-reports-v2 { color: #18343F; background: white; }
+  .cne-reports-v2 .cne-report-panel { break-inside: auto; background: white; border: 0; padding: 4px 0; }
+  .cne-reports-v2 .cne-table-scroll { max-height: none !important; overflow: visible !important; }
+  .cne-reports-v2 table { min-width: 0 !important; font-size: 8pt; }
+  .cne-reports-v2 thead { display: table-header-group; position: static; }
+  .cne-reports-v2 tr { break-inside: avoid; }
+  .cne-reports-v2 button { color: inherit; }
+}

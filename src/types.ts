@@ -624,19 +624,30 @@ export interface CneInterestedParticipantsResponse {
 
 
 /** Admin-only aggregated reports; individual employee rows are opt-in and fetched on demand. */
+export interface CNEReportPeriod { fromDate:string; toDate:string; search:string; cneType?:string; area?:string; mode?:string }
+export interface CNEReportGroup { name:string; completed:number; attendance:number; deliveredHours:number; participantHours:number; postTestCount:number; scoredPostTests:number; postTestEligibleAttendance:number; applicableCompletions:number; avgPostTestPercent:number|null }
+export interface CNEReportSession { id:string; day:string; topic:string; area:string; type:string; status:string; durationHours:number|null; attendance:number }
+export interface CNEReportEmployee { designation?:string|null; rosterKnown?:boolean; joiningDay?:string|null; employeeId:string; name:string; participantHours:number; cnesAttended:number; postTestCount:number; scoredPostTests:number; averageScore:number|null; unknownDurationCount:number; visits:Array<{id:string;postTestCompleted:boolean;score:number|null}>; inCoverage?:boolean; posting?:string|null; joiningUnknown?:boolean }
+export interface CNEReportResource { employeeId:string; name:string; external:boolean; resourceHours:number; sessions:number; unknownDurationCount:number; sessionIds:string[] }
+export interface CNEReportAttendance { sessionId:string; identity:string; employeeId:string; name:string; participantType:string; source:string; postTestCompleted:boolean; score:number|null; earned:number|null; possible:number|null }
+export type CNEReportAttendancePacked = [string,string,string,string,string,string,0|1,number|null,number|null,number|null];
+export interface CNEAnalyticsRegister { attendancePacked?:CNEReportAttendancePacked[]; attendanceRows?:CNEReportAttendance[]; snapshotVersion?:number; snapshotRevision?:string; period:CNEReportPeriod; employeeRows:CNEReportEmployee[]; coverage:{available:boolean;postingAvailable:boolean;eligible:number;trained:number;zeroAttendance:number;unknownJoining:number;missingFromRoster:number;joinedLater:number}; postings:Array<{name:string;eligible:number;trained:number;attendance:number;participantHours:number}> }
+export interface CNEReportSnapshotSession extends CNEReportSession {
+  mode:string; category:string; module:string; moduleAssigned:boolean; searchText:string; internalKeys:number[];
+  internalVisits:number; externalVisits:number; participantHours:number; postTestCount:number; scoredPostTests:number;
+  scoreSum:number; weightedEarned:number; weightedPossible:number; applicablePostTest:boolean; applicableCompletions:number;
+  unverifiedPostTest?:boolean; reportQuality:Record<string,number>;
+}
 export interface CNEAnalytics {
-  period: {fromDate:string;toDate:string;search:string};
-  kpis: {total:number;completed:number;scheduled:number;canceled:number;overdueScheduled?:number;deliveredHours:number;participantHours:number;resourceHours:number;attendanceVisits:number;uniqueParticipants:number;postTestCount:number;averagePostTestPercent:number|null;weightedPostTestPercent?:number|null;activeAreas:number};
-  status: Array<{name:string;value:number}>;
-  months: Array<{month:string;Scheduled:number;Completed:number;Canceled:number;postTestCount:number}>;
-  areas: Array<{name:string;completed:number;attendance:number;staffAllotted:number|null;postTestCount:number;avgPostTestPercent:number|null}>;
-  topics: Array<{name:string;completed:number;attendance:number;capacity:number;postTestCount:number;avgPostTestPercent:number|null}>;
-  modes: Array<{name:string;completed:number;attendance:number;postTestCount:number;avgPostTestPercent:number|null}>;
-  postTestTopics: Array<{name:string;postTestCount:number;avgPostTestPercent:number|null}>;
-  participantHours: Array<{employeeId:string;name:string;department:string;participantHours:number;cnesAttended:number;postTestCount:number;averageScore:number|null}>;
-  resourceHours: Array<{employeeId:string;name:string;resourceHours:number;sessions:number}>;
-  employeeTotal: number;
-  employeeRows: CNEAnalytics['participantHours'];
+  snapshotVersion?:number; snapshotRevision?:string;
+  period:CNEReportPeriod;
+  kpis:{total:number;completed:number;scheduled:number;canceled:number;overdueScheduled:number;deliveredHours:number;participantHours:number;resourceHours:number;attendanceVisits:number;internalVisits:number;externalVisits:number;unknownVisits:number;uniqueParticipants:number;postTestCount:number;scoredPostTests:number;averagePostTestPercent:number|null;weightedPostTestPercent:number|null;activeAreas:number;postTestEligibleAttendance:number;applicableCompletions:number;postTestCompletionRate:number|null};
+  status:Array<{name:string;value:number}>;
+  months:Array<{month:string;Scheduled:number;Completed:number;Canceled:number;attendance:number;participantHours:number;deliveredHours:number;postTestCount:number}>;
+  areas:CNEReportGroup[]; topics:CNEReportGroup[]; modes:CNEReportGroup[]; types:CNEReportGroup[]; categories:CNEReportGroup[]; modules:CNEReportGroup[];
+  sessions:CNEReportSession[]; resourceHours:CNEReportResource[];
+  quality:Record<string,number>; options:{types:string[];areas:string[];modes:string[]};
+  employeeTotal:number; employeeRows:CNEReportEmployee[];
 }
 
 // Standalone Quiz: uses only clinically approved Question Bank entries.

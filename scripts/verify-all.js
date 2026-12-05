@@ -9251,7 +9251,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
     expectedChecks: 40,
-    sha256: "01fa6419efa6a86647c7e9afbfe703fe55b1440f25cadd1dc974c8c91dae5a75",
+    sha256: "3e7e5b0d8b4a0ffe2b340e0218d805ac72d45f0007d4b76db4160e3d4cfc62f0",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -10246,7 +10246,7 @@ runTest('Calendar month selection includes CNEs that span months', () => {
 runTest('Admin analytics endpoint fails closed and requires authorized session', () => {
   assert.ok(codeGsSource.includes("case 'getCNEAnalytics':"), 'Action must be routed through authenticated dispatcher');
   assert.ok(codeGsSource.includes('function handleGetCNEAnalytics(params, session)'), 'Analytics function must exist');
-  const code = codeGsSource.slice(codeGsSource.lastIndexOf('function handleGetCNEAnalytics('));
+  const code = codeGsSource.slice(codeGsSource.lastIndexOf('function cneReportCacheGeneration_('));
   const ctx = {requireAdmin: session => session && session.role === 'ADMIN' ? null : {success:false,errorCode:'FORBIDDEN'}, getCNECanonicalDay: x=>x==='bad'?'':x};
   vm.runInNewContext(code, ctx);
   assert.strictEqual(ctx.handleGetCNEAnalytics({fromDate:'2026-10-01',toDate:'2026-10-31'},null).success,false);
@@ -10257,7 +10257,7 @@ runTest('Admin analytics endpoint fails closed and requires authorized session',
 });
 
 runTest('Admin analytics aggregates verified attendance once per CNE and skips registration-only rows', () => {
-  const code=codeGsSource.slice(codeGsSource.lastIndexOf('function handleGetCNEAnalytics('));
+  const code=codeGsSource.slice(codeGsSource.lastIndexOf('function cneReportCacheGeneration_('));
   const headers=['CNE_ID','Area','From_Date','To_Date','Duration','Topic','Internal_Resource_Person_IDs','Mode_of_Teaching','Status','Total_Allotted_Staff'];
   const sheetRows=[headers,['CNE-1','ICU','2026-10-01','2026-10-01','01:30:00','Sepsis','RP1','Lecture','Completed',40],['CNE-2','ICU','2026-10-10','2026-10-10','01:00:00','Vitals','RP1','Lecture','Scheduled',40]];
   const participantCanonicalHeaders=['Participant_ID','CNE_ID','Employee_ID','Participant_Name','Participant_Type','Designation','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Response_ID','Post_Test_Answers_JSON','Post_Test_Score','Post_Test_Total','Post_Test_Percentage','Post_Test_Submitted_At','Post_Test_Questions_JSON','Post_Test_Result','Created_At','Created_By'];
@@ -10279,7 +10279,7 @@ runTest('Admin analytics aggregates verified attendance once per CNE and skips r
     if(r>1){readCount++;for(let col=c-1;col<c-1+w;col++)assert.ok(!['Post_Test_Answers_JSON','Post_Test_Questions_JSON'].includes(physicalHeaderOrder[col]),'Analytics must not load answer/question JSON');}
     return Array.from({length:n},(_,ri)=>Array.from({length:w},(_,ci)=>participantGrid[r-1+ri]?.[c-1+ci]??''));
   }})};
-  const readNames=['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage'];
+  const readNames=['Participant_ID','CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage'];
   const physicalReads = readNames.map(h=>physicalHeaderOrder.indexOf(h)).sort((a,b)=>a-b).reduce((state,c,i,all)=>state+(i===0||c!==all[i-1]+1?1:0),0);
   const helperSource=codeGsSource.slice(codeGsSource.indexOf('function cneReadNamedColumns_('),codeGsSource.indexOf('function cneParticipantAttendanceRows_('));
   const ctx={
@@ -10296,6 +10296,7 @@ runTest('Admin analytics aggregates verified attendance once per CNE and skips r
     parseDurationToSeconds:v=>v.split(':').map(Number).reduce((a,b)=>a*60+b),
     normalizeEmpId:s=>String(s||'').toUpperCase(),isExternalParticipantId:s=>String(s).startsWith('EXT'),
     logPerf:()=>{},Date,Math,Object,String,Number,Array,Boolean,isFinite,
+    CacheService:{getScriptCache:()=>({get:()=> 'generation-test',put:()=>{}})},
     Utilities: {DigestAlgorithm: {SHA_256:'SHA_256'}, computeDigest:(_,message)=>Array.from(require('crypto').createHash('sha256').update(message).digest())},
     putToScriptCache:(key,data,ttl)=>{assert.strictEqual(ttl,45);inMemoryAnalyticsCache.set(key,JSON.parse(JSON.stringify(data)));},
     getFromScriptCache:key=>inMemoryAnalyticsCache.get(key)||null
@@ -10311,6 +10312,11 @@ runTest('Admin analytics aggregates verified attendance once per CNE and skips r
   assert.strictEqual(result.data.kpis.resourceHours,1.5);
   assert.strictEqual(result.data.kpis.postTestCount,1);
   assert.strictEqual(result.data.kpis.averagePostTestPercent,80);
+  assert.strictEqual(result.data.kpis.scoredPostTests,1);
+  assert.strictEqual(result.data.kpis.postTestCompletionRate,null,'No verified applicable assessment denominator');
+  assert.strictEqual(result.data.months.length,1);
+  assert.strictEqual(result.data.kpis.internalVisits,2);
+  assert.strictEqual(result.data.kpis.externalVisits,0);
   assert.strictEqual(result.data.employeeRows.length,0,'Employee directory should not be returned on initial overview');
   assert.strictEqual(readCount,physicalReads,'Analytics must read only projected named columns without answer JSON');
   const requestsAfterOverview=readCount;
@@ -10321,7 +10327,14 @@ runTest('Admin analytics aggregates verified attendance once per CNE and skips r
   // A different reporting period must not read unrelated cached employee rows.
   const newPeriod=ctx.handleGetCNEAnalytics({fromDate:'2026-11-01',toDate:'2026-11-30',includeEmployees:true},{role:'ADMIN'});
   assert.strictEqual(newPeriod.data.employeeRows.length,0);
-  assert.strictEqual(readCount,requestsAfterOverview+physicalReads,'Changing dates must trigger a fresh authoritative participant read');
+  assert.strictEqual(readCount,requestsAfterOverview,'An empty completed-session period must skip the participant scan');
+  // Synthetic roster: an eligible non-attendee, later joiner, unknown join date and current posting.
+  ctx.getExecutionRosterData=()=>({byNormId:{E1:{name:'Nurse A',doj:'2020-01-01'},E2:{name:'Nurse B',doj:''},E3:{name:'New employee',doj:'2026-10-10'},E4:{name:'Later employee',doj:'2026-11-01'}},displayData:[['Employee ID','Current Posting'],['E1','ICU'],['E2','ED'],['E3','ICU'],['E4','ED']],colMap:{empCol:0}});
+  const withRoster=ctx.handleGetCNEAnalytics({fromDate:'2026-10-01',toDate:'2026-10-31',includeEmployees:true},{role:'ADMIN'}).data;
+  assert.equal(withRoster.coverage.eligible,3);assert.equal(withRoster.coverage.trained,2);assert.equal(withRoster.coverage.zeroAttendance,1);assert.equal(withRoster.coverage.joinedLater,1);assert.equal(withRoster.coverage.unknownJoining,1);assert.equal(withRoster.coverage.postingAvailable,true);
+  assert.equal(withRoster.employeeRows.find(e=>e.employeeId==='E3').participantHours,0);assert.equal(withRoster.employeeRows.find(e=>e.employeeId==='E2').posting,'ED');
+  assert.equal(readCount,requestsAfterOverview,'Roster merge must reuse cached aggregate');
+
 });
 
 runTest('Stage 3 today-only homepage uses From Date and excludes historical records', () => {
@@ -11767,13 +11780,13 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     const generation=gas.slice(gas.indexOf('function generateAiQuestionsInternal('),gas.indexOf('function cneAiMaterialReadiness_('));
     if(generation.includes('use the approved library') || generation.includes('Retry with the library') || generation.includes('SESSION_CNE]'))throw Error('Library or synthetic evidence in Gemini prompt');
   });
-  focusCheck('Ward-Level CNE Outcome remains Admin-only in Control Center',()=>{
-    const staff=toolbarUi.slice(toolbarUi.indexOf('const mainItems:'),toolbarUi.indexOf('const adminItems:'));
-    const center=toolbarUi.slice(toolbarUi.indexOf('const adminItems:'),toolbarUi.indexOf('const preferenceKey'));
+  focusCheck('Ward-Level CNE Outcome remains Admin-only in Reports & Analysis',()=>{
+    const staff=toolbarUi.slice(toolbarUi.indexOf('const mainItems:'),toolbarUi.indexOf('const reportItems:'));
+    const center=toolbarUi.slice(toolbarUi.indexOf('const reportItems:'),toolbarUi.indexOf('const preferenceKey'));
     if(staff.includes("id: 'admin-ward-level-cne-outcome'"))throw Error('Duplicate outcome tab');
     if(!center.includes("id: 'admin-ward-level-cne-outcome'") ||
        !toolbarUi.includes("const isAdmin = user.role === 'ADMIN'") ||
-       !toolbarUi.includes("if (id === 'admin' && !isAdmin) return null") ||
+       !toolbarUi.includes("if (id !== 'more' && !isAdmin) return null") ||
        !appUi.includes("activeView === 'admin-ward-level-cne-outcome' && user?.role === 'ADMIN'"))throw Error('Outcome admin route lost');
   });
   // Clinical grounding and controlled correction regressions for the IV Cannulation incident.
@@ -12583,7 +12596,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   check('Reports: compact filter controls retain dates, search, generate and print', () => {
     for (const token of ['<FilterBarShell title="Reports & Statistics"', 'id="cne-report-from"', 'id="cne-report-to"',
       'value={draft.fromDate}', 'value={draft.toDate}', 'value={draft.search}',
-      'onClick={validateAndApply}', 'Generate Report']) {
+      'onClick={validateAndApply}', 'Apply dates']) {
       if (!reports.includes(token)) throw Error('Report filter control missing: '+token);
     }
     if (!/onClick=\{\(\)\s*=>\s*window\.print\(\)\}/.test(reports))
@@ -12591,16 +12604,16 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   });
   check('Reports: manual date validation and automatic analytics load still operate', () => {
     for (const token of ['draft.fromDate>draft.toDate',
-      'if(JSON.stringify(next)===JSON.stringify(applied))setReload',
-      'ApiService.getCNEAnalytics({...applied,includeEmployees:false})',
+      'if(!coversReportPeriod(loadedPeriod,next)||(!snapshot&&!busy))setLoadedPeriod(reportFetchPeriod(next));',
+      'ApiService.getCNEAnalytics({...reportFetchPeriod(loadedPeriod),includeEmployees:false as const})',
       '},[appliedKey,reload,sessionKey])', "user.role!=='ADMIN'"]) {
       if (!reports.includes(token)) throw Error('Report lifecycle requirement missing: '+token);
     }
   });
-  check('Reports: existing report sections and employee CSV export are retained', () => {
-    for (const token of ['Overview', 'Participation & Outcomes', 'Training Hours',
-      'Planning Insights', 'exportEmployees', 'CNE_Training_Register_',
-      'ApiService.getCNEAnalytics({...applied,includeEmployees:true})']) {
+  check('Reports: approved two-tab navigation and shared CSV export are retained', () => {
+    for (const token of ['Overview', 'Report Explorer',
+      'downloadReportCsv', 'Employee training register',
+      'ApiService.getCNEAnalytics({...loadedPeriod,includeEmployees:true})']) {
       if (!reports.includes(token)) throw Error('Report content/export missing: '+token);
     }
   });
@@ -16392,7 +16405,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(sidebar.includes('aria-label="Staff Navigation"'));
       assert(sidebar.includes('aria-current={selected') && sidebar.includes('aria-expanded={!collapsed && open}'));
       assert(sidebar.includes("aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}"));
-      assert(sidebar.includes("user.role === 'ADMIN'") && sidebar.includes("if (id === 'admin' && !isAdmin) return null"));
+      assert(sidebar.includes("user.role === 'ADMIN'") && sidebar.includes("if (id !== 'more' && !isAdmin) return null"));
       assert(mobile.includes('aria-label="Mobile navigation"') && mobile.includes('cne-mobile-more-trigger'));
       assert(mobile.includes('aria-current={selected') && mobile.includes('aria-expanded={moreOpen}'));
       assert(mobile.includes("event.key === 'Escape'") && mobile.includes("isAdmin ? ["));
@@ -16531,7 +16544,7 @@ if (selected.length === passed) {
     ['Reports use unified filter bar without changing report generation API semantics', () => {
       assert(files.reports.includes('<FilterBarShell title="Reports & Statistics"'));
       assert(files.reports.includes('onClick={validateAndApply}'));
-      assert(files.reports.includes('ApiService.getCNEAnalytics({...applied,includeEmployees:false})'));
+      assert(files.reports.includes('ApiService.getCNEAnalytics({...reportFetchPeriod(loadedPeriod),includeEmployees:false as const})'));
     }]
   ];
   console.log('\n>>> CNE page filters, Calendar shell, and admin header checks');
@@ -18318,7 +18331,7 @@ const approvedUiCases = [
       assert(nav.includes('const mainItems:') && nav.includes('const moreItems:') && nav.includes('const adminItems:'));
       assert(nav.includes('id={`sidebar-${id}-trigger`}') && nav.includes('aria-expanded={!collapsed && open}'));
       assert(nav.includes('onSelectView(id)') && nav.includes('prefetchRoute(item.id, isAdmin)'));
-      assert(nav.includes("const isAdmin = user.role === 'ADMIN'") && nav.includes("if (id === 'admin' && !isAdmin) return null"));
+      assert(nav.includes("const isAdmin = user.role === 'ADMIN'") && nav.includes("if (id !== 'more' && !isAdmin) return null"));
       assert(nav.includes('cne-sidebar-navigation') && nav.includes('cne-sidebar-toggle'));
     }],
     ['Unified UI: mobile navigation has role-aware More and accessible selection', () => {
@@ -18351,7 +18364,7 @@ const approvedUiCases = [
       assert(nav.includes('title={collapsed ? item.label : undefined}'));
       assert(nav.includes('aria-label={item.label}'));
       assert(nav.includes("if (collapsed) { updateCollapsed(false);"));
-      assert(nav.includes("if (id === 'admin' && !isAdmin) return null"));
+      assert(nav.includes("if (id !== 'more' && !isAdmin) return null"));
       assert(nav.includes("id: 'admin-ward-level-cne-outcome'"));
       assert(app.includes("activeView === 'admin-ward-level-cne-outcome' && user?.role === 'ADMIN'"));
     }],
@@ -19076,6 +19089,204 @@ function runCneInstitutionalMastheadAndStickyTableChecks() {
   }
 }
 runCneInstitutionalMastheadAndStickyTableChecks();
+
+// Reports V2 — approved three-tab structure and behavioral calculation fixtures.
+function runReportsV2Checks(){
+  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const ui=readFileSync(join(ROOT_DIR,'src/components/AdminReports.tsx'),'utf8');
+  const ctx=vm.createContext({console:{log(){},warn(){},error(){}},Date});
+  vm.runInContext(source,ctx);
+  const cases=[]; const check=(name,fn)=>cases.push([name,fn]);
+  check('Reports V2: one two-tab workspace, local group selectors and no duplicate ranking panels',()=>{
+    assert(ui.includes("[['overview','Overview'],['explorer','Report Explorer']]"));
+    for(const label of ['groupBy','dataset','secondary','minAttendance','targetFilter','downloadReportPdf','downloadReportCsv','MonthlyChart','ExplorerChart','Calculation Methods','ExplorerModal'])assert(ui.includes(label));
+    assert(!ui.includes('Session Capacity')&&!ui.includes('Planning Insights')&&!ui.includes('Lowest 20'));
+  });
+  check('Reports V2: verify 5–10 finalized distinct structurally valid text/image questions',()=>{
+    const mk=(id,i,type='TEXT',image='')=>[id,'Q'+i,'Question '+i,'YES','ACTIVE',type,'A','B','C','D','A',image];
+    let questions=Array.from({length:5},(_,i)=>mk('C1',i));
+    ctx.cneReadNamedColumns_=()=>questions;
+    const selected={C1:{status:'Completed'},C2:{status:'Canceled'}},sheet={getLastRow:()=>questions.length+1};
+    const quality={};assert.equal(ctx.cneReportApplicableTests_(sheet,selected,quality).C1,true);assert.equal(quality.unverifiedPostTestSessions,0);
+    questions[4]=mk('C1',4,'IMAGE','abcdefghijklmnopqrstuv');assert.equal(ctx.cneReportApplicableTests_(sheet,selected,quality).C1,true);
+    questions[4]=mk('C1',4,'IMAGE','');assert.equal(ctx.cneReportApplicableTests_(sheet,selected,quality).C1,undefined);assert.equal(quality.unverifiedPostTestSessions,1);
+    questions=Array.from({length:11},(_,i)=>mk('C1',i));assert.equal(ctx.cneReportApplicableTests_(sheet,selected,quality).C1,undefined);
+    questions=Array.from({length:5},(_,i)=>mk('C1',i===4?0:i));assert.equal(ctx.cneReportApplicableTests_(sheet,selected,quality).C1,undefined);
+  });
+  check('Reports V2: complete roster, unknown joining dates, late joiners and unambiguous current posting only',()=>{
+    const roster={byNormId:{A:{name:'A',doj:'2020-01-01'},B:{name:'B',doj:''},C:{name:'C',doj:'2027-01-01'}},displayData:[['Employee ID','Current Posting'],['A','ICU'],['B','ED'],['C','ICU']],colMap:{empCol:0}};
+    ctx.getExecutionRosterData=()=>roster;
+    const historical={employeeId:'D',name:'D',cnesAttended:1,participantHours:2};const attendee={employeeId:'A',name:'A',cnesAttended:1,participantHours:3};
+    const result=ctx.cneReportRoster_([attendee,historical],'2026-12-31');
+    assert.equal(result.coverage.eligible,2);assert.equal(result.coverage.zeroAttendance,1);assert.equal(result.coverage.unknownJoining,1);assert.equal(result.coverage.joinedLater,1);assert.equal(result.coverage.missingFromRoster,1);assert.equal(result.rows.find(r=>r.employeeId==='B').participantHours,0);assert.equal(result.rows.find(r=>r.employeeId==='D').inCoverage,false);assert.equal(result.postings.length,2);
+    roster.displayData[0][1]='Area';assert.equal(ctx.cneReportRoster_([attendee],'2026-12-31').coverage.postingAvailable,false);
+    roster.displayData[0]=['Employee ID','Current Posting','Current Ward'];assert.equal(ctx.cneReportRoster_([attendee],'2026-12-31').coverage.postingAvailable,false);
+  });
+  check('Reports V2: report cache generation rotates only after successful relevant mutation',()=>{
+    let current='old',next=0;ctx.CacheService={getScriptCache:()=>({get:()=>current,put:(key,value)=>{current=value;}})};ctx.Utilities={getUuid:()=>`generation-${++next}`};
+    assert.equal(ctx.cneReportCacheGeneration_(),'old');ctx.cneReportInvalidateAfterMutation_('getCNEAnalytics',{success:true});assert.equal(current,'old');ctx.cneReportInvalidateAfterMutation_('updateCNE',{success:false});assert.equal(current,'old');ctx.cneReportInvalidateAfterMutation_('updateCNE',{success:true});assert.equal(current,'generation-1');
+  });
+  check('Reports V2: duration display supports >24 hours and avoids Date-clock interpretation',()=>{
+    const raw=new Date('1899-12-31T02:00:00Z');assert.equal(ctx.parseDurationToSeconds(ctx.formatDurationValue(raw,'64:00:00')),64*3600);assert.equal(ctx.parseDurationToSeconds(ctx.formatDurationValue(0.0625,'')),5400);
+  });
+  check('Reports V2: CSV export escapes quotes and spreadsheet formula injection',()=>{
+    const require=createRequire(import.meta.url),ts=require('typescript');const module={exports:{}};
+    const js=ts.transpileModule(readFileSync(join(ROOT_DIR,'src/services/reportExports.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    vm.runInNewContext(js,{exports:module.exports,module});const csv=module.exports.reportCsvCell;
+    assert.equal(csv('=1+1'),`"'=1+1"`);assert.equal(csv('  @SUM(A1)'),`"'  @SUM(A1)"`);assert.equal(csv('A"B'),`"A""B"`);assert.equal(csv(-5),'"-5"');
+  });
+  for(const [name,test] of cases){focusedChecks.push({name,test});try{test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}}
+}
+runReportsV2Checks();
+
+// Navigation grouping: execute the actual TSX render functions using a minimal hook/JSX harness.
+function runGroupedNavigationChecks(){
+  const ts=createRequire(import.meta.url)('typescript');
+  const read=file=>readFileSync(join(ROOT_DIR,file),'utf8');
+  const render=(file,name,role,states,activeView='dashboard')=>{
+    let index=0; const updates=[];const jsx=(type,props)=>({type,props:props||{}});
+    const React={useState(initial){const i=index++;const value=i<states.length?states[i]:typeof initial==='function'?initial():initial;return [value,next=>updates.push([i,typeof next==='function'?next(value):next])];},useEffect(){},useRef(){return {current:null};}};
+    const module={exports:{}};
+    const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    vm.runInNewContext(js,{exports:module.exports,module,require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='lucide-react')return new Proxy({},{get:(_,key)=>String(key)});if(id.includes('routePrefetch'))return {prefetchRoute(){}};throw Error(id);},window:{localStorage:{getItem(){return null;},setItem(){}},innerWidth:1440}});
+    const tree=module.exports[name]({user:{employeeId:'E1',name:'Test',role},activeView,onSelectView(){}});
+    const nodes=[];function walk(node){if(Array.isArray(node))return node.forEach(walk);if(node&&typeof node==='object'&&node.props){nodes.push(node);walk(node.props.children);}}walk(tree);return {nodes,updates};
+  };
+  const desktop=(role,group=null,view='dashboard',collapsed=false)=>render('src/components/DesktopSidebar.tsx','DesktopSidebar',role,[collapsed,group],view);
+  const mobile=(role,open=true,view='dashboard')=>render('src/components/MobileBottomNav.tsx','MobileBottomNav',role,[open],view);
+  const ids=r=>r.nodes.map(n=>n.props.id).filter(Boolean);
+  const menuText=r=>r.nodes.filter(n=>n.props.role==='menuitem').map(n=>n.props.children.at(-1));
+  const cases=[
+    ['Grouped navigation: desktop exact order and admin-only groups',()=>{
+      const main=['dashboard','calendar','cne-schedule','my-cne-records','quiz'].map(x=>'sidebar-tab-'+x);
+      for(const role of ['ADMIN','AREA_INCHARGE','EMPLOYEE']){
+        const result=desktop(role,'more');assert.deepEqual(ids(result).filter(x=>x.startsWith('sidebar-tab-')).slice(0,5),main);
+        assert.deepEqual(ids(result).filter(x=>x.startsWith('sidebar-tab-')).slice(5),['sidebar-tab-learning-resources','sidebar-tab-gallery']);
+        assert.equal(ids(result).includes('sidebar-reports-trigger'),role==='ADMIN');assert.equal(ids(result).includes('sidebar-admin-trigger'),role==='ADMIN');
+        for(const group of ['reports','admin'])if(role!=='ADMIN')assert(!ids(desktop(role,group)).some(x=>x.startsWith('sidebar-tab-admin-')));
+      }
+      assert.deepEqual(ids(desktop('ADMIN','reports')).filter(x=>x.startsWith('sidebar-tab-admin-')),['admin-reports','admin-cne-attendance-analysis','admin-ward-level-cne-outcome','admin-deleted-cne-archive'].map(x=>'sidebar-tab-'+x));
+      assert.deepEqual(ids(desktop('ADMIN','admin')).filter(x=>x.startsWith('sidebar-tab-admin-')),['admin-content','admin-roles','admin-system-health'].map(x=>'sidebar-tab-'+x));
+    }],
+    ['Grouped navigation: accordion and collapsed group activation',()=>{
+      const r=desktop('ADMIN','more','admin-reports');const trigger=r.nodes.find(n=>n.props.id==='sidebar-reports-trigger');assert.equal(trigger.props['data-selected'],'true');trigger.props.onClick();assert.equal(r.updates[0][1],'reports');
+      const expanded=desktop('ADMIN','reports');assert(!ids(expanded).includes('sidebar-more-items')&&!ids(expanded).includes('sidebar-admin-items'));
+      const collapsed=desktop('ADMIN',null,'dashboard',true);collapsed.nodes.find(n=>n.props.id==='sidebar-admin-trigger').props.onClick();assert.deepEqual(collapsed.updates,[[0,false],[1,'admin']]);
+    }],
+    ['Grouped navigation: mobile Quiz primary and role-filtered More',()=>{
+      const staff=['My Records','Learning Resources','Class Photos'];const report=['Reports & Statistics','CNE Attendance Analysis','Ward-Level CNE Outcome','Deleted CNE Archive'];const admin=['Admin Content','Roles & Permissions','System Health'];
+      for(const role of ['ADMIN','AREA_INCHARGE','EMPLOYEE']){
+        const r=mobile(role);const buttons=r.nodes.filter(n=>n.type==='nav').flatMap(n=>n.props.children.flat()).filter(n=>n.type==='button');
+        assert.deepEqual(buttons.map(n=>n.props.children[1].props.children),['Home','Calendar','Schedule','Quiz','More']);
+        assert.deepEqual(menuText(r),role==='ADMIN'?[...staff,...report,...admin]:staff);
+      }
+      assert.equal(mobile('ADMIN',false,'admin-roles').nodes.find(n=>n.props.id==='cne-mobile-more-trigger').props['aria-current'],'page');
+      assert.equal(mobile('EMPLOYEE',false,'admin-roles').nodes.find(n=>n.props.id==='cne-mobile-more-trigger').props['aria-current'],undefined);
+    }]
+  ];
+  for(const [name,test] of cases){focusedChecks.push({name,test});try{test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}}
+}
+runGroupedNavigationChecks();
+
+// Reports snapshot: compare the real GAS analytics with browser reductions and exercise actual UI effects.
+async function runReportSnapshotChecks(){
+  const ts=createRequire(import.meta.url)('typescript');
+  const read=file=>readFileSync(join(ROOT_DIR,file),'utf8');
+  function load(file,globals={}){const module={exports:{}};const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;vm.runInNewContext(js,{exports:module.exports,module,...globals});return module.exports;}
+  const local=load('src/services/reportSnapshot.ts'),exports=load('src/services/reportExports.ts');
+  const gas=vm.createContext({console:{log(){},warn(){},error(){}},Date});vm.runInContext(read('Code.gs'),gas);
+  gas.requireAdmin=s=>s?.role==='ADMIN'?null:{success:false};gas.logPerf=()=>{};gas.cneReportCacheGeneration_=()=>'';gas.Utilities={DigestAlgorithm:{SHA_256:'SHA_256'},computeDigest:(_,text)=>Array.from(createRequire(import.meta.url)('node:crypto').createHash('sha256').update(text).digest())};gas.getIndiaTodayString=()=> '2026-12-05';
+  const scheduleHeaders=Array.from(gas.CNE_SHEET_HEADERS.CNE_Schedule),participantHeaders=Array.from(gas.CNE_SHEET_HEADERS.CNE_Participants);
+  const makeRow=(headers,values)=>headers.map(key=>values[key]??'');
+  const schedule=(id,day,topic,area,mode,kind,module,duration,status='Completed',teachers='A;B',external='Guest')=>makeRow(scheduleHeaders,{CNE_ID:id,Topic:topic,Area:area,From_Date:day,Duration:duration,Internal_Resource_Person_IDs:teachers,Mode_of_Teaching:mode,Status:status,CNE_Type:kind,External_Resource_Persons:external,Kayakalp_Module:module});
+  const rows=[schedule('C1','2026-01-05','Infection','ICU','Lecture','CENTRAL','Module B','02:00:00'),schedule('C2','2026-02-10','Safety','ED','Demo','EXTERNAL_OFFSITE','Old module','64:00:00'),schedule('C3','2026-03-05','Infection','ICU','Lecture','WARD_LEVEL','','','Completed','B',''),schedule('C4','2026-03-15','Cancelled','ICU','Lecture','CENTRAL','Module A','01:00:00','Canceled'),schedule('C5','2026-04-15','Pending','ED','Demo','CENTRAL','Module A','01:00:00','Scheduled')];
+  const participant=(id,cid,eid,type='INTERNAL',post='',pct='',marks='',total='',att='ATTENDED',source='MANUAL')=>makeRow(participantHeaders,{Participant_ID:id,CNE_ID:cid,Employee_ID:eid,Participant_Name:eid||'Same name',Participant_Type:type,Attendance_Status:att,Attendance_Source:source,Post_Test_Status:post,Post_Test_Score:marks,Post_Test_Total:total,Post_Test_Percentage:pct});
+  const people=[participant('1','C1','A','INTERNAL','COMPLETED',80,4,5),participant('2','C1','A','INTERNAL','COMPLETED',80,4,5),participant('3','C1','B','INTERNAL','COMPLETED',101,5,5),participant('4','C1','','EXTERNAL'),participant('5','C1','','EXTERNAL'),participant('6','C2','A','INTERNAL','COMPLETED',50,5,10),participant('7','C2','C','INTERNAL'),participant('8','C3','B','INTERNAL'),participant('9','C4','A','INTERNAL','COMPLETED',100,5,5),participant('10','C1','Z','INTERNAL','','','','','PENDING','MANUAL')];
+  const roster={byNormId:{A:{name:'Alpha',doj:'2020-01-01'},B:{name:'Beta',doj:''},C:{name:'Gamma',doj:'2026-02-01'},D:{name:'Delta',doj:'2027-01-01'},E:{name:'Epsilon',doj:'2020-01-01'}},displayData:[['Employee ID','Current Posting'],['A','ICU'],['B','ED'],['C','ICU'],['D','ED'],['E','ED']],colMap:{empCol:0}};
+  const master=[{id:'A',name:'Module A',status:'ACTIVE',displayOrder:1},{id:'B',name:'Module B',status:'ACTIVE',displayOrder:2},{id:'OLD',name:'Old module',status:'INACTIVE',displayOrder:3}];
+  let participantReads=0;
+  gas.getSpreadsheet=()=>({getSheetByName:()=>({})});gas.getHeaderMap=()=>Object.fromEntries(scheduleHeaders.map((h,i)=>[h.toLowerCase().replace(/[^a-z0-9]/g,''),i]));
+  gas.readWardLevelOutcomeScheduleRows_=()=>rows;gas.getOfficerNameMap=()=>({A:'Alpha',B:'Beta',C:'Gamma'});gas.getExecutionRosterData=()=>roster;
+  gas.cneReportApplicableTests_=(_,selected)=>Object.fromEntries(['C1','C2'].filter(id=>selected[id]?.status==='Completed').map(id=>[id,true]));gas.cneParticipantSheet_=()=>({});gas.cneParticipantAllRows_=()=>{participantReads++;return people;};
+  const admin={role:'ADMIN',employeeId:'ADMIN'},period={fromDate:'2026-01-01',toDate:'2026-12-31',search:'',cneType:'',area:'',mode:''};
+  const backend=(p,includeEmployees=false)=>{const result=gas.handleGetCNEAnalytics({...p,includeEmployees},admin);assert.equal(result.success,true);return JSON.parse(JSON.stringify(result.data));};
+  const base=backend(period),register=backend(period,true);
+  const eq=(a,b)=>assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)));
+  const cases=[
+    ['Report snapshot: local filtered KPIs, monthly values, grouped results and teaching credit match GAS',()=>{
+      assert(local.isReportSnapshot(base));assert.equal(base.snapshotRevision.length,64);assert(local.sameReportRevision(base,register));assert(!local.sameReportRevision(base,{...register,snapshotRevision:'different'}));assert.throws(()=>local.selectReportRegister({...register,snapshotRevision:'different'},base),/Report data changed/);assert.equal(base.kpis.uniqueParticipants,3);assert.equal(base.kpis.attendanceVisits,7);assert.equal(base.kpis.resourceHours,132);assert.equal(base.kpis.postTestCount,3);assert.equal(base.kpis.scoredPostTests,2);assert.equal(base.kpis.weightedPostTestPercent,60);assert.equal(base.kpis.postTestEligibleAttendance,6);assert.equal(base.kpis.applicableCompletions,3);assert(base.sessions.every(s=>s.internalKeys.every(id=>Number.isInteger(id))));
+      for(const filter of [{},{area:'ICU'},{mode:'Demo'},{cneType:'CENTRAL'},{search:'infection'},{search:'Alpha'},{fromDate:'2026-02-01',toDate:'2026-02-28'},{fromDate:'2026-08-01',toDate:'2026-08-31'},{area:'ED',search:'Safety'}]){
+        const p={...period,...filter},actual=local.selectReportSnapshot(base,p,'2026-12-05'),expected=backend(p);eq(actual.kpis,expected.kpis);eq(actual.months,expected.months);for(const field of ['types','categories','areas','topics','modes','modules','resourceHours']){const sort=arr=>arr.slice().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));eq(sort(actual[field]),sort(expected[field]));}
+      }
+    }],
+    ['Report snapshot: local employee register, unknown dates, late joiners and roster coverage match GAS',()=>{
+      for(const filter of [{},{area:'ICU'},{mode:'Demo'},{fromDate:'2026-01-01',toDate:'2026-01-31'},{fromDate:'2026-08-01',toDate:'2026-08-31'}]){
+        const p={...period,...filter},data=local.selectReportSnapshot(base,p,'2026-12-05'),actual=local.selectReportRegister(register,data),expected=backend(p,true);eq(actual.coverage,expected.coverage);eq(actual.postings,expected.postings);const fields=['employeeId','cnesAttended','participantHours','unknownDurationCount','postTestCount','scoredPostTests','averageScore','inCoverage'];const project=r=>r.employeeRows.map(e=>fields.map(k=>e[k])).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));eq(project(actual),project(expected));
+      }
+    }],
+    ['Report snapshot: Kayakalp active zero rows, master order, historical names, total and CSV',()=>{
+      const section=local.kayakalpSection(base,master);eq(section.heads,['Module_Name','Number of CNEs','Number of Participants']);eq(section.rows,[['Module A',0,0],['Module B',1,4],['Old module',1,2]]);eq(section.totalRow,['Total',2,6]);assert(exports.reportCsv(section).endsWith('"Total","2","6"'));const empty=local.kayakalpSection(local.selectReportSnapshot(base,{...period,area:'No match'},'2026-12-05'),master);eq(empty.rows,[['Module A',0,0],['Module B',0,0]]);eq(empty.totalRow,['Total',0,0]);assert(local.kayakalpSection(base,null).note.includes('unavailable'));
+    }],
+    ['Report snapshot: no participant scan for empty completed period, admin guard, date coverage',()=>{
+      const before=participantReads;backend({...period,fromDate:'2026-08-01',toDate:'2026-08-31'});assert.equal(participantReads,before);assert.equal(gas.handleGetCNEAnalytics(period,{role:'EMPLOYEE'}).success,false);assert(local.coversReportPeriod(period,{...period,fromDate:'2026-02-01',toDate:'2026-02-28'}));assert(!local.coversReportPeriod(period,{...period,fromDate:'2025-01-01'}));eq(local.reportFetchPeriod({...period,area:'ICU',search:'Test'}),period);
+    }],
+    ['Report Explorer: registry totals, multiple groups and drill-down reconcile without duplicate joins',()=>{
+      const config={dataset:'activity',primary:'type',includeZero:false,participantType:'',employeeSearch:'',minAttendance:'',maxAttendance:'',minHours:'',maxHours:'',target:null,targetFilter:'',source:''};
+      const result=local.buildExplorer(base,register,master,config),val=(scope,id)=>local.explorerMetrics[id].value(scope,null);
+      assert.equal(val(result.total,'cnes'),3);assert.equal(val(result.total,'attendance'),7);assert.equal(val(result.total,'unique'),3);assert.equal(val(result.total,'weighted'),60);assert.equal(val(result.total,'tests'),3);assert.equal(val(result.total,'completion'),50);
+      const dual=local.buildExplorer(base,register,master,{...config,primary:'area',secondary:'month'});assert.equal(val(dual.total,'unique'),3);assert.equal(val(dual.total,'attendance'),7);
+      const icu=dual.rows.find(r=>r.labels[0]==='ICU'&&r.labels[1]==='2026-01');assert.equal(val(icu.scope,'attendance'),4);assert.equal(local.explorerDetail(icu.scope,'attendance','Details').rows.length,4);assert.equal(local.explorerDetail(icu.scope,'unique','Details').rows.length,2);assert.equal(local.explorerDetail(icu.scope,'weighted','Details').rows.length,1);
+      const modules=local.buildExplorer(base,null,master,{...config,primary:'module'});eq(modules.rows.map(r=>[r.labels[0],val(r.scope,'cnes'),val(r.scope,'attendance')]),[['Module A',0,0],['Module B',1,4],['Old module',1,2]]);assert.equal(val(modules.total,'attendance'),6);
+      assert.equal(local.explorerDetail(modules.total,'attendance','Details'),null);assert.equal(local.explorerDetail(modules.total,'cnes','Details').rows.length,2);
+    }],
+    ['Report Explorer: selected-session attendance, external identities, roster and teaching credit reconcile',()=>{
+      const config={dataset:'employees',primary:'employee',includeZero:true,participantType:'',employeeSearch:'',minAttendance:'',maxAttendance:'',minHours:'',maxHours:'',target:4,targetFilter:'',source:''};
+      const result=local.buildExplorer(base,register,master,config),val=(scope,id)=>local.explorerMetrics[id].value(scope,4);
+      const a=result.rows.find(r=>r.scope.people[0]?.employeeId==='A');assert.equal(val(a.scope,'cnes'),2);assert.equal(val(a.scope,'hours'),66);assert.equal(val(a.scope,'weighted'),60);assert.equal(val(a.scope,'attendedPct'),200/3);assert.equal(local.explorerDetail(a.scope,'cnes','A').rows.length,2);assert.equal(local.explorerDetail(a.scope,'attendedPct','A').rows.length,3);
+      assert.equal(val(result.total,'attendance'),7);assert.equal(val(result.total,'identities'),5);assert.equal(val(result.total,'eligible'),4);assert.equal(val(result.total,'zero'),1);assert.equal(val(result.total,'unknownJoining'),1);assert.equal(val(result.total,'coverage'),75);assert.equal(val(result.total,'attendedPct'),null);
+      const only=local.buildExplorer({...base,sessions:base.sessions.filter(s=>s.id==='C1')},register,master,config);const ra=only.rows.find(r=>r.scope.people[0]?.employeeId==='A');assert.equal(val(ra.scope,'cnes'),1);assert.equal(val(ra.scope,'attendedPct'),100);assert.equal(local.explorerDetail(ra.scope,'cnes','A').rows[0][1],'C1');
+      const teaching=local.buildExplorer(base,null,master,{...config,dataset:'resources',primary:'resourceType'});assert.equal(val(teaching.total,'teaching'),198);assert.equal(val(teaching.total,'cnes'),3);assert.equal(local.explorerDetail(teaching.total,'teaching','Teaching').rows.length,7);
+    }],
+    ['Report Explorer: compact register cache reconstructs visits and avoids participant rescans',()=>{
+      const previousGeneration=gas.cneReportCacheGeneration_,previousPut=gas.putToScriptCache,previousGet=gas.getFromScriptCache;let stored=null;
+      try{gas.cneReportCacheGeneration_=()=> 'test-generation';gas.putToScriptCache=(key,v)=>{stored={key,value:JSON.parse(JSON.stringify(v))};};gas.getFromScriptCache=key=>stored?.key===key?stored.value:null;
+      const fresh=backend(period);const before=participantReads;const cached=backend(period,true);assert.equal(participantReads,before);assert(local.sameReportRevision(fresh,cached));assert(local.hasReportAttendance(cached));assert.equal(local.decodeReportAttendance(cached).length,7);eq(cached.employeeRows,register.employeeRows);eq(local.decodeReportAttendance(cached),local.decodeReportAttendance(register));assert(Array.isArray(stored.value.employeePacked));assert(Array.isArray(stored.value.attendancePacked));assert(!local.sameReportRevision({...fresh,snapshotRevision:''},{...cached,snapshotRevision:''}));
+      }finally{gas.cneReportCacheGeneration_=previousGeneration;gas.putToScriptCache=previousPut;gas.getFromScriptCache=previousGet;}
+    }],
+    ['Report Explorer: actual controls select columns, switch grouping, open exact details and select chart measures locally',()=>{
+      let index=0,hooks=[];const React={useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(){}};
+      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
+      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);
+      let nodes=[],dataset='activity',detailRequests=0,details=null;const props=()=>({data:base,reg:details,master,period,printing:false,dataset,setDataset:v=>{dataset=v;},requestDetails:()=>{detailRequests++;},registerNotice:null,masterBusy:false,refreshed:'Fixture'});
+      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);walk(n.props.children);}};walk(tree);};const render=()=>{index=0;collect(ui.ReportExplorer(props()));};
+      const find=fn=>{const n=nodes.find(fn);assert(n,'Missing Report Explorer control');return n;};const choose=(label,value)=>{find(n=>n.type==='select'&&n.props['aria-label']===label).props.onChange({target:{value}});render();};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);
+      render();choose('Group by','module');assert(nodes.some(n=>n.type==='th'&&flatten(n).includes('Module_Name')));find(n=>n.type==='button'&&flatten(n).includes('Columns (')).props.onClick();render();
+      const checkbox=find(n=>n.type==='label'&&flatten(n).includes('Number of Participants')&&n.props.children);const input=checkbox.props.children.find(n=>n?.type==='input');assert(input.props.checked);input.props.onChange({target:{checked:false}});render();assert(!nodes.some(n=>n.type==='th'&&flatten(n).includes('Number of Participants')));const chart=()=>find(n=>typeof n.type==='function'&&n.type.name==='ExplorerChart');eq(chart().props.ids,['cnes']);
+      find(n=>n.type==='button'&&n.props['aria-label']==='View Number of CNEs for Module B').props.onClick();render();const modal=()=>find(n=>typeof n.type==='function'&&n.type.name==='ExplorerModal');assert.equal(modal().props.section.rows.length,1);assert.equal(modal().props.section.rows[0][1],'C1');assert.equal(detailRequests,0);modal().props.onClose();render();
+      // The attendance preset selects the on-demand dataset; already loaded details are then reused.
+      details=local.selectReportRegister(register,base);choose('Report preset','Attendance Analysis');assert.equal(dataset,'employees');const a=find(n=>n.type==='button'&&n.props['aria-label']?.startsWith('View CNEs Attended for Alpha'));assert.equal(flatten(a),'2');a.props.onClick();render();assert.equal(modal().props.section.rows.length,2);assert.equal(detailRequests,0);modal().props.onClose();render();button('Attendance matrix').props.onClick();render();assert(nodes.some(n=>n.type==='th'&&flatten(n).includes('C1')));assert(nodes.some(n=>n.type==='button'&&flatten(n)==='Excel'));eq(chart().props.ids,['attendance']);
+      const chartProps=chart().props;hooks=[];index=0;collect(ui.ExplorerChart(chartProps));assert(nodes.some(n=>n.type==='span'&&/Suggested:\s+Horizontal bar chart/.test(flatten(n))));assert(nodes.some(n=>n.type==='button'&&n.props.title?.includes('CNEs Attended')));
+      const xml=exports.reportExcelXml([{title:'Test',heads:['A','B'],rows:[['=1+1',2]]}]);assert(xml.includes('&apos;=1+1'));assert(xml.includes('ss:Type="Number">2'));
+    }],
+    ['Report snapshot: actual UI local filter/group/date changes and prior toggles make no extra requests',async()=>{
+      let hookIndex=0;const hooks=[],queue=[],calls=[];const depsEqual=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
+      const React={useState(initial){const i=hookIndex++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(initial){const i=hookIndex++;if(!hooks[i])hooks[i]={current:initial};return hooks[i];},useMemo(fn,deps){const i=hookIndex++;if(!hooks[i]||!depsEqual(hooks[i].deps,deps))hooks[i]={deps,value:fn()};return hooks[i].value;},useEffect(fn,deps){const i=hookIndex++;if(!hooks[i]||!depsEqual(hooks[i].deps,deps)){const old=hooks[i];hooks[i]={deps};queue.push(()=>{old?.cleanup?.();hooks[i].cleanup=fn();});}}};
+      const ApiService={getCNEAnalytics(p){calls.push(['analytics',p]);return Promise.resolve({success:true,data:p.includeEmployees?register:p.fromDate.startsWith('2025')?{...base,period:local.reportFetchPeriod(p),sessions:[],resourceHours:[]}:base});},getKayakalpModules(){calls.push(['master']);return Promise.resolve({success:true,data:master});},invalidateCache(){calls.push(['invalidate']);}};
+      const jsx=(type,props)=>({type,props:props||{}});const component=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}}).AdminReports;
+      let nodes=[];const render=()=>{hookIndex=0;nodes=[];const tree=component({user:{employeeId:'ADMIN',role:'ADMIN',token:'token'}});function walk(n){if(Array.isArray(n))return n.forEach(walk);if(n&&typeof n==='object'&&n.props){nodes.push(n);walk(n.props.children);}}walk(tree);while(queue.length)queue.shift()();};const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));render();await new Promise(resolve=>setImmediate(resolve));render();};
+      const find=fn=>{const n=nodes.find(fn);assert(n,'Expected UI control');return n;};const change=(label,value)=>{find(n=>n.props['aria-label']===label).props.onChange({target:{value}});render();};const click=text=>{find(n=>n.type==='button'&&n.props.children===text).props.onClick();render();};
+      render();await flush();assert.equal(calls.length,2);assert.equal(calls[0][0],'master');assert.equal(calls[1][1].search,'');
+      change('CNE type','CENTRAL');change('CNE area','ICU');change('Teaching mode','Lecture');change('Search CNE','Infection');click('Report Explorer');const explorer=()=>find(n=>typeof n.type==='function'&&n.type.name==='ReportExplorer');assert.equal(explorer().props.dataset,'activity');render();assert.equal(calls.length,2);
+      find(n=>n.props.id==='cne-report-to').props.onChange('2026-01-31');render();click('Apply dates');await flush();assert.equal(calls.length,2);
+      explorer().props.setDataset('employees');await flush();assert.equal(calls.filter(c=>c[0]==='analytics').length,2);change('Search CNE','');await flush();assert.equal(calls.length,3);
+      click('Overview');const chart=()=>find(n=>typeof n.type==='function'&&n.type.name==='MonthlyChart');await chart().props.onCompare();await flush();assert.equal(calls.length,4);chart().props.onClear();render();await chart().props.onCompare();await flush();assert.equal(calls.length,4);
+      find(n=>n.props.id==='cne-report-from').props.onChange('2025-01-01');render();find(n=>n.props.id==='cne-report-to').props.onChange('2025-12-31');render();click('Apply dates');await flush();assert.equal(calls.length,5);assert.equal(calls[4][1].fromDate,'2025-01-01');assert.equal(calls[4][1].area,'');
+    }]
+  ];
+  for(const [name,test] of cases){focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}}
+}
+await runReportSnapshotChecks();
+
 
 if (focusedChecks.length) console.log(`Focused regression checks: ${focusedPassed}/${focusedChecks.length} passed`);
 if (passed === selected.length && focusedPassed === focusedChecks.length && !wantedSuite) {

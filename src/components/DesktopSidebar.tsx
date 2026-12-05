@@ -22,20 +22,22 @@ const mainItems: SidebarItem[] = [
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'cne-schedule', label: 'CNE Schedule', icon: ClipboardList },
   { id: 'my-cne-records', label: 'My Records', icon: Award },
-  { id: 'learning-resources', label: 'Learning', icon: BookOpen }
+  { id: 'quiz', label: 'Quiz & Clinical Learning', icon: ClipboardCheck }
 ];
 const moreItems: SidebarItem[] = [
-  { id: 'quiz', label: 'Quiz & Clinical Learning', icon: ClipboardCheck },
+  { id: 'learning-resources', label: 'Learning Resources', icon: BookOpen },
   { id: 'gallery', label: 'Class Photos', icon: Images }
 ];
-const adminItems: SidebarItem[] = [
+const reportItems: SidebarItem[] = [
   { id: 'admin-reports', label: 'Reports & Statistics', icon: BarChart3 },
   { id: 'admin-cne-attendance-analysis', label: 'CNE Attendance Analysis', icon: UsersRound },
-  { id: 'admin-deleted-cne-archive', label: 'Deleted CNE Archive', icon: Archive },
+  { id: 'admin-ward-level-cne-outcome', label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet },
+  { id: 'admin-deleted-cne-archive', label: 'Deleted CNE Archive', icon: Archive }
+];
+const adminItems: SidebarItem[] = [
   { id: 'admin-content', label: 'Admin Content', icon: FileText },
   { id: 'admin-roles', label: 'Roles & Permissions', icon: ShieldCheck },
-  { id: 'admin-system-health', label: 'System Health', icon: Activity },
-  { id: 'admin-ward-level-cne-outcome', label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet }
+  { id: 'admin-system-health', label: 'System Health', icon: Activity }
 ];
 const preferenceKey = 'cne.desktopSidebar.collapsed.v1';
 
@@ -51,7 +53,7 @@ function readCollapsedPreference(): boolean {
   }
 }
 
-/** Desktop-only, sticky and width-aware navigation. MobileBottomNav remains unchanged.
+/** Desktop-only, sticky and width-aware navigation. One accordion group at a time.
  * Clicking a closed group while collapsed expands the sidebar so its links stay
  * keyboard- and touch-accessible; no offscreen or hover-only flyouts are required.
  */
@@ -60,24 +62,29 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 }) => {
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsedPreference);
   const isAdmin = user.role === 'ADMIN';
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  type GroupId = 'more' | 'reports' | 'admin';
+  const [openGroup, setOpenGroup] = useState<GroupId | null>(null);
   const moreSelected = moreItems.some(item => item.id === activeView);
-  const adminSelected = adminItems.some(item => item.id === activeView) ||
-    activeView === 'admin-areas' || activeView === 'admin-teaching-modes';
+  const reportSelected = isAdmin && reportItems.some(item => item.id === activeView);
+  const adminSelected = isAdmin && (adminItems.some(item => item.id === activeView) ||
+    activeView === 'admin-areas' || activeView === 'admin-teaching-modes');
 
   const updateCollapsed = (value: boolean) => {
     setCollapsed(value);
     try { window.localStorage.setItem(preferenceKey, String(value)); } catch { /* storage unavailable */ }
   };
-  useEffect(() => { if (moreSelected) setMoreOpen(true); }, [moreSelected]);
-  useEffect(() => { if (adminSelected) setAdminOpen(true); }, [adminSelected]);
+  const selectedGroup: GroupId | null = moreSelected ? 'more' : reportSelected ? 'reports' : adminSelected ? 'admin' : null;
+  useEffect(() => { setOpenGroup(selectedGroup); }, [activeView, selectedGroup, user.employeeId, isAdmin]);
 
   const toggleCollapsed = () => {
-    if (!collapsed) { setMoreOpen(false); setAdminOpen(false); }
+    if (collapsed) setOpenGroup(selectedGroup);
+    else setOpenGroup(null);
     updateCollapsed(!collapsed);
   };
-  const choose = (id: ViewMode) => onSelectView(id);
+  const choose = (id: ViewMode) => {
+    if (mainItems.some(item => item.id === id)) setOpenGroup(null);
+    onSelectView(id);
+  };
   const renderItem = (item: SidebarItem, nested = false) => {
     const Icon = item.icon;
     const selected = activeView === item.id ||
@@ -97,14 +104,15 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
       </button>
     );
   };
-  const renderGroup = (id: 'more' | 'admin') => {
-    if (id === 'admin' && !isAdmin) return null;
+  const renderGroup = (id: GroupId) => {
+    if (id !== 'more' && !isAdmin) return null;
     const admin = id === 'admin';
-    const open = admin ? adminOpen : moreOpen;
-    const selected = admin ? adminSelected : moreSelected;
-    const GroupIcon = admin ? ShieldCheck : MoreHorizontal;
-    const groupName = admin ? 'Admin' : 'More';
-    const children = admin ? adminItems : moreItems;
+    const reports = id === 'reports';
+    const open = openGroup === id;
+    const selected = selectedGroup === id;
+    const GroupIcon = admin ? ShieldCheck : reports ? BarChart3 : MoreHorizontal;
+    const groupName = admin ? 'Administration' : reports ? 'Reports & Analysis' : 'More';
+    const children = admin ? adminItems : reports ? reportItems : moreItems;
     return (
       <div className="min-w-0">
         <button type="button" id={`sidebar-${id}-trigger`}
@@ -113,8 +121,8 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           data-admin={admin ? 'true' : 'false'} data-selected={selected ? 'true' : 'false'}
           aria-controls={`sidebar-${id}-items`}
           onClick={() => {
-            if (collapsed) { updateCollapsed(false); admin ? setAdminOpen(true) : setMoreOpen(true); }
-            else admin ? setAdminOpen(value => !value) : setMoreOpen(value => !value);
+            if (collapsed) { updateCollapsed(false); setOpenGroup(id); }
+            else setOpenGroup(value => value === id ? null : id);
           }}
           className={`cne-sidebar-group flex min-h-11 w-full items-center rounded-xl text-left transition-colors ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} ${selected ? 'font-semibold' : 'font-medium'}`}>
           <GroupIcon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
@@ -150,7 +158,10 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         className="cne-scroll-panel min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-2 py-2">
         {mainItems.map(item => renderItem(item))}
         {renderGroup('more')}
-        {isAdmin && <div className="cne-sidebar-divider my-2 border-t pt-2">{renderGroup('admin')}</div>}
+        {isAdmin && <div className="cne-sidebar-divider my-2 space-y-1 border-t pt-2">
+          {renderGroup('reports')}
+          {renderGroup('admin')}
+        </div>}
       </nav>
       <div className="cne-sidebar-divider shrink-0 border-t px-2 py-2">
         <div className={`cne-sidebar-profile mb-2 flex min-w-0 items-center rounded-xl py-2 ${collapsed ? 'justify-center px-1' : 'gap-2 px-2'}`}>
