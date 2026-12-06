@@ -1,7 +1,7 @@
 /**
  * Google Apps Script Source Export
- * Authoritative source: Code.gs
- * This file is automatically synchronized from Code.gs
+ * Authoritative sources: Code.gs + Reports.gs
+ * This file is automatically synchronized from Code.gs + Reports.gs
  */
 export const APPS_SCRIPT_SOURCE_CODE = `/**
  * ============================================================================

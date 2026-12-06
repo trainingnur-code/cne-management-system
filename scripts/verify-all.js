@@ -27,13 +27,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
+import { readAppsScriptSource } from './apps-script-source.cjs';
 
 
 // Integrated Gemini material-indexing and six-model retry regression checks.
 function runGeminiMaterialReviewChecks() {
   const fs = { readFileSync };
   /** Behavioral smoke tests for automatic Gemini CNE Material_Index review. */
-  const gas=fs.readFileSync(new URL('../Code.gs',import.meta.url),'utf8');
+  const gas=readAppsScriptSource();
   const fragment=gas.slice(gas.indexOf('/**\n * Automatic source review, NEVER'),gas.indexOf('function handleListNursingReferenceResources('));
   assert(fragment.includes('function handleGeminiMaterialTextBatch('),'AI review handlers missing');
   const headers={
@@ -157,7 +158,7 @@ function runGeminiModelRotationChecks() {
   /** Behavioral tests for each CNE generation stage, under the six-model free-tier
    * opt-in configuration. All requests are mocks; no Gemini calls are made.
    */
-  const code=readFileSync(new URL('../Code.gs',import.meta.url),'utf8');
+  const code=readAppsScriptSource();
   const fragment=code.slice(code.indexOf('function cneAiReadJsonResponse_('),code.indexOf('/** Exact server-owned quote spans.'));
   const models=['gemini-3.8-flash','gemini-3.6-flash','gemini-3-flash','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
   const props=Object.fromEntries(models.map((name,i)=>['GEMINI_MODEL_'+(i+1),name]));
@@ -214,7 +215,7 @@ function runGeminiModelRotationChecks() {
 }
 
 function runCnePostTestV21Checks() {
-  const code=readFileSync(new URL('../Code.gs',import.meta.url),'utf8');
+  const code=readAppsScriptSource();
   const ctx={console,Date,Math,JSON};vm.createContext(ctx);vm.runInContext(code,ctx,{timeout:20000});
   const full=ctx.cneAiSharedClinicalPolicy_(),plan=ctx.cneAiSharedClinicalPolicy_('BLUEPRINT'),key=ctx.cneAiSharedClinicalPolicy_(true);
   assert(full.includes('V2.1')&&full.includes('SINGLE_SELECT')&&full.includes('A:, B:, C:, D:'));
@@ -248,7 +249,7 @@ const SCRIPT_URL = pathToFileURL(join(SCRIPT_DIR, 'verify-all.js')).href;
 // Focused checks retain their original assertions, fixture data and names.
 function createHybridChecks() {
   const ROOT=ROOT_DIR;
-  const gas=readFileSync(join(ROOT,'Code.gs'),'utf8');
+  const gas=readAppsScriptSource();
   const TYPES=readFileSync(join(ROOT,'src/types.ts'),'utf8');
   const MODAL=readFileSync(join(ROOT,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
 /** Smart Hybrid behavioral checks. No Google Sheets or Gemini network calls. */
@@ -859,7 +860,7 @@ function createDropdownRetryChecks() {
 const get = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const init = get('src/services/initialData.ts');
 const api = get('src/services/api.ts');
-const gas = get('Code.gs');
+const gas = readAppsScriptSource();
 const mirror = get('src/backend/googleAppsScript.ts');
 const central = get('src/components/CNESchedule.tsx');
 const ward = get('src/components/cne/WardMultiSelect.tsx');
@@ -1462,7 +1463,7 @@ const suites = [
     originalFilename: "verify-security-and-access.js",
     mode: "module",
     expectedChecks: 30,
-    sha256: "d4abd05d1f97bc9dbf7a477562cf9e3266f46fd815d940e78d3ad009c43f1d52",
+    sha256: "995a0a9a25eea023c5f76a0242484240aeb74a0a7401e6093cd8ab50747be167",
     source: `/**
  * Security & Access Verification Suite
  *
@@ -1486,7 +1487,7 @@ console.log('========================================================');
 console.log('Security & Access Verification');
 console.log('========================================================\\n');
 
-const codeGs = fs.readFileSync('Code.gs', 'utf8');
+const codeGs = readAppsScriptSource();
 const backendGs = fs.readFileSync('src/backend/googleAppsScript.ts', 'utf8');
 const cneSchedule = fs.readFileSync('src/components/CNESchedule.tsx', 'utf8');
 const appTs = fs.readFileSync('src/App.tsx', 'utf8');
@@ -2841,7 +2842,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-workflows.js",
     mode: "module",
     expectedChecks: 76,
-    sha256: "520e29d0462730c313fa215ac6fa46b2b6e4874a544999d6397394aeea994acd",
+    sha256: "6a63a17a198ce7c27acb4c4e4e18220c39ed02305bc8b3f06c9ddd8204aacab4",
     source: `/**
  * CNE Business Workflows & Schema Verification Suite
  *
@@ -2863,7 +2864,7 @@ console.log('========================================================');
 console.log('CNE Workflows & Schema Verification');
 console.log('========================================================\\n');
 
-const codeGs = fs.readFileSync('Code.gs', 'utf8');
+const codeGs = readAppsScriptSource();
 const backendGs = fs.readFileSync('src/backend/googleAppsScript.ts', 'utf8');
 const apiTs = fs.readFileSync('src/services/api.ts', 'utf8');
 const cneScheduleTs = fs.readFileSync('src/components/CNESchedule.tsx', 'utf8');
@@ -4302,7 +4303,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-pdf-resources-and-indexing.js",
     mode: "module",
     expectedChecks: 17,
-    sha256: "31c1f56b001f1a7fbbce62b05ab0294c097c410335ba7241049a0f4326fbdf53",
+    sha256: "ef7892aba4b5c1c45ecf718bd60ea99701668f74b943ef33d84f91cd0f1b060a",
     source: `/**
  * PDF Learning Resources, Reference Library & Indexing Verification Suite
  *
@@ -4325,7 +4326,7 @@ console.log('========================================================');
 console.log('PDF Resources, Indexing & Clinical Evidence Verification');
 console.log('========================================================\\n');
 
-const codeGs = fs.readFileSync('Code.gs', 'utf8');
+const codeGs = readAppsScriptSource();
 const backendGs = fs.readFileSync('src/backend/googleAppsScript.ts', 'utf8');
 const addResourceModalTs = fs.readFileSync('src/components/cne/AddResourceModal.tsx', 'utf8');
 const learningResPageTs = fs.readFileSync('src/components/cne/LearningResourcesPage.tsx', 'utf8');
@@ -4834,7 +4835,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "e86a0f4f91891eddc61e13217d739631e68980c9105a41832154c27ed4506329",
+    sha256: "bd1d1d230ae3991618372ee2bc8e5d6a60c5cffda4767a3b5336c7e14f9919f1",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -4880,7 +4881,7 @@ function runTest(name, fn) {
 }
 
 // Read core source files
-const codeGs = fs.readFileSync('Code.gs', 'utf8');
+const codeGs = readAppsScriptSource();
 const backendGs = fs.readFileSync('src/backend/googleAppsScript.ts', 'utf8');
 const apiTs = fs.readFileSync('src/services/api.ts', 'utf8');
 const typesTs = fs.readFileSync('src/types.ts', 'utf8');
@@ -4988,8 +4989,8 @@ runTest('Code.gs synchronized with TypeScript mirror', () => {
 
   const expectedMirrorContent = \`/**
  * Google Apps Script Source Export
- * Authoritative source: Code.gs
- * This file is automatically synchronized from Code.gs
+ * Authoritative sources: Code.gs + Reports.gs
+ * This file is automatically synchronized from Code.gs + Reports.gs
  */
 export const APPS_SCRIPT_SOURCE_CODE = \\\`\${escaped}\\\`;
 
@@ -5401,6 +5402,8 @@ runTest('Critical file existence (canonical repository paths)', () => {
     'src/components/cne/ConfirmDatePicker.tsx',
     'src/services/api.ts',
     'Code.gs',
+    'Reports.gs',
+    'scripts/apps-script-source.cjs',
     'src/backend/googleAppsScript.ts'
   ];
 
@@ -6339,7 +6342,7 @@ process.exit(0);
     originalFilename: "verify-delete-cne-behavior.js",
     mode: "module",
     expectedChecks: 38,
-    sha256: "f46cff694e51acd89b4d7bc48a4dda2bdcf1ce76a021425f4c40b9b19a3b082d",
+    sha256: "6190be717f53e279eda95895227661616ad653539fb7d22f25677375d0a6affe",
     source: `/**
  * ============================================================================
  * EXECUTABLE BEHAVIORAL TEST SUITE: Delete CNE Data Integrity & Concurrency
@@ -6673,7 +6676,7 @@ function createFreshTestEnvironment() {
   };
 
   // Load and execute Code.gs in the VM context
-  const codeGsSource = fs.readFileSync(path.join(rootDir, 'Code.gs'), 'utf8');
+  const codeGsSource = readAppsScriptSource();
   vm.createContext(sandbox);
   vm.runInContext(codeGsSource, sandbox);
 
@@ -7731,7 +7734,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-interest.js",
     mode: "module",
     expectedChecks: 47,
-    sha256: "ae783c53e56e7bb49d228d63019f31f743ebbe5707d62c560f706fab6e21f4bc",
+    sha256: "45146413ef1327159b94eb82bd0b607c245e5088265857c5baeebe709319a278",
     source: `/**
  * ============================================================================
  * EXECUTABLE BEHAVIORAL TEST SUITE: CNE Expression of Interest (Phase 1)
@@ -8255,7 +8258,7 @@ function createFreshTestEnvironment() {
     }
   };
 
-  const codeGsSource = fs.readFileSync(path.join(rootDir, 'Code.gs'), 'utf8');
+  const codeGsSource = readAppsScriptSource();
   vm.createContext(sandbox);
   vm.runInContext(codeGsSource, sandbox);
 
@@ -9251,7 +9254,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
     expectedChecks: 40,
-    sha256: "3e7e5b0d8b4a0ffe2b340e0218d805ac72d45f0007d4b76db4160e3d4cfc62f0",
+    sha256: "508a781ac9bf4278a09d789e2294ef749c572c999f9b61f7b29d7347402d2725",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -9277,7 +9280,7 @@ console.log('   CNE READ PERFORMANCE & BOUNDED QUERY VERIFICATION SUITE');
 console.log('================================================================\\n');
 
 const rootDir = path.resolve(__dirname, '..');
-const codeGsSource = fs.readFileSync(path.join(rootDir, 'Code.gs'), 'utf8');
+const codeGsSource = readAppsScriptSource();
 const cneScheduleSource = fs.readFileSync(path.join(rootDir, 'src/components/CNESchedule.tsx'), 'utf8');
 
 let totalTests = 0;
@@ -10914,9 +10917,11 @@ function runSuite(suite) {
   // Give embedded ESM tests their original scripts/ directory identity so
   // fileURLToPath(import.meta.url) still resolves to this project's root.
   const source = suite.mode === 'module'
-    ? `const __CNE_SUITE_IMPORT_META_URL = ${JSON.stringify(SCRIPT_URL)};\n` +
+    ? `import __cneBackendSource from ${JSON.stringify(pathToFileURL(join(SCRIPT_DIR, 'apps-script-source.cjs')).href)};\nconst { readAppsScriptSource } = __cneBackendSource;\n` +
+      `const __CNE_SUITE_IMPORT_META_URL = ${JSON.stringify(SCRIPT_URL)};\n` +
       suite.source.replaceAll('import.meta.url', '__CNE_SUITE_IMPORT_META_URL')
-    : `var __dirname = ${JSON.stringify(SCRIPT_DIR)};\n` +
+    : `const { readAppsScriptSource } = require(${JSON.stringify(join(SCRIPT_DIR, 'apps-script-source.cjs'))});\n` +
+      `var __dirname = ${JSON.stringify(SCRIPT_DIR)};\n` +
       `var __filename = ${JSON.stringify(join(SCRIPT_DIR, 'verify-all.js'))};\n` +
       suite.source;
 
@@ -10945,7 +10950,7 @@ async function runPerformanceFirstChecks() {
   };
   let passed=0;
   const test=async(name,fn)=>{await fn();passed++;console.log('PASS: '+name);};
-  const gas=read('Code.gs');
+  const gas=readAppsScriptSource();
   const ctx={console,ContentService:{MimeType:{JSON:'JSON'},createTextOutput:body=>({body,setMimeType(){return this;}})}};
   vm.createContext(ctx);vm.runInContext(gas,ctx,{timeout:12000});
   let routerCalls=0;
@@ -11296,7 +11301,7 @@ async function runAuthenticationV2Checks() {
       computeHmacSha256Signature:(m,k)=>Array.from(createHmac('sha256',k).update(m).digest()),
       base64EncodeWebSafe:v=>Buffer.from(v,'utf8').toString('base64url'),base64DecodeWebSafe:v=>Array.from(Buffer.from(v,'base64url')),newBlob:v=>({getDataAsString:()=>Buffer.from(v).toString('utf8')})},
     LockService:{getScriptLock:()=>({waitLock(){assert(!lockHeld);lockHeld=true;},releaseLock(){assert(lockHeld);lockHeld=false;}})},Logger:{log:()=>{}}};
-  vm.createContext(ctx);vm.runInContext(readFileSync(join(ROOT_DIR,'Code.gs'),'utf8'),ctx);
+  vm.createContext(ctx);vm.runInContext(readAppsScriptSource(),ctx);
   ctx.logPerf=()=>{};ctx.logAuditAction=()=>{};
   const denied=()=>{sheetReads++;throw new Error('Unexpected authentication sheet read');};
   ctx.getAuthCredentialRecord=denied;ctx.getUserRoleInfo=denied;ctx.findOfficerByIdFresh_=denied;
@@ -11339,7 +11344,7 @@ async function runAuthenticationV2Checks() {
   check('Unsupported stored password requires OTP reset without hashing, lockout increment or migration writes',()=>{const before=writes;live.passwordHash=oldHash;const saved=ctx.cneVerifyPassword_;try{ctx.cneVerifyPassword_=()=>{throw new Error('Unsupported credential must not hash');};const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert.equal(r.errorCode,'PASSWORD_NOT_SET');assert.equal(writes,before);assert.equal(live.passwordHash,oldHash);live.accountStatus='INACTIVE';assert.equal(ctx.handleLogin({employeeId:'E1',password:'Oldpass123'}).errorCode,'ACCOUNT_INACTIVE');}finally{ctx.cneVerifyPassword_=saved;live.passwordHash=native;live.accountStatus='ACTIVE';} });
   check('Five failures still lock an account for fifteen minutes',()=>{for(let i=0;i<5;i++){const r=ctx.handleLogin({employeeId:'E1',password:'Wrong'});assert.equal(r.errorCode,i===4?'RATE_LIMITED':'INVALID_CREDENTIALS');}assert.equal(live.failedLoginCount,5);assert(new Date(live.lockedUntil).getTime()>Date.now());ctx.cneVerifyPassword_=()=>{throw new Error('Locked account must not hash');};assert.equal(ctx.handleLogin({employeeId:'E1',password:'Oldpass123'}).errorCode,'RATE_LIMITED');});
   check('Credential change during outside-lock password verification prevents stale login',()=>{live.lockedUntil='';live.failedLoginCount=0;ctx.cneVerifyPassword_=()=>{assert(!lockHeld);live.passwordVersion++;return true;};const r=ctx.handleLogin({employeeId:'E1',password:'Oldpass123'});assert.equal(r.errorCode,'AUTH_STATE_CHANGED');});
-  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');const app=readFileSync(join(ROOT_DIR,'src/App.tsx'),'utf8');
+  const source=readAppsScriptSource();const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');const app=readFileSync(join(ROOT_DIR,'src/App.tsx'),'utf8');
   check('Password change, OTP setup and admin reset revoke before credential writes; role mutations revoke affected employee',()=>{const part=(a,b)=>source.slice(source.indexOf('function '+a+'('),source.indexOf('function '+b+'('));assert(part('upsertPasswordCredential','handleLogin').includes("cneRevokeLoginSessions_('EMPLOYEE',cleanId,null)"));assert(part('handleChangePassword','getOtpChallengeById').includes('upsertPasswordCredential(empId, newPassword, prepared)'));assert(part('handleSetPasswordWithOtp','handleAdminResetPassword').includes('upsertPasswordCredential(employeeId, newPassword, prepared)'));assert(part('handleAdminResetPassword','handleGetAreas').includes("cneRevokeLoginSessions_('EMPLOYEE',targetEmpId,null)"));assert(part('handleUpdateRole','removeScriptCacheEntry_').includes("cneRevokeLoginSessions_('EMPLOYEE',employeeId,null)"));});
   check('Frontend synchronizes storage logout and invalid responses without adding network polling',()=>{assert(app.includes("window.addEventListener('storage', onStorage)"));assert(app.includes('CNE_SESSION_CHANGED_EVENT'));assert(api.includes("this.executeAction('logoutSession')"));assert(api.includes('this.getSessionUser()?.token !== session.token'));assert(api.includes('clearSessionMemory()'));});
   console.log(`AUTHENTICATION V2 CHECKS: ${count}/${count} PASS; full-cost local PBKDF2 ${elapsed} ms (not Apps Script)`);
@@ -11352,7 +11357,7 @@ const CNE_NOBLE_END = '  // CNE_NOBLE_BUNDLE_END_V21';
 const CNE_NOBLE_DIGEST = '63192fdca7ef78be2c1927e47a9a4bd6cc373f1e0ed6e6de58be472b5bf93270';
 const CNE_NOBLE_INTEGRITY = 'sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==';
 function runAuthenticationV21Checks() {
-  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const source=readAppsScriptSource();
   const ctx=vm.createContext({console,Date,PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==='PASSWORD_PEPPER'?'V21_TEST_PEPPER':null})},Utilities:{computeHmacSha256Signature:(m,k)=>Array.from(createHmac('sha256',k).update(m).digest())}});
   vm.runInContext(source,ctx);
   let count=0;
@@ -11484,7 +11489,7 @@ let focusedPassed = 0;
 const focusedChecks = [];
 function focusCheck(name, test) { focusedChecks.push({name, test}); }
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const ui = readFileSync(join(ROOT_DIR, 'src/components/cne/CNEQuestionsModal.tsx'), 'utf8');
   const sandbox = {};
   vm.createContext(sandbox);
@@ -12171,7 +12176,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 
 // Post-Test result recovery regression (separate from protected baseline suite).
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const recoveryGas = readFileSync(join(ROOT_DIR, 'Code.gs'),'utf8');
+  const recoveryGas = readAppsScriptSource();
   const recoveryUI = readFileSync(join(ROOT_DIR,'src/components/cne/CNEPostTestModal.tsx'),'utf8');
   const recoveryApi = readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
   function postTestSandbox() {
@@ -12266,7 +12271,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // 86 previous focused regression checks. No application source is changed.
 // -----------------------------------------------------------------------------
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const api = readFileSync(join(ROOT_DIR, 'src/services/api.ts'), 'utf8');
   const server = readFileSync(join(ROOT_DIR, 'server.ts'), 'utf8');
   const pdf = readFileSync(join(ROOT_DIR, 'src/services/pdfGenerator.ts'), 'utf8');
@@ -12387,7 +12392,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // These augment, never replace, the 267 core / 99 existing focused checks.
 // -----------------------------------------------------------------------------
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const api = readFileSync(join(ROOT_DIR, 'src/services/api.ts'), 'utf8');
   const ui = readFileSync(join(ROOT_DIR, 'src/components/cne/CNEQuestionsModal.tsx'), 'utf8');
   const cacheHeaders = readFileSync(join(ROOT_DIR, 'public/_headers'), 'utf8');
@@ -12785,7 +12790,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Exercise the real GAS helpers under mocks in addition to source contracts.
 // -----------------------------------------------------------------------------
 if (selected.some(item => item.id === 'workflows') && passed === selected.length) {
-  const gs = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gs = readAppsScriptSource();
   const modal = readFileSync(join(ROOT_DIR, 'src/components/cne/WardLevelScheduleModal.tsx'), 'utf8');
   const selector = readFileSync(join(ROOT_DIR, 'src/components/cne/WardMultiSelect.tsx'), 'utf8');
   const schedule = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
@@ -12894,7 +12899,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 // cross-module source guards protect the exact create/edit/display contract.
 // -----------------------------------------------------------------------------
 if (selected.some(item => item.id === 'workflows') && passed === selected.length) {
-  const gs = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gs = readAppsScriptSource();
   const selector = readFileSync(join(ROOT_DIR, 'src/components/cne/WardMultiSelect.tsx'), 'utf8');
   const dept = readFileSync(join(ROOT_DIR, 'src/components/cne/WardLevelScheduleModal.tsx'), 'utf8');
   const central = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
@@ -13094,7 +13099,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 // These checks supplement the 436 inherited checks; no legacy checks removed.
 // -----------------------------------------------------------------------------
 if (selected.some(item => item.id === 'workflows') && passed === selected.length) {
-  const gs = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gs = readAppsScriptSource();
   const api = readFileSync(join(ROOT_DIR, 'src/services/api.ts'), 'utf8');
   const ui = readFileSync(join(ROOT_DIR, 'src/components/cne/WardLevelScheduleModal.tsx'), 'utf8');
   const start = gs.indexOf('function ensureWardLevelSubmissionHeaders_(');
@@ -13363,7 +13368,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 // helpers, plus PLAN/FINISH and quota invariants. Do not weaken core suites.
 // -----------------------------------------------------------------------------
 if (selected.some(item=>item.id==='performance') && passed===selected.length) {
-  const gas=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas=readAppsScriptSource();
   const checks=[]; const check=(name,test)=>checks.push({name,test});
   const start=gas.indexOf('function cneAiObjectiveSearchTokens_(');
   const end=gas.indexOf('function retrieveCNETopicEvidence(',start);
@@ -13514,7 +13519,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
 // The retired cross-library sparse reader is intentionally not restored.
 // -----------------------------------------------------------------------------
 if (selected.some(item=>item.id==='performance') && passed===selected.length) {
-  const gas=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas=readAppsScriptSource();
   const checks=[];const check=(name,test)=>checks.push({name,test});
   const indexHeaders=['Index_ID','CNE_ID','Drive_File_ID','Resource_Title','Topic','Section_Heading','Chunk_Index','Chunk_Text','Clinical_Keywords','Extraction_Status','Updated_At'];
   const passage='Peripheral intravenous catheter insertion requires hand hygiene, aseptic technique, correct vein selection, monitoring and reassessment. '.repeat(4);
@@ -13576,7 +13581,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
 
 // Clinical evidence indexing V3: real helper behavior, one unified verifier.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas = readAppsScriptSource();
   const modal = readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
   const ctx={console,Date,JSON,Math};vm.createContext(ctx);
   vm.runInContext(gas,ctx,{timeout:18000});
@@ -13711,7 +13716,7 @@ THANK YOU!`;
 // New 08:00–17:00 classroom duration policy: actual backend helper behavior,
 // source time controls, and shared validation across all CNE entry points.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const ui = readFileSync(join(ROOT_DIR, 'src/components/cne/CneDateTimeFields.tsx'), 'utf8');
   const utils = readFileSync(join(ROOT_DIR, 'src/utils.ts'), 'utf8');
   const central = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
@@ -13899,7 +13904,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const scheduleSource = readFileSync(join(ROOT_DIR,'src/components/CNESchedule.tsx'),'utf8');
   const apiSource = readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
   const appSource = readFileSync(join(ROOT_DIR,'src/App.tsx'),'utf8');
-  const gasSource = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gasSource = readAppsScriptSource();
   const verifySchedule = (name, test) => {
     focusedChecks.push({name});
     try { test(); focusedPassed++; console.log('✓ ' + name); }
@@ -13998,7 +14003,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const modal = readFileSync(join(ROOT_DIR, 'src/components/cne/CneDetailsModal.tsx'), 'utf8');
   const schedule = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
   const calendar = readFileSync(join(ROOT_DIR, 'src/components/cne/CalendarFullCneDetails.tsx'), 'utf8');
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const isolate = (name) => {
     const match = gas.match(new RegExp('function ' + name + '\\([^]*?\\n\\}', 'm'));
     assert(match, 'Missing backend function: ' + name);
@@ -14186,7 +14191,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(input.includes("e.key==='ArrowDown'")&&input.includes("e.key==='Enter'"));
     }],
     ['Question Bank backend recognizes expanded future abbreviations without weakening gastritis strictness',()=>{
-      const gas=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gas=readAppsScriptSource();
       const names=['cneHybridClinicalText_','cneHybridAdditionalClinicalAbbreviations_','cneHybridClinicalVocabulary_',
         'cneHybridClinicalContains_','cneHybridClinicalDistinctive_','cneHybridClinicalAnalyze_'];
       const extracted=names.map(name=>{
@@ -14200,7 +14205,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(ctx.cneHybridClinicalAnalyze_('All Aspects of gastritis').concepts.some(c=>c.name==='gastritis'));
     }],
     ['Question Bank clinical parsing never silently assigns GBS or ALL',()=>{
-      const gas=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gas=readAppsScriptSource();
       assert(gas.includes('var ambiguousTopicSource=source.replace'));
       assert(gas.includes('cneHybridAdditionalClinicalAbbreviations_()'));
       const parsed=engine.needsTopicClarification('GBS and ALL');
@@ -14444,7 +14449,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Completed CNE administrator correction: exercise the actual Apps Script update
 // function with a mock schedule row and fresh post-lock role, not string-only assertions.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const start = gas.indexOf('function handleUpdateCNE(');
   const end = gas.indexOf('function parseDurationToSeconds(', start);
   assert(start >= 0 && end > start, 'Completed CNE update handler not found');
@@ -14560,7 +14565,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 
 // Seven-Type CNE redesign (2026): check behavior, permissions, and ID generation.
 if (selected.some(item => item.id === 'security' || item.id === 'workflows') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'),'utf8');
+  const gas = readAppsScriptSource();
   const types = readFileSync(join(ROOT_DIR, 'src/types.ts'),'utf8');
   const ward = readFileSync(join(ROOT_DIR, 'src/components/cne/WardMultiSelect.tsx'),'utf8');
   const schedule = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'),'utf8');
@@ -14619,7 +14624,7 @@ if (selected.some(item => item.id === 'security' || item.id === 'workflows') && 
 // Ward-Level CNE naming and identity regression checks (added 2026-11-10).
 // These are executable checks for all seven prefix allocations and the frontend/backend contract.
 if (selected.some(item => item.id === 'security' || item.id === 'workflows') && passed === selected.length) {
-  const gs = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gs = readAppsScriptSource();
   const types = readFileSync(join(ROOT_DIR, 'src/types.ts'), 'utf8');
   const schedule = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
   const utils = readFileSync(join(ROOT_DIR, 'src/utils.ts'), 'utf8');
@@ -14698,7 +14703,7 @@ if (selected.some(item => item.id === 'security' || item.id === 'workflows') && 
 // The new DEPARTMENTAL type is a hospital-department-led retrospective record. It
 // NEVER inherits Ward-Level Area Incharge or Central/Ward-Level RP management.
 if (selected.some(item => item.id === 'security' || item.id === 'workflows') && passed === selected.length) {
-  const gs = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gs = readAppsScriptSource();
   const ts = readFileSync(join(ROOT_DIR,'src/types.ts'),'utf8');
   const utils = readFileSync(join(ROOT_DIR,'src/utils.ts'),'utf8');
   const popup = readFileSync(join(ROOT_DIR,'src/components/cne/AddUnscheduledCneModal.tsx'),'utf8');
@@ -14819,7 +14824,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const central = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
   const dept = readFileSync(join(ROOT_DIR, 'src/components/cne/WardLevelScheduleModal.tsx'), 'utf8');
   const unscheduled = readFileSync(join(ROOT_DIR, 'src/components/cne/AddUnscheduledCneModal.tsx'), 'utf8');
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const checks = [
     ['Central new-CNE mode starts blank and is reset on reopening or success',()=>{
       assert(central.includes("const [newMode, setNewMode] = useState('')"));
@@ -14921,7 +14926,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Run as part of npm run verify:complete, or npm run verify:integration.
 function runQuizChecksIntegrated() {
 
-  const source = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const source = readAppsScriptSource();
   const context={console,Math,Date,Set,JSON,Number,String,Object,Array};
   vm.createContext(context);
   vm.runInContext(source,context,{filename:'Code.gs'});
@@ -15159,7 +15164,7 @@ if (!wantedSuite || wantedSuite === 'integration') {
 // ONE existing unified verification script. These are executable permutations,
 // not assertions about hard-coded sheet column numbers.
 if (selected.some(suite => suite.id === 'integration' || suite.id === 'performance') && passed === selected.length) {
-  const code = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const code = readAppsScriptSource();
   const ctx = {Date, Math, JSON, String, Number, Array, Object, console};
   vm.createContext(ctx);
   vm.runInContext(code,ctx,{filename:'Code.gs'});
@@ -15315,7 +15320,7 @@ if (selected.some(suite => suite.id === 'integration' || suite.id === 'performan
 
 // Coordinated folder/PDF/question-popup changes: one unified verification script.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const recordsUi = readFileSync(join(ROOT_DIR, 'src/components/MyCNERecords.tsx'), 'utf8');
   const resourceUi = readFileSync(join(ROOT_DIR, 'src/components/cne/LearningResourcesPage.tsx'), 'utf8');
   const questionsUi = readFileSync(join(ROOT_DIR, 'src/components/cne/CNEQuestionsModal.tsx'), 'utf8');
@@ -15484,7 +15489,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 
 // Clinical Command Center: dedicated new checks without altering existing suites.
 if (selected.some(item => item.id === 'workflows') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas = readAppsScriptSource();
   const quiz = readFileSync(join(ROOT_DIR,'src/components/QuizPage.tsx'),'utf8');
   const admin = readFileSync(join(ROOT_DIR,'src/components/ClinicalInsightsAdmin.tsx'),'utf8');
   const adminShell = readFileSync(join(ROOT_DIR,'src/components/AdminContent.tsx'),'utf8');
@@ -15603,7 +15608,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 // Approved CNE performance / UI regression checks (single consolidated runner).
 {
   const questions = readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
-  const bank = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const bank = readAppsScriptSource();
   const quiz = readFileSync(join(ROOT_DIR,'src/components/QuizPage.tsx'),'utf8');
   const records = readFileSync(join(ROOT_DIR,'src/components/MyCNERecords.tsx'),'utf8');
   const schedule = readFileSync(join(ROOT_DIR,'src/components/CNESchedule.tsx'),'utf8');
@@ -15720,7 +15725,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(quiz.includes('<QuizCardPending label="Loading leaderboard…"'));
     }],
     ['Role elevation needs explicit Role-sheet assignment, not ward or Area-sheet membership', () => {
-      const gs=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gs=readAppsScriptSource();
       const roles=readFileSync(join(ROOT_DIR,'src/components/AdminRoles.tsx'),'utf8');
       const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
       const utils=readFileSync(join(ROOT_DIR,'src/utils.ts'),'utf8');
@@ -15735,7 +15740,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(utils.includes("!== 'WARD_LEVEL') return false"));
     }],
     ['Role resolution grants Area Incharge only from explicit Role-sheet value', () => {
-      const gs=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gs=readAppsScriptSource();
       const ctx={console,Date,Logger:{log:()=>{}}};vm.createContext(ctx);vm.runInContext(gs,ctx,{timeout:13000});
       const roleRows=[
         ['EMP-AREA','Staff nurse','Nurse','EMPLOYEE','ICU'],
@@ -15759,7 +15764,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(ctx.getUserRoleInfo('EMP-NO-ROLE',true).role==='EMPLOYEE','Missing Role row must default to EMPLOYEE');
     }],
     ['Central CNE operations deny area-only managers but retain assigned RP access', () => {
-      const gs=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gs=readAppsScriptSource();
       const ctx={};vm.createContext(ctx);vm.runInContext(gs,ctx,{timeout:13000});
       const manager={employeeId:'INC-1',role:'AREA_INCHARGE',assignedAreas:['ICU']};
       const central={cneId:'C-1',cneType:'CENTRAL',status:'Scheduled',area:'ICU',instructor:'RP-5'};
@@ -15771,7 +15776,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(ctx.checkCNEActionAuthorized({employeeId:'ADMIN',role:'ADMIN'},central)===null);
     }],
     ['Schedule and Calendar share a bounded memory cache but never persist protected Schedule in localStorage', () => {
-      const gs=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gs=readAppsScriptSource();
       const sc=readFileSync(join(ROOT_DIR,'src/components/CNESchedule.tsx'),'utf8');
       const cal=readFileSync(join(ROOT_DIR,'src/components/CNECalendar.tsx'),'utf8');
       assert(gs.includes('function handleGetCNEScheduleAll('));
@@ -15800,7 +15805,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 // do not create or invoke a separate verify-material-only script.
 {
   console.log('\n>>> Integrated material-only generation verification');
-  const code = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const code = readAppsScriptSource();
   const ctx = { console, Date, Math, JSON, Array, Number, String, Set, Map, Utilities: {} };
   vm.createContext(ctx);
   vm.runInContext(code, ctx, { timeout: 15000 });
@@ -15962,7 +15967,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       const flags = readFileSync(join(ROOT_DIR,'src/components/cne/MaterialReviewFlags.tsx'),'utf8');
       const questions = readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
       const api = readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
-      const gas = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+      const gas = readAppsScriptSource();
       assert.equal((mobile.match(/<MaterialIndexStages/g)||[]).length,1,'Only one visible progress panel');
       assert(mobile.includes('h-[100dvh]')&&mobile.includes('overscroll-contain'));
       assert(!mobile.includes('max-h-[36dvh]'),'Never create a competing 36dvh progress scrollbar');
@@ -16067,7 +16072,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 // PHASE 1 THREE-FORMAT QUIZ ENGINE — integrated regression coverage.
 // Phase 1 response formats are stored directly in the 23-column bank; no metadata tab.
 {
-  const code=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const code=readAppsScriptSource();
   const ui=readFileSync(join(ROOT_DIR,'src/components/QuizPage.tsx'),'utf8');
   const responseUI=readFileSync(join(ROOT_DIR,'src/components/QuizResponseInput.tsx'),'utf8');
   const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
@@ -16488,7 +16493,7 @@ if (selected.length === passed) {
     calendar: readFileSync(join(ROOT_DIR,'src/components/CNECalendar.tsx'),'utf8'),
     roles: readFileSync(join(ROOT_DIR,'src/components/AdminRoles.tsx'),'utf8'),
     reports: readFileSync(join(ROOT_DIR,'src/components/AdminReports.tsx'),'utf8'),
-    backend: readFileSync(join(ROOT_DIR,'Code.gs'),'utf8'),
+    backend: readAppsScriptSource(),
     mock: readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8')
   };
   const cases = [
@@ -16615,7 +16620,7 @@ if (selected.length === passed) {
 // Executable column-permutation regression: the physical position of the named
 // fields must never change where an attendance, post-test, media or QR update lands.
 if (selected.length === passed) {
-  const code = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const code = readAppsScriptSource();
   const c = {console, Date, Math};
   vm.createContext(c);
   vm.runInContext(code, c, {timeout: 18000});
@@ -16762,7 +16767,7 @@ if (passed === selected.length && selected.some(s => s.id === 'security' || s.id
     try { await test(); focusedPassed++; console.log('✓ ' + name); }
     catch (err) { console.error('✗ ' + name + ': ' + (err.stack || err.message)); }
   };
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const util = {
     Charset: { UTF_8: 'UTF-8' },
     getUuid: () => '01234567-89ab-cdef-0123-456789abcdef',
@@ -16892,7 +16897,7 @@ if (passed === selected.length && selected.some(s => s.id === 'security' || s.id
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
   const service = readFileSync(join(ROOT_DIR, 'src/services/api.ts'), 'utf8');
   const homeUI = readFileSync(join(ROOT_DIR, 'src/components/CneHomePage.tsx'), 'utf8');
-  const backend = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const backend = readAppsScriptSource();
   const check = (name, test) => {
     focusedChecks.push({name, test});
     try { test(); focusedPassed++; console.log('✓ ' + name); }
@@ -16951,7 +16956,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Version 47: executable header-order regression checks against the actual
 // Apps Script helpers. Tests use in-memory sheets only; never touch Drive/Sheets.
 if (selected.some(item => item.id === 'workflows' || item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas = readAppsScriptSource();
   const ctx = vm.createContext({console,Date,Math,JSON});
   vm.runInContext(gas,ctx,{timeout:20000});
   class MockSheet {
@@ -17240,7 +17245,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     try { test(); focusedPassed++; console.log('✓ ' + name); }
     catch (e) { console.error('✗ ' + name + ': ' + e.message); }
   };
-  const backend=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const backend=readAppsScriptSource();
   const staffUI=readFileSync(join(ROOT_DIR,'src/components/cne/CNEParticipantsModal.tsx'),'utf8');
   check('Old scheduled/pending roster helpers are removed and confirmed batch writer is retained',()=>{
     for(const name of ['cneScheduleRosterParticipants_','cneParticipantUpsertBatch_','cneParticipantReplacePendingRoster_'])
@@ -17300,7 +17305,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Phase 3: AI quota persistence / Material_Index isolation / bounded question reads.
 // Do not modify checksum-protected baseline suites; these checks run after them.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const source=readAppsScriptSource();
   const check=(name,test)=>{
     focusedChecks.push({name,test});
     try{test();focusedPassed++;console.log('✓ '+name);}
@@ -17395,7 +17400,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Phase 4: Admin rename batching and targeted CNE Schedule column reads.
 // Executed outside checksum-protected baseline suites.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const source = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const source = readAppsScriptSource();
   const check = (name, test) => {
     focusedChecks.push({name, test});
     try { test(); focusedPassed++; console.log('✓ ' + name); }
@@ -17526,7 +17531,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // Phase 5: preserve header security while removing uncalled wrappers and
 // reuse a deterministic clinical lexicon without changing clinical matching.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const check = (name, fn) => {
     focusedChecks.push({name, test:fn});
     try { fn(); focusedPassed++; console.log('✓ ' + name); }
@@ -17577,7 +17582,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // CNE multi-format upload and content extraction: independent behavioral checks.
 // The original seven checksum-protected suites remain unchanged in scope/count.
 if (selected.some(item => item.id === 'pdf') && passed === selected.length) {
-  const gas = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const gas = readAppsScriptSource();
   const addModal = readFileSync(join(ROOT_DIR, 'src/components/cne/AddResourceModal.tsx'), 'utf8');
   const cneModal = readFileSync(join(ROOT_DIR, 'src/components/cne/CNEReferenceModal.tsx'), 'utf8');
   const learningPage = readFileSync(join(ROOT_DIR, 'src/components/cne/LearningResourcesPage.tsx'), 'utf8');
@@ -17684,7 +17689,7 @@ if (selected.some(item => item.id === 'pdf') && passed === selected.length) {
 // Clinical accuracy remains the authenticated uploader's responsibility; technical
 // indexing success is never represented as an independent clinical approval.
 if (selected.some(item=>item.id==='performance') && passed===selected.length) {
-  const gas=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas=readAppsScriptSource();
   const add=readFileSync(join(ROOT_DIR,'src/components/cne/AddResourceModal.tsx'),'utf8');
   const reference=readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
   const learning=readFileSync(join(ROOT_DIR,'src/components/cne/LearningResourcesPage.tsx'),'utf8');
@@ -18112,7 +18117,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
   const page=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
   const learning=readFileSync(join(ROOT_DIR,'src/components/cne/LearningResourcesPage.tsx'),'utf8');
   const parser=readFileSync(join(ROOT_DIR,'src/components/cne/MaterialIndexWarnings.tsx'),'utf8');
-  const gas=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const gas=readAppsScriptSource();
   const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
   const check=(name,fn)=>{focusedChecks.push({name,test:fn});try{fn();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}};
   check('Main My Questions toolbar contains no always-visible evidence panel',()=>{
@@ -18395,7 +18400,7 @@ const approvedUiCases = [
       ]) assert(loadUi(file).includes('cne-page-screen'), 'Page missing standard shell: '+file);
     }],
     ['Participant policy: scheduled and completed mutations are role-gated and canceled CNE is read-only', () => {
-      const code=loadUi('Code.gs');
+      const code=readAppsScriptSource();
       assert(code.includes('function checkCNEParticipantMutationAuthorized_'));
       assert(code.includes("if (status==='Canceled')"));
       assert(code.includes("if (status==='Completed')"));
@@ -18405,7 +18410,7 @@ const approvedUiCases = [
       assert(participants.includes("normalizedStatus === 'completed' && isAdmin"));
     }],
     ['Participant policy: manual-only deletion is permanent, unique, and never erases Post-Test evidence', () => {
-      const code=loadUi('Code.gs');
+      const code=readAppsScriptSource();
       const start=code.indexOf('function handleRemoveManualParticipant(');
       const end=code.indexOf('function handleAddManualParticipants(',start);
       assert(start>0 && end>start);
@@ -18419,7 +18424,7 @@ const approvedUiCases = [
       assert(participants.includes('ApiService.removeManualParticipant('));
     }],
     ['Participant policy: completed CNE Admin deletion archives CNE without deleting participant rows', () => {
-      const code=loadUi('Code.gs');
+      const code=readAppsScriptSource();
       const start=code.indexOf('function handleDeleteCNE(');
       const end=code.indexOf('\nfunction ',start+12);
       assert(start>0 && end>start);
@@ -18432,7 +18437,7 @@ const approvedUiCases = [
       assert(details.includes('canDeleteCne'));
     }],
     ['Participant policy: schedule uses batched virtual count on desktop and mobile', () => {
-      const code=loadUi('Code.gs');
+      const code=readAppsScriptSource();
       const api=loadUi('src/services/api.ts');
       const record=loadUi('src/types.ts');
       assert(code.includes('confirmedSeen') && code.includes('participantCount: participantCount'));
@@ -18451,7 +18456,7 @@ const approvedUiCases = [
 
 function runAttendanceAnalysisRegressionChecks() {
   const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const source = readFileSync(join(projectRoot, 'Code.gs'), 'utf8');
+  const source = readAppsScriptSource();
   const ui = readFileSync(join(projectRoot, 'src/components/AdminCNEAttendanceAnalysis.tsx'), 'utf8');
   const api = readFileSync(join(projectRoot, 'src/services/api.ts'), 'utf8');
   const app = readFileSync(join(projectRoot, 'src/App.tsx'), 'utf8');
@@ -18611,7 +18616,7 @@ runAttendanceAnalysisRegressionChecks();
 function runDeletedCneArchiveRegressionChecks() {
   const root=resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const read=path=>readFileSync(join(root,path),'utf8');
-  const code=read('Code.gs'),api=read('src/services/api.ts');
+  const code=readAppsScriptSource(),api=read('src/services/api.ts');
   const app=read('src/App.tsx'),page=read('src/components/AdminDeletedCNEArchive.tsx');
   const sidebar=read('src/components/DesktopSidebar.tsx');
   const mobile=read('src/components/MobileBottomNav.tsx');
@@ -18905,7 +18910,7 @@ runCneClinicalDashboardVisualChecks();
 // only Admin Verify Sheets may create/extend the corresponding Sheets schema.
 function runKayakalpModuleFeatureChecks() {
   const read = filename => readFileSync(join(ROOT_DIR, filename), 'utf8');
-  const backend=read('Code.gs');
+  const backend=readAppsScriptSource();
   const mirror=read('src/backend/googleAppsScript.ts');
   const api=read('src/services/api.ts');
   const schedule=read('src/components/CNESchedule.tsx');
@@ -19108,7 +19113,7 @@ runCneInstitutionalMastheadAndStickyTableChecks();
 
 // Reports V2 — approved three-tab structure and behavioral calculation fixtures.
 function runReportsV2Checks(){
-  const source=readFileSync(join(ROOT_DIR,'Code.gs'),'utf8');
+  const source=readAppsScriptSource();
   const ui=readFileSync(join(ROOT_DIR,'src/components/AdminReports.tsx'),'utf8');
   const ctx=vm.createContext({console:{log(){},warn(){},error(){}},Date});
   vm.runInContext(source,ctx);
@@ -19210,7 +19215,7 @@ async function runReportSnapshotChecks(){
   const read=file=>readFileSync(join(ROOT_DIR,file),'utf8');
   function load(file,globals={}){const module={exports:{}};const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;vm.runInNewContext(js,{exports:module.exports,module,...globals});return module.exports;}
   const local=load('src/services/reportSnapshot.ts'),exports=load('src/services/reportExports.ts');
-  const gas=vm.createContext({console:{log(){},warn(){},error(){}},Date});vm.runInContext(read('Code.gs'),gas);
+  const gas=vm.createContext({console:{log(){},warn(){},error(){}},Date});vm.runInContext(readAppsScriptSource(),gas);
   gas.requireAdmin=s=>s?.role==='ADMIN'?null:{success:false};gas.logPerf=()=>{};gas.cneReportCacheGeneration_=()=>'';gas.Utilities={DigestAlgorithm:{SHA_256:'SHA_256'},computeDigest:(_,text)=>Array.from(createRequire(import.meta.url)('node:crypto').createHash('sha256').update(text).digest())};gas.getIndiaTodayString=()=> '2026-12-05';
   const scheduleHeaders=Array.from(gas.CNE_SHEET_HEADERS.CNE_Schedule),participantHeaders=Array.from(gas.CNE_SHEET_HEADERS.CNE_Participants);
   const makeRow=(headers,values)=>headers.map(key=>values[key]??'');
@@ -19229,6 +19234,34 @@ async function runReportSnapshotChecks(){
   const base=backend(period),register=backend(period,true);
   const eq=(a,b)=>assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)));
   const cases=[
+    ['GAS modularization: split-file analytics and cached employee register match assembled output and mocked read counts',()=>{
+      const execute=sources=>{
+        const ctx=vm.createContext({console:{log(){},warn(){},error(){}},Date});
+        for(const source of sources)vm.runInContext(source,ctx,{timeout:12000});
+        const reads={schedule:0,participants:0,roster:0,officers:0,tests:0,sheetLookups:0,header:0};
+        let stored=null;
+        ctx.logPerf=()=>{};ctx.cneReportCacheGeneration_=()=> 'modularization-test';ctx.Utilities=gas.Utilities;ctx.getIndiaTodayString=gas.getIndiaTodayString;
+        ctx.getSpreadsheet=()=>({getSheetByName:()=>{reads.sheetLookups++;return {};}});
+        ctx.getHeaderMap=()=>{reads.header++;return gas.getHeaderMap();};
+        ctx.readWardLevelOutcomeScheduleRows_=()=>{reads.schedule++;return rows;};
+        ctx.getOfficerNameMap=()=>{reads.officers++;return gas.getOfficerNameMap();};
+        ctx.getExecutionRosterData=()=>{reads.roster++;return roster;};
+        ctx.cneReportApplicableTests_=(_,selected)=>{reads.tests++;return gas.cneReportApplicableTests_(_,selected);};
+        ctx.cneParticipantSheet_=()=>({});ctx.cneParticipantAllRows_=()=>{reads.participants++;return people;};
+        ctx.putToScriptCache=(key,value)=>{stored={key,value:JSON.parse(JSON.stringify(value))};};
+        ctx.getFromScriptCache=key=>stored?.key===key?stored.value:null;
+        const snapshot=ctx.handleGetCNEAnalytics(period,admin);assert(snapshot.success);
+        const afterSnapshot={...reads};
+        const register=ctx.handleGetCNEAnalytics({...period,includeEmployees:true},admin);assert(register.success);
+        assert.equal(reads.participants,afterSnapshot.participants,'Cached register must not rescan participant rows');
+        assert.equal(reads.schedule,afterSnapshot.schedule,'Cached register must not rescan schedule rows');
+        const beforeDenial={...reads};assert.equal(ctx.handleGetCNEAnalytics(period,{role:'EMPLOYEE'}).errorCode,'FORBIDDEN');eq(reads,beforeDenial);
+        return {snapshot,register,reads,afterSnapshot};
+      };
+      const expected=execute([readAppsScriptSource()]);
+      const core=read('Code.gs'),reports=read('Reports.gs');
+      eq(execute([core,reports]),expected);eq(execute([reports,core]),expected);
+    }],
     ['Report snapshot: local filtered KPIs, monthly values, grouped results and teaching credit match GAS',()=>{
       assert(local.isReportSnapshot(base));assert.equal(base.snapshotRevision.length,64);assert(local.sameReportRevision(base,register));assert(!local.sameReportRevision(base,{...register,snapshotRevision:'different'}));assert.throws(()=>local.selectReportRegister({...register,snapshotRevision:'different'},base),/Report data changed/);assert.equal(base.kpis.uniqueParticipants,3);assert.equal(base.kpis.attendanceVisits,7);assert.equal(base.kpis.resourceHours,132);assert.equal(base.kpis.postTestCount,3);assert.equal(base.kpis.scoredPostTests,2);assert.equal(base.kpis.weightedPostTestPercent,60);assert.equal(base.kpis.postTestEligibleAttendance,6);assert.equal(base.kpis.applicableCompletions,3);assert(base.sessions.every(s=>s.internalKeys.every(id=>Number.isInteger(id))));
       for(const filter of [{},{area:'ICU'},{mode:'Demo'},{cneType:'CENTRAL'},{search:'infection'},{search:'Alpha'},{fromDate:'2026-02-01',toDate:'2026-02-28'},{fromDate:'2026-08-01',toDate:'2026-08-31'},{area:'ED',search:'Safety'}]){
@@ -19379,6 +19412,63 @@ async function runReportSnapshotChecks(){
   for(const [name,test] of cases){focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}}
 }
 await runReportSnapshotChecks();
+
+// Modular GAS source: exercise the actual two-file execution, not just the assembled mirror.
+function runAppsScriptModularizationChecks() {
+  const core = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const reports = readFileSync(join(ROOT_DIR, 'Reports.gs'), 'utf8');
+  const combined = readAppsScriptSource();
+  const ts = createRequire(import.meta.url)('typescript');
+  const declarations = text => ts.createSourceFile('backend.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS).statements;
+  const names = text => declarations(text).filter(ts.isFunctionDeclaration).map(node => node.name?.text);
+  const cases = [
+    ['GAS modularization: reporting declarations are isolated without duplicates or missing functions', () => {
+      const coreNames = names(core), reportNames = names(reports), combinedNames = names(combined);
+      const all = [...coreNames, ...reportNames];
+      assert.equal(new Set(all).size, all.length, 'Duplicate top-level Apps Script function');
+      assert.deepEqual([...all].sort(), [...combinedNames].sort());
+      for (const name of ['handleGetCNEAnalytics','handleGetCNEAttendanceSessions','handleGetCNEAttendanceAnalysis','handleGetWardLevelCneOutcomeReport','handleGetDeletedCNEArchivePage','handleGetDeletedCNEArchiveDetails','cneReportInvalidateAfterMutation_']) assert(reportNames.includes(name) && !coreNames.includes(name), name);
+      for (const name of ['doGet','doPost','handleRequest','requireAdmin','cneReadSelectedRowsBounded_']) assert(coreNames.includes(name) && !reportNames.includes(name), name);
+      // No top-level service calls or cross-file initializer dependencies in Reports.gs.
+      for (const node of declarations(reports)) {
+        if (ts.isFunctionDeclaration(node)) continue;
+        assert(ts.isVariableStatement(node), 'Unexpected executable top-level report statement');
+        for (const d of node.declarationList.declarations) assert(d.initializer && (ts.isNumericLiteral(d.initializer) || ts.isStringLiteral(d.initializer) || d.initializer.kind === ts.SyntaxKind.TrueKeyword || d.initializer.kind === ts.SyntaxKind.FalseKeyword || d.initializer.kind === ts.SyntaxKind.NullKeyword), 'Report global initializer must be independent of file order');
+      }
+    }],
+    ['GAS modularization: either actual file order preserves declarations and admin denial without Sheet access', () => {
+      const execute = sources => {
+        let reads = 0;
+        const ctx = vm.createContext({console, SpreadsheetApp:{openById(){reads++;throw Error('Unexpected Sheet read');},getActiveSpreadsheet(){reads++;throw Error('Unexpected Sheet read');}}});
+        for (const text of sources) vm.runInContext(text, ctx, {timeout:12000});
+        // Exercise real requireAdmin and protected reporting handlers; no data reads on denial.
+        const results = ['handleGetCNEAnalytics','handleGetCNEAttendanceSessions','handleGetCNEAttendanceAnalysis','handleGetWardLevelCneOutcomeReport','handleGetDeletedCNEArchivePage','handleGetDeletedCNEArchiveDetails'].map(name => {
+          const response=ctx[name]({}, {role:'EMPLOYEE'}); assert.equal(response.success,false); return response;
+        });
+        assert.equal(reads,0);
+        const functions=Object.keys(ctx).filter(k=>typeof ctx[k]==='function').sort().map(k=>[k,String(ctx[k])]);
+        const constants=Object.keys(ctx).filter(k=>k.startsWith('CNE_ATTENDANCE_')).sort().map(k=>[k,ctx[k]]);
+        return JSON.stringify({functions,constants,results,reads});
+      };
+      const expected=execute([combined]);
+      assert.equal(execute([core,reports]),expected);
+      assert.equal(execute([reports,core]),expected);
+    }],
+    ['GAS modularization: generated mirror contains the exact assembled script', () => {
+      const escaped=combined.replace(/\\/g,'\\\\').replace(/`/g,'\\`').replace(/\$\{/g,'\\${');
+      const mirror=readFileSync(join(ROOT_DIR,'src/backend/googleAppsScript.ts'),'utf8');
+      assert(mirror.includes('Authoritative sources: Code.gs + Reports.gs'));
+      assert(mirror.includes('export const APPS_SCRIPT_SOURCE_CODE = `'+escaped+'`;'));
+    }]
+  ];
+  for (const [name,test] of cases) {
+    focusedChecks.push({name,test});
+    try { test(); focusedPassed++; console.log('✓ '+name); }
+    catch (err) { console.error('✗ '+name+': '+(err.stack||err.message)); }
+  }
+}
+runAppsScriptModularizationChecks();
+
 
 
 if (focusedChecks.length) console.log(`Focused regression checks: ${focusedPassed}/${focusedChecks.length} passed`);

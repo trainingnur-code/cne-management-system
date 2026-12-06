@@ -4,7 +4,7 @@
  * ============================================================================
  * ARCHITECTURE:
  * - Frontend SPA: React + Vite (Cloudflare Pages static hosting in production)
- * - Single Authoritative Backend: Google Apps Script (Code.gs)
+ * - Single Authoritative Backend: Google Apps Script (Code.gs + Reports.gs)
  * - Gemini AI MCQ Generation: Directly executed inside Google Apps Script (UrlFetchApp)
  *
  * This server.ts serves the Vite dev server during local development on port 3000
