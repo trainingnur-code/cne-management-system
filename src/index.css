@@ -317,3 +317,16 @@
   .cne-reports-v2 tr { break-inside: avoid; }
   .cne-reports-v2 button { color: inherit; }
 }
+
+/* Report Explorer V2: differentiated surfaces and contained dropdowns. */
+.cne-reports-v2 .cne-report-preset { background:#E8EFFB; border:1px solid #B4C8E4; color:#244A7B; border-radius:6px; padding:5px 8px; font-weight:600; }
+.cne-reports-v2 .cne-report-filters { background:#EAF1F4; }
+.cne-report-select-popup { position:absolute; z-index:45; top:100%; left:0; width:min(340px,80vw); max-width:calc(100vw - 24px); padding:10px; max-height:calc(100dvh - 24px);overflow:auto; background:white; border:1px solid #A9C2C7; border-radius:8px; box-shadow:0 5px 20px #18343f22; }
+@media(max-width:640px){.cne-report-select-popup{position:fixed; top:12px;left:12px;width:calc(100vw - 24px);z-index:95;}}
+.cne-reports-v2 .cne-chart-settings { background:#F1F4F7; border:1px solid #CBD5E1; border-radius:8px; padding:10px; }
+.cne-reports-v2 .cne-chart-fullscreen { position:fixed; inset:0; z-index:90; background:white; overflow:auto; padding:16px; }
+@media print {.cne-reports-v2 .cne-chart-fullscreen {position:static; padding:0;} .cne-reports-v2 .cne-report-select-popup{display:none;}}
+
+.cne-reports-v2 .cne-chart-scroll {max-height:650px; overscroll-behavior:contain;}
+.cne-reports-v2 .cne-chart-fullscreen .cne-chart-scroll {max-height:none;}
+@media print {.cne-reports-v2 .cne-chart-scroll {max-height:none;overflow:visible;}}

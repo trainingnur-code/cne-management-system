@@ -23,7 +23,6 @@ const Gallery = lazy(() => import('./components/Gallery').then((m) => ({ default
 const QuizPage = lazy(() => import('./components/QuizPage').then((m) => ({ default: m.QuizPage })));
 const AdminRoles = lazy(() => import('./components/AdminRoles').then((m) => ({ default: m.AdminRoles })));
 const AdminReports = lazy(() => import('./components/AdminReports').then((m) => ({ default: m.AdminReports })));
-const AdminCNEAttendanceAnalysis = lazy(() => import('./components/AdminCNEAttendanceAnalysis').then((m) => ({ default: m.AdminCNEAttendanceAnalysis })));
 const AdminSystemHealth = lazy(() => import('./components/AdminSystemHealth').then(m => ({default:m.AdminSystemHealth})));
 const AdminDeletedCNEArchive = lazy(() => import('./components/AdminDeletedCNEArchive').then((m) => ({ default: m.AdminDeletedCNEArchive })));
 const AdminContent = lazy(() => import('./components/AdminContent').then((m) => ({ default: m.AdminContent })));
@@ -302,10 +301,6 @@ const AppContent: React.FC = () => {
 
           {activeView === 'admin-reports' && user?.role === 'ADMIN' && (
             <AdminReports user={user} />
-          )}
-
-          {activeView === 'admin-cne-attendance-analysis' && user?.role === 'ADMIN' && (
-            <AdminCNEAttendanceAnalysis user={user} />
           )}
 
           {activeView === 'admin-system-health' && user?.role === 'ADMIN' && <AdminSystemHealth user={user} />}

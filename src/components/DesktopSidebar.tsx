@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Archive, Award, BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronLeft,
   ChevronRight, ClipboardCheck, ClipboardList, FileSpreadsheet, FileText,
-  GraduationCap, House, Images, MoreHorizontal, UsersRound,
+  GraduationCap, House, Images, MoreHorizontal,
   Activity, ShieldCheck
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -30,7 +30,6 @@ const moreItems: SidebarItem[] = [
 ];
 const reportItems: SidebarItem[] = [
   { id: 'admin-reports', label: 'Reports & Statistics', icon: BarChart3 },
-  { id: 'admin-cne-attendance-analysis', label: 'CNE Attendance Analysis', icon: UsersRound },
   { id: 'admin-ward-level-cne-outcome', label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet },
   { id: 'admin-deleted-cne-archive', label: 'Deleted CNE Archive', icon: Archive }
 ];

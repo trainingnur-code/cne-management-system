@@ -3,7 +3,7 @@ import type { ViewMode } from '../types';
 
 export const ADMIN_VIEWS: readonly ViewMode[] = [
   'admin-content', 'admin-roles', 'admin-reports', 'admin-areas',
-  'admin-teaching-modes', 'admin-ward-level-cne-outcome', 'admin-cne-attendance-analysis', 'admin-deleted-cne-archive', 'admin-system-health'
+  'admin-teaching-modes', 'admin-ward-level-cne-outcome', 'admin-deleted-cne-archive', 'admin-system-health'
 ];
 const ROUTES: readonly ViewMode[] = [
   'dashboard', 'calendar', 'cne-schedule', 'my-cne-records',
@@ -15,6 +15,8 @@ export function readViewFromUrl(): ViewMode {
   let candidate = '';
   try { candidate = decodeURIComponent(window.location.hash.slice(1).replace(/^\//, '').split(/[?&]/)[0]); }
   catch { return 'dashboard'; }
+  // Old attendance-analysis bookmarks now open the existing admin report page.
+  if (candidate === 'admin-cne-attendance-analysis') return 'admin-reports';
   return candidate === 'home' ? 'dashboard' : ROUTES.includes(candidate as ViewMode) ? candidate as ViewMode : 'dashboard';
 }
 

@@ -13,7 +13,6 @@ const PREFETCH_MAP: Partial<Record<ViewMode, RouteImporter>> = {
 
 const ADMIN_PREFETCH_MAP: Partial<Record<ViewMode, RouteImporter>> = {
   'admin-reports': () => import('../components/AdminReports'),
-  'admin-cne-attendance-analysis': () => import('../components/AdminCNEAttendanceAnalysis'),
   'admin-deleted-cne-archive': () => import('../components/AdminDeletedCNEArchive'),
   'admin-content': () => import('../components/AdminContent'),
   'admin-roles': () => import('../components/AdminRoles'),

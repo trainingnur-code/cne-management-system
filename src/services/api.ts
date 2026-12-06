@@ -659,7 +659,7 @@ export class ApiService {
     const session = this.getSessionUser();
     const scope = session ? `${session.employeeId.toUpperCase()}:${session.token}` : 'PUBLIC';
     if (forceFresh) this.invalidateCache(action);
-    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, () => this.executeAction<T>(action, backendParams || params));
+    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, async () => { const response=await this.executeAction<T>(action, backendParams || params); if(action==='getCNEAnalytics'&&response.success&&response.data&&typeof response.data==='object') Object.assign(response.data,{retrievedAt:new Date().toISOString()}); return response; });
   }
 
   static getSharedSchedule(): CNERecord[] | null {
@@ -1341,9 +1341,9 @@ export class ApiService {
     const canonical = {fromDate:params.fromDate,toDate:params.toDate,
       search:String(params.search||'').trim().toLowerCase().slice(0,120),
       cneType:String(params.cneType||'').trim().slice(0,120),area:String(params.area||'').trim().slice(0,250),mode:String(params.mode||'').trim().slice(0,250),
-      includeEmployees:params.includeEmployees===true,...(params.fresh===true?{fresh:true}:{})};
+      includeEmployees:params.includeEmployees===true};
     if (this.getSessionUser()?.role !== 'ADMIN') return this.executeAction<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical);
-    return this.cachedRead<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical, 2 * 60 * 1000);
+    return this.cachedRead<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical, 2 * 60 * 1000, params.fresh===true, {...canonical,...(params.fresh===true?{fresh:true}:{})});
   }
 
   /** Admin-only multi-CNE selection options. Never stored in persistent browser storage. */

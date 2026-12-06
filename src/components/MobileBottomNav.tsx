@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Archive, Award, BarChart3, BookOpen, CalendarDays, ClipboardList, ClipboardCheck,
-  FileSpreadsheet, FileText, House, Images, Menu, ShieldCheck, UsersRound, X } from 'lucide-react';
+  FileSpreadsheet, FileText, House, Images, Menu, ShieldCheck, X } from 'lucide-react';
 import { SessionUser, ViewMode } from '../types';
 import { prefetchRoute } from '../services/routePrefetch';
 
@@ -31,7 +31,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
     ...(isAdmin ? [
       { label: 'Reports & Analysis', items: [
         { id: 'admin-reports' as ViewMode, label: 'Reports & Statistics', icon: BarChart3 },
-        { id: 'admin-cne-attendance-analysis' as ViewMode, label: 'CNE Attendance Analysis', icon: UsersRound },
         { id: 'admin-ward-level-cne-outcome' as ViewMode, label: 'Ward-Level CNE Outcome', icon: FileSpreadsheet },
         { id: 'admin-deleted-cne-archive' as ViewMode, label: 'Deleted CNE Archive', icon: Archive }
       ] },

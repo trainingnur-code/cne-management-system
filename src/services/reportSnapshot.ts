@@ -164,7 +164,7 @@ export const explorerMetrics:Record<string,ExplorerMetric>={
  last:{label:'Last Attendance',unit:'text',datasets:EMP,note:'Latest matching confirmed attended session date.',detail:'none',value:s=>s.sessions.filter(x=>s.visits.some(v=>v.sessionId===x.id)).map(x=>x.day).sort().at(-1)??null},
  missingDuration:{label:'Missing Durations',unit:'count',datasets:ALL,note:'Distinct contributing completed sessions without known duration; hours may be incomplete.',detail:'sessions',value:s=>s.sessions.filter(x=>x.durationHours===null&&(s.dataset==='activity'||s.visits.some(v=>v.sessionId===x.id)||s.teaching.some(t=>t.session.id===x.id))).length}
 };
-export interface ExplorerConfig { dataset:ExplorerDataset; primary:ExplorerDimension; secondary?:ExplorerDimension; includeZero:boolean; participantType:string; employeeSearch:string; minAttendance:string; maxAttendance:string; minHours:string; maxHours:string; target:number|null; targetFilter:string; source:string; }
+export interface ExplorerConfig { dataset:ExplorerDataset; primary:ExplorerDimension; secondary?:ExplorerDimension; includeZero:boolean; participantType:string|string[]|null; employeeSearch:string; minAttendance:string; maxAttendance:string; minHours:string; maxHours:string; target:number|null; targetFilter:string; source:string|string[]|null; }
 export function explorerSessionValue(s:CNEReportSnapshotSession,d:ExplorerDimension):string {return d==='month'?s.day.slice(0,7):d==='year'?s.day.slice(0,4):d==='session'?`${s.day} · ${s.topic} (${s.id})`:sessionDimensions.includes(d)?String(s[d as 'type'|'category'|'area'|'topic'|'mode'|'module']):'';}
 export function buildExplorer(data:CNEAnalytics,reg:CNEAnalyticsRegister|null,master:KayakalpModule[]|null,c:ExplorerConfig):{rows:ExplorerRow[];total:ExplorerScope;overflow?:boolean} {
  const sessions=(data.sessions as CNEReportSnapshotSession[]).filter(s=>s.status==='Completed');
@@ -176,9 +176,10 @@ export function buildExplorer(data:CNEAnalytics,reg:CNEAnalyticsRegister|null,ma
  if(c.includeZero&&reg?.coverage.available)for(const e of roster.values())if(e.inCoverage&&!peopleMap.has('I:'+e.employeeId))peopleMap.set('I:'+e.employeeId,{key:'I:'+e.employeeId,name:e.name,employeeId:e.employeeId,type:'INTERNAL',roster:e});
  let people=[...peopleMap.values()];
  if(c.dataset==='employees'){
-   visits=visits.filter(v=>!c.source||v.source===c.source);
+   const matches=(selection:string|string[]|null,value:string)=>Array.isArray(selection)?selection.includes(value):!selection||selection===value;
+   visits=visits.filter(v=>matches(c.source,v.source));
    const byPerson=new Map<string,CNEReportAttendance[]>();for(const v of visits){let a=byPerson.get(v.identity);if(!a)byPerson.set(v.identity,a=[]);a.push(v);}
-   people=people.filter(p=>{const v=byPerson.get(p.key)??[],n=new Set(v.map(x=>x.sessionId)).size,h=sum(v.filter(internal),x=>map.get(x.sessionId)?.durationHours??0);const unknown=v.some(x=>map.get(x.sessionId)?.durationHours===null);return (n>0||c.includeZero&&p.roster?.inCoverage)&&(!c.participantType||p.type===c.participantType)&&(!c.employeeSearch||`${p.name} ${p.employeeId}`.toLowerCase().includes(c.employeeSearch.toLowerCase()))&&(!c.minAttendance||n>=Number(c.minAttendance))&&(!c.maxAttendance||n<=Number(c.maxAttendance))&&(!c.minHours||h>=Number(c.minHours))&&(!c.maxHours||h<=Number(c.maxHours))&&(!c.targetFilter||c.target!==null&&p.type==='INTERNAL'&&!!p.employeeId&&(h>=c.target?'Achieved':unknown?'Unknown':'Below target')===c.targetFilter);});
+   people=people.filter(p=>{const v=byPerson.get(p.key)??[],n=new Set(v.map(x=>x.sessionId)).size,h=sum(v.filter(internal),x=>map.get(x.sessionId)?.durationHours??0);const unknown=v.some(x=>map.get(x.sessionId)?.durationHours===null);return (n>0||c.includeZero&&p.roster?.inCoverage)&&matches(c.participantType,p.type)&&(!c.employeeSearch||`${p.name} ${p.employeeId}`.toLowerCase().includes(c.employeeSearch.toLowerCase()))&&(!c.minAttendance||n>=Number(c.minAttendance))&&(!c.maxAttendance||n<=Number(c.maxAttendance))&&(!c.minHours||h>=Number(c.minHours))&&(!c.maxHours||h<=Number(c.maxHours))&&(!c.targetFilter||c.target!==null&&p.type==='INTERNAL'&&!!p.employeeId&&(h>=c.target?'Achieved':unknown?'Unknown':'Below target')===c.targetFilter);});
    const ids=new Set(people.map(p=>p.key));visits=visits.filter(v=>ids.has(v.identity));
  }
  const teaching:ExplorerTeaching[]=data.resourceHours.flatMap(r=>r.sessionIds.flatMap(id=>{const session=map.get(id);return session?[{key:(r.external?'E:'+r.name.toLowerCase():'I:'+r.employeeId),resource:r,session}]:[];}));
@@ -213,9 +214,10 @@ export function buildExplorer(data:CNEAnalytics,reg:CNEAnalyticsRegister|null,ma
  return rows.length>20000?{rows:[],total:base,overflow:true}:{rows,total:mergeExplorerScopes(rows.map(r=>r.scope),base)};
 }
 export function mergeExplorerScopes(scopes:ExplorerScope[],base:ExplorerScope):ExplorerScope {
- const unique=<T,>(items:T[],key:(v:T)=>string)=>[...new Map(items.map(v=>[key(v),v])).values()];
- const sessions=unique(scopes.flatMap(s=>s.sessions),x=>x.id);
- return {...base,sessions,visits:unique(scopes.flatMap(s=>s.visits),v=>JSON.stringify([v.sessionId,v.identity])),people:unique(scopes.flatMap(s=>s.people),p=>p.key),teaching:unique(scopes.flatMap(s=>s.teaching),t=>JSON.stringify([t.key,t.session.id])),denominator:sessions.length};
+ // Stream into maps rather than materializing repeated session/roster arrays.
+ const sessions=new Map<string,CNEReportSnapshotSession>(),visits=new Map<string,CNEReportAttendance>(),people=new Map<string,ExplorerPerson>(),teaching=new Map<string,ExplorerTeaching>();
+ for(const scope of scopes){for(const v of scope.sessions)sessions.set(v.id,v);for(const v of scope.visits)visits.set(JSON.stringify([v.sessionId,v.identity]),v);for(const v of scope.people)people.set(v.key,v);for(const v of scope.teaching)teaching.set(JSON.stringify([v.key,v.session.id]),v);}
+ return {...base,sessions:[...sessions.values()],visits:[...visits.values()],people:[...people.values()],teaching:[...teaching.values()],denominator:sessions.size};
 }
 export function explorerDetail(scope:ExplorerScope,id:string,title:string,target:number|null=null):ReportSection|null {
  const metric=explorerMetrics[id];if(!metric||metric.detail==='none')return null;
@@ -226,7 +228,7 @@ export function explorerDetail(scope:ExplorerScope,id:string,title:string,target
  }
  if(metric.detail==='teaching')return {title,heads:['Resource person','Type','Date','CNE ID','Topic','Area','Credited hours'],rows:s.teaching.filter(t=>id==='internalTeaching'?!t.resource.external:id==='externalTeaching'?t.resource.external:true).map(t=>[t.resource.name,t.resource.external?'External':'Internal',t.session.day,t.session.id,t.session.topic,t.session.area,t.session.durationHours]),note:metric.note};
  if(!s.detailsReady)return null;
- if(metric.detail==='roster'){const keys=trainedKeys(s);let people=eligiblePeople(s);if(id==='trained')people=people.filter(p=>keys.has(p.key));if(id==='zero')people=people.filter(p=>!keys.has(p.key));if(id==='unknownJoining')people=people.filter(p=>p.roster?.joiningUnknown);if(id==='targetAchieved'||id==='targetBelow'||id==='targetUnknown')people=people.filter(p=>targetState(s,p,target)===(id==='targetAchieved'?'Achieved':id==='targetBelow'?'Below target':'Unknown'));return {title,heads:['Employee ID','Name','Joining date','Attended CNEs','Known participant-hours','Target status'],rows:people.map(p=>[p.employeeId,p.name,p.roster?.joiningDay??null,new Set(s.visits.filter(v=>v.identity===p.key).map(v=>v.sessionId)).size,visitHours({...s,visits:s.visits.filter(v=>v.identity===p.key)}),targetState(s,p,target)]),note:metric.note};}
+ if(metric.detail==='roster'){const keys=trainedKeys(s);let people=eligiblePeople(s);if(id==='trained')people=people.filter(p=>keys.has(p.key));if(id==='zero')people=people.filter(p=>!keys.has(p.key));if(id==='unknownJoining')people=people.filter(p=>p.roster?.joiningUnknown);if(id==='targetAchieved'||id==='targetBelow'||id==='targetUnknown')people=people.filter(p=>targetState(s,p,target)===(id==='targetAchieved'?'Achieved':id==='targetBelow'?'Below target':'Unknown'));return {title,heads:['Employee ID','Name','Joining date','Attended CNEs','Known participant-hours',...(target===null?[]:['Target status'])],rows:people.map(p=>[p.employeeId,p.name,p.roster?.joiningDay??null,new Set(s.visits.filter(v=>v.identity===p.key).map(v=>v.sessionId)).size,visitHours({...s,visits:s.visits.filter(v=>v.identity===p.key)}),...(target===null?[]:[targetState(s,p,target)])]),note:metric.note};}
  if(id==='attendedAll'){const g=new Map<string,{name:string;ids:Set<string>}>();for(const v of s.visits){let r=g.get(v.identity);if(!r)g.set(v.identity,r={name:v.name,ids:new Set()});r.ids.add(v.sessionId);}return {title,heads:['Participant','CNEs attended'],rows:[...g.values()].filter(r=>r.ids.size===s.denominator).map(r=>[r.name,r.ids.size]),note:metric.note};}
  if(id==='identities'){const g=new Map<string,{name:string;type:string;ids:Set<string>}>();for(const v of s.visits){let row=g.get(v.identity);if(!row)g.set(v.identity,row={name:v.name,type:v.participantType,ids:new Set()});row.ids.add(v.sessionId);}return {title,heads:['Participant','Type','CNEs attended'],rows:[...g.values()].map(x=>[x.name,x.type,x.ids.size]),note:metric.note};}
  if(metric.detail==='unique'){const g=new Map<string,{name:string;ids:Set<string>}>();for(const v of s.visits.filter(internal)){let row=g.get(v.employeeId);if(!row)g.set(v.employeeId,row={name:v.name,ids:new Set()});row.ids.add(v.sessionId);}return {title,heads:['Employee ID','Name','CNEs attended'],rows:[...g].map(([key,x])=>[key,x.name,x.ids.size]),note:metric.note};}
@@ -234,4 +236,22 @@ export function explorerDetail(scope:ExplorerScope,id:string,title:string,target
  if(id==='internal')v=v.filter(x=>x.participantType==='INTERNAL');if(id==='external')v=v.filter(x=>x.participantType==='EXTERNAL');if(id==='unknown')v=v.filter(x=>!['INTERNAL','EXTERNAL'].includes(x.participantType));if(id==='unscored')v=v.filter(x=>x.postTestCompleted&&x.score===null);if(id==='hours')v=v.filter(internal);
  if(metric.detail==='tests')v=v.filter(x=>x.postTestCompleted);if(metric.detail==='scored')v=v.filter(x=>x.score!==null);if(metric.detail==='weighted')v=v.filter(x=>x.possible!==null);if(metric.detail==='applicable')v=applicableVisits(s);
  return {title,heads:['Employee ID','Participant','Type','Date','CNE ID','Topic','Area','Duration (hrs)','Source','Test completed','Score %','Earned','Possible'],rows:v.map(x=>{const t=sessionMap.get(x.sessionId)!;return [x.employeeId,x.name,x.participantType,t.day,t.id,t.topic,t.area,t.durationHours,x.source,x.postTestCompleted?'Yes':'No',x.score,x.earned,x.possible];}),note:metric.note};
+}
+
+// Chart operations use report scopes, not sums of already-aggregated non-additive values.
+export type ChartLevel=ExplorerDimension|'quarter'|'day';
+export function chartLevelValue(s:CNEReportSnapshotSession,level:ChartLevel):string {
+ return level==='quarter'?`${s.day.slice(0,4)} Q${Math.ceil(Number(s.day.slice(5,7))/3)}`:level==='day'?s.day:explorerSessionValue(s,level);
+}
+export function chartPartition(scope:ExplorerScope,level:ChartLevel):ExplorerRow[] {
+ const groups=new Map<string,CNEReportSnapshotSession[]>();
+ for(const s of scope.sessions){if(level==='module'&&!s.moduleAssigned)continue;const key=chartLevelValue(s,level);if(!key)continue;const g=groups.get(key)??[];g.push(s);groups.set(key,g);}
+ return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([label,sessions])=>{const ids=new Set(sessions.map(s=>s.id)),visits=scope.visits.filter(v=>ids.has(v.sessionId)),present=new Set(visits.map(v=>v.identity));return {key:JSON.stringify([level,label]),labels:[label],scope:{...scope,sessions,visits,people:scope.people.filter(p=>present.has(p.key)||scope.rosterReady&&p.roster?.inCoverage),teaching:scope.teaching.filter(t=>ids.has(t.session.id)),denominator:sessions.length}};});
+}
+export function chartHistogram<T>(rows:T[],value:(row:T)=>number|null,width?:number):{label:string;rows:T[];low:number;high:number}[] {
+ const valid=rows.flatMap(r=>{const v=value(r);return v!==null&&Number.isFinite(v)?[{r,v}]:[]});if(!valid.length)return [];
+ const min=Math.min(...valid.map(x=>x.v)),max=Math.max(...valid.map(x=>x.v));const span=max-min;let step=width&&Number.isFinite(width)&&width>0?width:Math.max(span/Math.min(20,Math.ceil(Math.sqrt(valid.length))),1e-9);if(!span&&!width)step=1; if(span/step>100)step=span/100;
+ const start=Math.floor(min/step)*step;const count=Math.min(102,Math.max(1,Math.floor((max-start)/step+1e-9)+1));
+ const fmt=(x:number)=>Number(x.toPrecision(6)).toString();const bins=Array.from({length:count},(_,i)=>({low:start+i*step,high:start+(i+1)*step,label:`${fmt(start+i*step)} – <${fmt(start+(i+1)*step)}`,rows:[] as T[]}));
+ for(const x of valid)bins[Math.min(count-1,Math.max(0,Math.floor((x.v-start)/step+1e-9)))].rows.push(x.r);return bins;
 }

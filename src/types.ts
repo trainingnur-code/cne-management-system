@@ -17,7 +17,6 @@ export type ViewMode =
   | 'admin-reports'
   | 'admin-teaching-modes'
   | 'admin-ward-level-cne-outcome'
-  | 'admin-cne-attendance-analysis'
   | 'admin-deleted-cne-archive'
   | 'admin-system-health';
 
@@ -639,6 +638,7 @@ export interface CNEReportSnapshotSession extends CNEReportSession {
   unverifiedPostTest?:boolean; reportQuality:Record<string,number>;
 }
 export interface CNEAnalytics {
+  retrievedAt?:string; // Browser transport timestamp, retained when memory cache is reused.
   snapshotVersion?:number; snapshotRevision?:string;
   period:CNEReportPeriod;
   kpis:{total:number;completed:number;scheduled:number;canceled:number;overdueScheduled:number;deliveredHours:number;participantHours:number;resourceHours:number;attendanceVisits:number;internalVisits:number;externalVisits:number;unknownVisits:number;uniqueParticipants:number;postTestCount:number;scoredPostTests:number;averagePostTestPercent:number|null;weightedPostTestPercent:number|null;activeAreas:number;postTestEligibleAttendance:number;applicableCompletions:number;postTestCompletionRate:number|null};
