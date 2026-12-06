@@ -12,6 +12,17 @@ export function formatReportMonth(value:ReportCell,format:ReportMonthFormat):Rep
   const names=['January','February','March','April','May','June','July','August','September','October','November','December'];
   const name=names[Number(month)-1];return `${format==='short'?name.slice(0,3):name} ${year}`;
 }
+/** Canonical keys remain unchanged; chart labels use compact Indian-English dates. */
+export function formatChartDate(value:string,level?:string):string {
+ const month=/^(\d{4})-(0[1-9]|1[0-2])$/.exec(value),day=/^(\d{4})-(0[1-9]|1[0-2])-(\d{2})(.*)$/.exec(value),quarter=/^(\d{4})[- ]Q([1-4])$/.exec(value);
+ if((!level||level==='month')&&month)return `${formatReportMonth(value,'short')}`.replace(/ (\d{2})(\d{2})$/,' $2');
+ if((!level||level==='day'||level==='session')&&day&&(!day[4]||day[4].startsWith(' · ')))return `${day[3]} ${formatReportMonth(`${day[1]}-${day[2]}`,'short')}${day[4]}`;
+ if((!level||level==='quarter')&&quarter)return `Q${quarter[2]} ${quarter[1]}`;
+ return value;
+}
+export function formatChartDetail(section:ReportSection|null):ReportSection|null {
+ if(!section)return null;const dateColumns=section.heads.map(h=>/^(Date|Start date|CNE Date|Joining date)$/i.test(h));return {...section,rows:section.rows.map(r=>r.map((v,i)=>dateColumns[i]&&typeof v==='string'?formatChartDate(v,'day'):v))};
+}
 export function reportPeriodLabel(period:CNEReportPeriod):string {
   const day=(v:string)=>/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(v)?`${v.slice(8,10)} ${formatReportMonth(v.slice(0,7),'short')}`:v;
   return `${day(period.fromDate)} to ${day(period.toDate)}`;
@@ -97,6 +108,20 @@ function cloneChartTiles(rootSelector?:string):SVGSVGElement[]{
  const result:SVGSVGElement[]=[];
  root.querySelectorAll<SVGSVGElement>('.cne-chart-scroll svg').forEach(svg=>{const vb=svg.getAttribute('viewBox')?.trim().split(/\s+/).map(Number);if(!vb||vb.length!==4)return;for(const tile of reportChartTileBounds(vb[2],vb[3])){const clone=svg.cloneNode(true) as SVGSVGElement;clone.setAttribute('xmlns','http://www.w3.org/2000/svg');clone.setAttribute('viewBox',`${tile.x+vb[0]} ${tile.y+vb[1]} ${tile.width} ${tile.height}`);clone.setAttribute('width',String(tile.width));clone.setAttribute('height',String(tile.height));clone.setAttribute('style','display:block;max-width:100%;height:auto;overflow:hidden');clone.setAttribute('preserveAspectRatio','xMinYMin meet');clone.setAttribute('overflow','hidden');result.push(clone);}});
  return result;
+}
+export const dashboardChartTiles=cloneChartTiles;
+/** Compose the complete visible dashboard (not a screenshot of its scroll viewport). */
+export async function exportDashboardPng(rootSelector:string,title:string,period:CNEReportPeriod,retrieved:string):Promise<boolean>{
+ const root=document.querySelector(rootSelector);if(!root)throw Error('Dashboard unavailable.');
+ const charts=Array.from(root.querySelectorAll<SVGSVGElement>('.cne-chart-scroll svg')).slice(0,6).map(svg=>{const vb=svg.getAttribute('viewBox')?.trim().split(/\s+/).map(Number);if(!vb||vb.length!==4||!vb.every(Number.isFinite)||vb[2]<=0||vb[3]<=0)throw Error('Invalid chart dimensions.');return {svg,w:vb[2],h:vb[3]};});
+ if(!charts.length)throw Error('No visible charts to export.');
+ const requested=Number(root.querySelector('.cne-dashboard-grid')?.getAttribute('data-columns'));const columns=Math.min(charts.length,[1,2,3].includes(requested)?requested:charts.length===1?1:charts.length===2||charts.length===4?2:3),gap=24,cardWidth=900,header=124;
+ const heights=Array.from({length:Math.ceil(charts.length/columns)},(_,row)=>Math.max(...charts.slice(row*columns,(row+1)*columns).map(c=>cardWidth*c.h/c.w)));
+ const width=columns*cardWidth+(columns+1)*gap,height=header+heights.reduce((n,h)=>n+h+gap,gap);
+ const scale=Math.min(1,8192/Math.max(width,height),Math.sqrt(24000000/(width*height)));if(scale<.15)throw Error('Dashboard too large for a readable PNG. Reduce Top N or use Dashboard PDF.');
+ const canvas=document.createElement('canvas');canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable.');ctx.scale(scale,scale);ctx.fillStyle='#E5EFF1';ctx.fillRect(0,0,width,height);ctx.fillStyle='#18343F';ctx.textAlign='center';ctx.font='bold 25px Arial';ctx.fillText('ALL INDIA INSTITUTE OF MEDICAL SCIENCES, RISHIKESH',width/2,30,width-2*gap);ctx.font='bold 23px Arial';ctx.fillText(title||'CNE Visual Dashboard',width/2,65,width-2*gap);ctx.font='17px Arial';ctx.fillText(`${reportPeriodLabel(period)} | Last retrieved: ${retrieved||'Unavailable'}`,width/2,96,width-2*gap);
+ for(let i=0;i<charts.length;i++){const c=charts[i],row=Math.floor(i/columns),x=gap+(i%columns)*(cardWidth+gap),y=header+gap+heights.slice(0,row).reduce((n,h)=>n+h+gap,0);const copy=c.svg.cloneNode(true) as SVGSVGElement;copy.setAttribute('xmlns','http://www.w3.org/2000/svg');copy.setAttribute('width',String(c.w));copy.setAttribute('height',String(c.h));copy.removeAttribute('style');const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml;charset=utf-8'}));try{const img=new Image();img.src=url;await img.decode();ctx.drawImage(img,x,y,cardWidth,cardWidth*c.h/c.w);}finally{URL.revokeObjectURL(url);}}
+ const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG creation failed.')),'image/png'));const url=URL.createObjectURL(blob);const a=document.createElement('a');a.download='CNE-dashboard.png';a.href=url;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return scale<1;
 }
 async function reportChartPng(svg:SVGSVGElement):Promise<{data:string;width:number;height:number}>{
  const width=Number(svg.getAttribute('width')),height=Number(svg.getAttribute('height'));
