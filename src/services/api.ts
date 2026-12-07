@@ -5,7 +5,8 @@ interface MaterialReviewBatch {
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
 import { getIndiaTodayIsoDate } from '../utils';
 import { recordApiTiming, getApiTimings, clearApiTimings, apiTimingGeneration } from './apiTiming';
-import { readMemoryCached, invalidateMemoryCache, clearMemoryCache, peekMemoryResponse, getMemoryCacheStats } from './memoryCache';
+import { decodeReportResponse, retrieveReportWire } from './reportTransport';
+import { readMemoryCached, invalidateMemoryCache, clearMemoryCache, peekMemoryResponse, getMemoryCacheStats, getCacheGeneration, seedMemoryResponse, isMemoryResponsePending, invalidateMemoryKey } from './memoryCache';
 import {
   ApiResponse,
   Area,
@@ -60,7 +61,7 @@ let _inMemoryCoordinatorDesk: CoordinatorDeskInfo = { ...INITIAL_COORDINATOR_DES
 let _inMemoryNews: NewsEventItem[] = [...INITIAL_NEWS_EVENTS];
 let _inMemoryQuickLinks: QuickLinkItem[] = [...INITIAL_QUICK_LINKS];
 let _inMemoryGallery: GalleryItem[] = [...INITIAL_GALLERY];
-const _cneInterestStatusCache = new Map<string, CneInterestStatusResponse>();
+
 
 const STORAGE_KEYS = {
   SESSION: 'cne_session_user'
@@ -175,29 +176,25 @@ const PUBLIC_UNAUTHENTICATED_ACTIONS: ReadonlySet<string> = new Set([
   'getChairpersonPhoto'
 ]);
 
-const MASTER_MEMORY_TTL_MS = 10 * 60 * 1000;
-let _cachedAreasMem: { data: Area[]; expiresAt: number } | null = null;
-let _inFlightAreasPromise: Promise<ApiResponse<Area[]>> | null = null;
-let _cachedTeachingModesMem: { data: TeachingMode[]; expiresAt: number } | null = null;
-let _cachedKayakalpModules: { data: KayakalpModule[]; expiresAt: number } | null = null;
-let _inFlightTeachingModesPromise: Promise<ApiResponse<TeachingMode[]>> | null = null;
-let _inFlightKayakalpModules: Promise<ApiResponse<KayakalpModule[]>> | null = null;
+const MASTER_MEMORY_TTL_MS = 60 * 60 * 1000;
+const CACHE_INVALIDATION_KEY = 'cne_cache_invalidation_v26';
+const CACHE_PUBLIC_TTLS: Record<string,number> = {getNewsEvents:30*60_000,getQuickLinks:60*60_000,getCoordinatorDesk:60*60_000,getGallery:30*60_000};
+const RECORD_DEPENDENCIES = ['getCNEScheduleAll','getCNEScheduleById','getMyCNERecordsPage','getHomeDashboard','getCNEActivityProgress','getCNEParticipants','getCNEQuestions','getReferenceMaterial','getLearningResource','getCNESchedulePage','getCNECalendarMonth','getProgramImpact','getCNEAttendanceSessions','getCNEAttendanceAnalysis','getWardLevelCneOutcomeReport','getCNEAnalytics','listLearningResources','getMyCneInterestStatus'];
 
-function clearMasterMemoryCache(actionOrKey?: string): void {
-  if (!actionOrKey || actionOrKey === 'getAreas') {
-    _cachedAreasMem = null;
-    _inFlightAreasPromise = null;
-  }
-  if (!actionOrKey || actionOrKey === 'getTeachingModes') {
-    _cachedTeachingModesMem = null;
-    _inFlightTeachingModesPromise = null;
-  }
-  if (!actionOrKey || actionOrKey === 'getKayakalpModules') {
-    _cachedKayakalpModules = null;
-    _inFlightKayakalpModules = null;
-  }
+function applyCacheInvalidation(actions:string[]|null) {
+  if(actions===null)clearMemoryCache();else actions.forEach(a=>invalidateMemoryCache(a));
+  try{if(actions===null){for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k?.startsWith('cne_cache_'))localStorage.removeItem(k);}}else actions.forEach(a=>localStorage.removeItem(`cne_cache_${a}`));}catch{}
 }
-
+function publishCacheInvalidation(actions:string[]|null){
+  applyCacheInvalidation(actions);
+  // Only dataset names, never records, identities or tokens. Storage events do not echo to the sending tab.
+  try{localStorage.setItem(CACHE_INVALIDATION_KEY,JSON.stringify({actions,nonce:Math.random()}));localStorage.removeItem(CACHE_INVALIDATION_KEY);}catch{}
+}
+if(typeof window!=='undefined' && typeof window.addEventListener==='function')window.addEventListener('storage',event=>{
+  if(event.key===STORAGE_KEYS.SESSION){clearMemoryCache();return;}
+  if(event.key!==CACHE_INVALIDATION_KEY||!event.newValue)return;
+  try{const m=JSON.parse(event.newValue);if(m.actions===null||(Array.isArray(m.actions)&&m.actions.length<=100&&m.actions.every((a:unknown)=>typeof a==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,100}$/.test(a))))applyCacheInvalidation(m.actions);}catch{}
+});
 /**
  * Explicit denylist of protected, user-specific, management, participant,
  * question/answer-key, token, and quota read actions that must NEVER be
@@ -658,8 +655,9 @@ export class ApiService {
   private static cachedRead<T>(action: string, params: Record<string, any>, ttlMs: number, forceFresh = false, backendParams?: Record<string, any>): Promise<ApiResponse<T>> {
     const session = this.getSessionUser();
     const scope = session ? `${session.employeeId.toUpperCase()}:${session.token}` : 'PUBLIC';
-    if (forceFresh) this.invalidateCache(action);
-    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, async () => { const response=await this.executeAction<T>(action, backendParams || params); if(action==='getCNEAnalytics'&&response.success&&response.data&&typeof response.data==='object') Object.assign(response.data,{retrievedAt:new Date().toISOString()}); return response; });
+    if (!session && !PUBLIC_UNAUTHENTICATED_ACTIONS.has(action) && action!=='getHomeDashboard' && action!=='getGallery') return this.executeAction<T>(action, backendParams || params);
+    if (forceFresh) invalidateMemoryKey(action,scope,params);
+    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, () => this.executeAction<T>(action, backendParams || params)).then(response=>{if(session&&this.getSessionUser()?.token!==session.token)return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};return response;});
   }
 
   static getSharedSchedule(): CNERecord[] | null {
@@ -672,6 +670,7 @@ export class ApiService {
   }
 
   static getMemoryUsage() { return getMemoryCacheStats(); }
+  static getDatasetRetrievedAt(action:string):number|null {return getMemoryCacheStats().datasets.find(d=>d.action===action)?.retrievedAt??null;}
   static getApiTimings() { return getApiTimings(); }
 
   static async executeAction<T = any>(
@@ -697,6 +696,7 @@ export class ApiService {
 
     const timingStarted = performance.now();
     const timingGeneration = apiTimingGeneration();
+    const cacheGeneration = getCacheGeneration();
     // Explicit SERVER_BUSY means the Apps Script mutation lock was NOT acquired,
     // so no protected mutation was committed. A small jittered retry is therefore
     // safe and prevents brief lock contention from surfacing to users. We do NOT
@@ -755,19 +755,27 @@ export class ApiService {
           // Any successful CNE mutation invalidates shared, personally scoped data.
           // This is intentionally conservative: stale attendance / scores are worse
           // than an extra read after an edit. A mutating getQRToken is included.
-          const cneMutation = /^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete|reindex)/i.test(action) &&
-            /(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action);
-          if (result.success && (cneMutation || action === 'updateArea' || action === 'updateTeachingMode' ||
-              (action === 'getQRToken' && !params.checkOnly))) {
-            this.invalidateCache('getCNERecords');
+          if(result.success){
+            if(['createCNE','addUnscheduledCNE','updateCNE','addWardLevelSchedule','finalizeCNE','cancelCNE','deleteCNE','addManualParticipants','removeManualParticipant','submitPostTest'].includes(action)) this.invalidateCache('getCNERecords');
+            else if(/^(upload|delete|reindex|save|complete|runGemini|extract).*?(LearningResource|ReferenceMaterial|MaterialReview|MaterialTextReview|MaterialImages)/i.test(action)) publishCacheInvalidation(['getReferenceMaterial','getLearningResource','listLearningResources','getCNEActivityProgress','getCNEScheduleById','getCNEScheduleAll','getHomeDashboard']);
+            else if(/^(save|generate|import|replace|delete|finalize).*?(CNEQuestions|CNEReferenceQuestion|CNEQuestion)/i.test(action) || (action==='getQRToken'&&!params.checkOnly)) publishCacheInvalidation(['getCNEQuestions','getCNEActivityProgress','getCNEAnalytics','getCNEScheduleAll','getCNEScheduleById']);
+            else if(/^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete|reindex)/i.test(action)&&/(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action))this.invalidateCache('getCNERecords');
+            if(action==='deleteCNE')publishCacheInvalidation(['getDeletedCNEArchivePage','getDeletedCNEArchiveDetails']);
+            if(action==='setupAndVerifyCNESheets')this.clearDataCache();
+            if(action==='deleteNursingReferenceResource')this.invalidateCache('listNursingReferenceResources');
+            if(action==='updateRole')publishCacheInvalidation(['getRoles','getOfficersDropdown',...RECORD_DEPENDENCIES]);
+            if(action==='updateArea'||action==='addArea')publishCacheInvalidation(['getAreas','getWardStaffCounts','getRoles','getWardLevelCneOutcomeReport','getCNEAnalytics']);
+            if(action==='updateTeachingMode'||action==='addTeachingMode')publishCacheInvalidation(['getTeachingModes','getCNEAnalytics']);
+            if(action==='updateKayakalpModule'||action==='addKayakalpModule')publishCacheInvalidation(['getKayakalpModules','getCNEAnalytics']);
+            if(action==='registerCneInterest'||action==='withdrawCneInterest')this.invalidateCache('getMyCneInterestStatus');
           }
-          if (result.success && result.data && isPublicCacheableAction(action)) {
+          if (result.success && result.data && isPublicCacheableAction(action) && getCacheGeneration()===cacheGeneration) {
             try {
               // Gallery management metadata is admin-only; persist only display fields.
               const publicData = action === 'getGallery' && Array.isArray(result.data)
                 ? result.data.map(({id,title,description,date,imageUrl,isActive}: GalleryItem) => ({id,title,description,date,imageUrl,isActive}))
                 : result.data;
-              localStorage.setItem(`cne_cache_${action}`, JSON.stringify(publicData));
+              localStorage.setItem(`cne_cache_${action}`, JSON.stringify({storedAt:Date.now(),data:publicData}));
             } catch (e) {}
           }
           return result as ApiResponse<T>;
@@ -845,7 +853,7 @@ export class ApiService {
       const nextEmpId = res.data.employeeId.trim().toUpperCase();
       if (!prevEmpId || prevEmpId !== nextEmpId) {
         purgeNonPublicCaches();
-      }
+    }
       this.saveSessionUser(res.data);
       return res;
     }
@@ -988,8 +996,6 @@ export class ApiService {
   static clearSessionMemory() {
     clearApiTimings();
     clearMemoryCache();
-    clearMasterMemoryCache();
-    _cneInterestStatusCache.clear();
     purgeNonPublicCaches();
   }
 
@@ -997,8 +1003,6 @@ export class ApiService {
     const hadSession = !!localStorage.getItem(STORAGE_KEYS.SESSION);
     clearApiTimings();
     clearMemoryCache();
-    clearMasterMemoryCache();
-    _cneInterestStatusCache.clear();
     try {
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -1051,7 +1055,6 @@ export class ApiService {
       clearApiTimings();
       clearMemoryCache();
       purgeNonPublicCaches();
-      _cneInterestStatusCache.clear();
     }
     localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(user));
   }
@@ -1060,29 +1063,12 @@ export class ApiService {
    * Invalidate cached datasets stored in localStorage
    */
   static invalidateCache(actionOrKey?: string) {
-    if (!actionOrKey) clearMemoryCache();
-    else if (['getCNERecords', 'getProgramImpact', 'getWardLevelCneOutcomeReport'].includes(actionOrKey)) {
-      ['getCNEScheduleAll', 'getMyCNERecordsPage', 'getHomeDashboard', 'getCNEActivityProgress',
-       'getCNEParticipants', 'getCNEQuestions', 'getReferenceMaterial', 'getLearningResource',
-       'getCNESchedulePage', 'getCNECalendarMonth', 'getProgramImpact', 'getCNEAttendanceSessions',
-       'getCNEAttendanceAnalysis', 'getWardLevelCneOutcomeReport', 'getCNEAnalytics', 'getDeletedCNEArchivePage'].forEach(invalidateMemoryCache);
-    } else invalidateMemoryCache(actionOrKey);
-    clearMasterMemoryCache(actionOrKey);
-    try {
-      if (!actionOrKey) {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('cne_cache_')) {
-            keysToRemove.push(k);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-        return;
-      }
-      localStorage.removeItem(`cne_cache_${actionOrKey}`);
-    } catch {}
+    if(!actionOrKey)publishCacheInvalidation(null);
+    else if(['getCNERecords','getProgramImpact','getWardLevelCneOutcomeReport'].includes(actionOrKey))publishCacheInvalidation(RECORD_DEPENDENCIES);
+    else publishCacheInvalidation([actionOrKey]);
   }
+  static clearDataCache(action?:string){if(action)publishCacheInvalidation([action]);else publishCacheInvalidation(null);}
+  static invalidateReportPeriod(fromDate:string,toDate:string){invalidateMemoryCache('getCNEAnalytics',p=>{const v=p as CNEReportPeriod;return v.fromDate===fromDate&&v.toDate===toDate;});}
 
   /**
    * Safe read from local storage cache for instant UI hydration (strictly public allowlisted CMS actions only)
@@ -1095,10 +1081,12 @@ export class ApiService {
       const cacheKey = `cne_cache_${action.trim()}`;
       const cached = localStorage.getItem(cacheKey);
       if (cached) {
-        const data = JSON.parse(cached);
+        const envelope = JSON.parse(cached);
+        if (!Number.isFinite(envelope?.storedAt) || Date.now()-envelope.storedAt >= (CACHE_PUBLIC_TTLS[action]||0) || envelope.storedAt>Date.now()) {localStorage.removeItem(cacheKey);return null;}
+        const data = envelope.data;
         if (action === 'getGallery' && Array.isArray(data)) {
           const publicData = data.map(({id,title,description,date,imageUrl,isActive}: GalleryItem) => ({id,title,description,date,imageUrl,isActive}));
-          try { localStorage.setItem(cacheKey, JSON.stringify(publicData)); } catch {}
+          try { localStorage.setItem(cacheKey, JSON.stringify({storedAt:envelope.storedAt,data:publicData})); } catch {}
           return publicData as T;
         }
         return data as T;
@@ -1112,45 +1100,30 @@ export class ApiService {
   /**
    * Master Data APIs
    */
-  static async getOfficersDropdown(params?: { cneId?: string }): Promise<ApiResponse<Employee[]>> {
-    return this.executeAction<Employee[]>('getOfficersDropdown', params);
+  static async getOfficersDropdown(params?: { cneId?: string }, forceFresh=false): Promise<ApiResponse<Employee[]>> {
+    const session=this.getSessionUser();const p=session?.role==='ADMIN'||session?.role==='AREA_INCHARGE'?{}:params||{};
+    return this.cachedRead<Employee[]>('getOfficersDropdown',p,MASTER_MEMORY_TTL_MS,forceFresh);
+  }
+  static getCachedOfficerDirectory(cneId?:string):Employee[]|null {
+    const session=this.getSessionUser();if(!session)return null;
+    const p=session.role==='ADMIN'||session.role==='AREA_INCHARGE'?{}:cneId?{cneId}:{};
+    return peekMemoryResponse<ApiResponse<Employee[]>>('getOfficersDropdown',`${session.employeeId.toUpperCase()}:${session.token}`,p)?.data||null;
+  }
+  static isOfficerDirectoryPending(cneId?:string):boolean {
+    const session=this.getSessionUser();if(!session)return false;
+    const p=session.role==='ADMIN'||session.role==='AREA_INCHARGE'?{}:cneId?{cneId}:{};
+    return isMemoryResponsePending('getOfficersDropdown',`${session.employeeId.toUpperCase()}:${session.token}`,p);
   }
 
   static async getAreas(forceFresh = false): Promise<ApiResponse<Area[]>> {
     if (forceFresh) this.invalidateCache('getAreas');
-    const now = Date.now();
-    if (_cachedAreasMem && _cachedAreasMem.expiresAt > now) {
-      return { success: true, data: _cachedAreasMem.data.map((a) => ({ ...a })) };
-    }
-    if (_inFlightAreasPromise) {
-      return _inFlightAreasPromise;
-    }
-    _inFlightAreasPromise = this.executeAction<Area[]>('getAreas', forceFresh ? { forceFresh: true } : undefined)
-      .then((res) => {
-        if (res.success && Array.isArray(res.data)) {
-          _cachedAreasMem = {
-            data: res.data.map((a) => ({ ...a })),
-            expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
-          };
-        }
-        return res;
-      })
-      .finally(() => {
-        _inFlightAreasPromise = null;
-      });
-    return _inFlightAreasPromise;
+    return this.cachedRead<Area[]>('getAreas', {}, MASTER_MEMORY_TTL_MS, false, forceFresh ? { forceFresh: true } : undefined);
   }
 
   static async addArea(name: string): Promise<ApiResponse> {
     const res = await this.executeAction('addArea', { name });
     if (res.success) {
       this.invalidateCache('getAreas');
-      if (Array.isArray(res.data)) {
-        _cachedAreasMem = {
-          data: res.data.map((a: Area) => ({ ...a })),
-          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
-        };
-      }
     }
     return res;
   }
@@ -1163,30 +1136,13 @@ export class ApiService {
       // Drop shared Calendar/Schedule, personalized records, Home and Progress
       // immediately instead of waiting for their browser-memory TTLs.
       this.invalidateCache('getCNERecords');
-      if (Array.isArray(res.data)) {
-        _cachedAreasMem = {
-          data: res.data.map((a: Area) => ({ ...a })),
-          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
-        };
-      }
     }
     return res;
   }
 
   static async getKayakalpModules(forceFresh = false): Promise<ApiResponse<KayakalpModule[]>> {
     if (forceFresh) this.invalidateCache('getKayakalpModules');
-    if (_cachedKayakalpModules && _cachedKayakalpModules.expiresAt > Date.now()) {
-      return { success:true, data:_cachedKayakalpModules.data.map(m=>({...m})) };
-    }
-    if (_inFlightKayakalpModules) return _inFlightKayakalpModules;
-    _inFlightKayakalpModules = this.executeAction<KayakalpModule[]>('getKayakalpModules')
-      .then(res => {
-        if (res.success && Array.isArray(res.data)) {
-          _cachedKayakalpModules = {data:res.data.map(m=>({...m})),expiresAt:Date.now()+MASTER_MEMORY_TTL_MS};
-        }
-        return res;
-      }).finally(() => { _inFlightKayakalpModules = null; });
-    return _inFlightKayakalpModules;
+    return this.cachedRead<KayakalpModule[]>('getKayakalpModules', {}, MASTER_MEMORY_TTL_MS, false, forceFresh ? { forceFresh: true } : undefined);
   }
 
   static async addKayakalpModule(name:string):Promise<ApiResponse<KayakalpModule[]>> {
@@ -1201,40 +1157,15 @@ export class ApiService {
     return res;
   }
 
-  static async getTeachingModes(): Promise<ApiResponse<TeachingMode[]>> {
-    const now = Date.now();
-    if (_cachedTeachingModesMem && _cachedTeachingModesMem.expiresAt > now) {
-      return { success: true, data: _cachedTeachingModesMem.data.map((m) => ({ ...m })) };
-    }
-    if (_inFlightTeachingModesPromise) {
-      return _inFlightTeachingModesPromise;
-    }
-    _inFlightTeachingModesPromise = this.executeAction<TeachingMode[]>('getTeachingModes')
-      .then((res) => {
-        if (res.success && Array.isArray(res.data)) {
-          _cachedTeachingModesMem = {
-            data: res.data.map((m) => ({ ...m })),
-            expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
-          };
-        }
-        return res;
-      })
-      .finally(() => {
-        _inFlightTeachingModesPromise = null;
-      });
-    return _inFlightTeachingModesPromise;
+  static async getTeachingModes(forceFresh = false): Promise<ApiResponse<TeachingMode[]>> {
+    if (forceFresh) this.invalidateCache('getTeachingModes');
+    return this.cachedRead<TeachingMode[]>('getTeachingModes', {}, MASTER_MEMORY_TTL_MS, false, forceFresh ? { forceFresh: true } : undefined);
   }
 
   static async addTeachingMode(name: string): Promise<ApiResponse> {
     const res = await this.executeAction('addTeachingMode', { name });
     if (res.success) {
       this.invalidateCache('getTeachingModes');
-      if (Array.isArray(res.data)) {
-        _cachedTeachingModesMem = {
-          data: res.data.map((m: TeachingMode) => ({ ...m })),
-          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
-        };
-      }
     }
     return res;
   }
@@ -1244,18 +1175,12 @@ export class ApiService {
     if (res.success) {
       this.invalidateCache('getTeachingModes');
       this.invalidateCache('getCNERecords');
-      if (Array.isArray(res.data)) {
-        _cachedTeachingModesMem = {
-          data: res.data.map((m: TeachingMode) => ({ ...m })),
-          expiresAt: Date.now() + MASTER_MEMORY_TTL_MS
-        };
-      }
     }
     return res;
   }
 
   static async getRoles(): Promise<ApiResponse<RoleMapping[]>> {
-    const res = await this.executeAction<RoleMapping[]>('getRoles');
+    const res = await (this.getSessionUser()?.role==='ADMIN'?this.cachedRead<RoleMapping[]>('getRoles',{},5*60_000):this.executeAction<RoleMapping[]>('getRoles'));
     if (res.success && Array.isArray(res.data)) {
       res.data = res.data.map((r: any) => {
         let assignedAreas: string[] = [];
@@ -1312,7 +1237,7 @@ export class ApiService {
 
     if (res.success) {
       try {
-        localStorage.removeItem('cne_cache_getRoles');
+        this.invalidateCache('getRoles');
       } catch {}
     }
 
@@ -1327,10 +1252,40 @@ export class ApiService {
   }
 
   /** Personal completed CNE history: authorized server filtering, page and full-filter totals. */
-  static async getMyCNERecordsPage(params: {page:number;pageSize?:number;search?:string;fromDate?:string;toDate?:string}): Promise<ApiResponse<{
+  static async getMyCNERecordsPage(params: {page:number;pageSize?:number;search?:string;fromDate?:string;toDate?:string;snapshot?:boolean}): Promise<ApiResponse<{
     records:CNERecord[];total:number;page:number;pageSize:number;hasMore:boolean;participantSeconds:number;resourcePersonSeconds:number
   }>> {
-    return this.cachedRead<{records:CNERecord[];total:number;page:number;pageSize:number;hasMore:boolean;participantSeconds:number;resourcePersonSeconds:number}>('getMyCNERecordsPage', params, 2 * 60 * 1000);
+    type PersonalPage={records:CNERecord[];total:number;page:number;pageSize:number;hasMore:boolean;participantSeconds:number;resourcePersonSeconds:number;historyRevision?:string};
+    if(params.snapshot!==true)return this.executeAction<PersonalPage>('getMyCNERecordsPage',params);
+    const session=this.getSessionUser();if(!session)return this.executeAction<PersonalPage>('getMyCNERecordsPage',params);
+    const scope=`${session.employeeId.toUpperCase()}:${session.token}`;
+    const response=await readMemoryCached<ApiResponse<PersonalPage>>('getMyCNERecordsPage',scope,params,30*60_000,async()=>{
+      let res=await this.executeAction<PersonalPage>('getMyCNERecordsPage',params);
+      if(res.errorCode==='PERSONAL_SNAPSHOT_TOO_LARGE'||(res.success&&res.data?.hasMore)){
+        // Reassemble only a complete, revision-consistent history. Ordinary histories use the one-shot response.
+        const records:CNERecord[]=[];let first:PersonalPage|undefined;let chars=0;const revision=getCacheGeneration();
+        for(let page=1;page<=100;page++){
+          if(this.getSessionUser()?.token!==session.token)return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};
+          if(getCacheGeneration()!==revision)return {success:false,errorCode:'CACHE_INVALIDATED',message:'Data changed while loading. Retrieve again.'};
+          const batch=await this.executeAction<PersonalPage>('getMyCNERecordsPage',{...params,snapshot:false,page,pageSize:100,historyConsistency:true,...(first?{historyRevision:first.historyRevision}:{})});
+          if(!batch.success)return batch;
+          const row=batch.data;
+          if(!row||!Array.isArray(row.records)||!row.historyRevision||row.page!==page||!Number.isSafeInteger(row.total)||row.total<0||row.total>10000)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Unable to verify the complete personal history. Update the backend or narrow the period.'};
+          if(!first)first=row;else if(row.historyRevision!==first.historyRevision||row.total!==first.total||row.participantSeconds!==first.participantSeconds||row.resourcePersonSeconds!==first.resourcePersonSeconds)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Personal history changed. Retrieve again.'};
+          records.push(...row.records);chars+=JSON.stringify(row.records).length;
+          if(chars>8_000_000)return {success:false,errorCode:'PERSONAL_HISTORY_TOO_LARGE',message:'Personal history is too large for safe retrieval. Narrow the period.'};
+          if(!row.hasMore){res={success:true,data:{...first,records,hasMore:false,page:1,pageSize:records.length}};break;}
+          if(!row.records.length||page===100)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Incomplete personal history. Retrieve again.'};
+        }
+      }
+      if(!res.success)return res;
+      const d=res.data;
+      if(!d||!Array.isArray(d.records)||d.records.length!==d.total||d.hasMore!==false||!Number.isFinite(d.participantSeconds)||d.participantSeconds<0||!Number.isFinite(d.resourcePersonSeconds)||d.resourcePersonSeconds<0)return {success:false,errorCode:'PERSONAL_SNAPSHOT_INVALID',message:'Incomplete personal history. Retrieve again.'};
+      const ids=d.records.map(r=>String(r.cneId||'').trim().toUpperCase());
+      if(ids.some(id=>!id)||new Set(ids).size!==ids.length||d.records.some(r=>String(r.status).toLowerCase()!=='completed'))return {success:false,errorCode:'PERSONAL_SNAPSHOT_INVALID',message:'Personal history contains invalid records. Retry retrieval.'};
+      return res;
+    });
+    return this.getSessionUser()?.token===session.token?response:{success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};
   }
 
 
@@ -1342,8 +1297,15 @@ export class ApiService {
       search:String(params.search||'').trim().toLowerCase().slice(0,120),
       cneType:String(params.cneType||'').trim().slice(0,120),area:String(params.area||'').trim().slice(0,250),mode:String(params.mode||'').trim().slice(0,250),
       includeEmployees:params.includeEmployees===true};
-    if (this.getSessionUser()?.role !== 'ADMIN') return this.executeAction<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical);
-    return this.cachedRead<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical, 2 * 60 * 1000, params.fresh===true, {...canonical,...(params.fresh===true?{fresh:true}:{})});
+    const session=this.getSessionUser();
+    if (session?.role !== 'ADMIN') return this.executeAction<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical);
+    const scope=`${session.employeeId.toUpperCase()}:${session.token}`;
+    const sameSession=()=>{const current=this.getSessionUser();return current?.role==='ADMIN'&&current.token===session.token;};
+    if(params.fresh===true)this.invalidateReportPeriod(canonical.fromDate,canonical.toDate);
+    // Cache compact wire data within the existing browser budget, not expanded duplicate records.
+    const response=await readMemoryCached<ApiResponse<unknown>>('getCNEAnalytics',scope,canonical,(canonical.toDate<getIndiaTodayIsoDate()?30:15)*60_000,()=>retrieveReportWire({...canonical,...(params.fresh===true?{fresh:true}:{})},p=>this.executeAction<unknown>('getCNEAnalytics',p),sameSession));
+    if(!sameSession())return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};
+    return decodeReportResponse(response,canonical);
   }
 
   /** Admin-only multi-CNE selection options. Never stored in persistent browser storage. */
@@ -1376,13 +1338,21 @@ export class ApiService {
     page: number; pageSize?: number; snapshot?: boolean; search?: string; cneType?: string;
     area?: string; originalStatus?: string; deletedFrom?: string; deletedTo?: string;
   }): Promise<ApiResponse<DeletedCNEArchivePage>> {
-    return this.executeAction<DeletedCNEArchivePage>('getDeletedCNEArchivePage', params);
+    if(params.snapshot!==true)return this.executeAction<DeletedCNEArchivePage>('getDeletedCNEArchivePage',params);
+    const session=this.getSessionUser();if(session?.role!=='ADMIN')return this.executeAction<DeletedCNEArchivePage>('getDeletedCNEArchivePage',params);
+    const scope=`${session.employeeId.toUpperCase()}:${session.token}`;
+    const res=await readMemoryCached<ApiResponse<DeletedCNEArchivePage>>('getDeletedCNEArchivePage',scope,params,60*60_000,async()=>{
+      const r=await this.executeAction<DeletedCNEArchivePage>('getDeletedCNEArchivePage',params);
+      if(r.success&&(!r.data||!Array.isArray(r.data.records)||r.data.records.length!==r.data.total||r.data.hasMore||new Set(r.data.records.map(x=>x.cneId)).size!==r.data.records.length))return {success:false,errorCode:'ARCHIVE_SNAPSHOT_TOO_LARGE',message:'Archive requires complete paged retrieval.'};
+      return r;
+    });
+    return this.getSessionUser()?.token===session.token?res:{success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};
   }
 
   static async getDeletedCNEArchiveDetails(params: {
     cneId: string; participantPage?: number; participantPageSize?: number;
   }): Promise<ApiResponse<DeletedCNEArchiveDetails>> {
-    return this.executeAction<DeletedCNEArchiveDetails>('getDeletedCNEArchiveDetails', params);
+    return this.cachedRead<DeletedCNEArchiveDetails>('getDeletedCNEArchiveDetails',params,10*60_000);
   }
 
   // Schedule-specific server-side status/date/search and historical pagination.
@@ -1400,15 +1370,17 @@ export class ApiService {
 
   /** One short-lived authorized Schedule dataset shared in browser RAM across views; never persisted. */
   static async getCNEScheduleAll(forceFresh = false): Promise<ApiResponse<{records: CNERecord[]; total: number}>> {
-    return this.cachedRead<{records:CNERecord[];total:number}>('getCNEScheduleAll', {}, 5 * 60 * 1000, forceFresh);
+    return this.cachedRead<{records:CNERecord[];total:number}>('getCNEScheduleAll', {}, 30 * 60 * 1000, forceFresh);
   }
 
   static async getCNECalendarMonth(year: number, month: number): Promise<ApiResponse<CNERecord[]>> {
     return this.executeAction<CNERecord[]>('getCNECalendarMonth', { year, month });
   }
 
-  static async getCNEScheduleById(cneId: string): Promise<ApiResponse<CNERecord>> {
-    return this.executeAction('getCNEScheduleById', { cneId });
+  static async getCNEScheduleById(cneId: string, forceFresh=false): Promise<ApiResponse<CNERecord>> {
+    const record=!forceFresh?this.getSharedSchedule()?.find(r=>String(r.cneId).trim()===cneId.trim()):undefined;
+    if(record)return {success:true,data:record};
+    return this.cachedRead<CNERecord>('getCNEScheduleById',{cneId},5*60_000,forceFresh);
   }
 
   static async createCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
@@ -1439,8 +1411,8 @@ export class ApiService {
 
 
 
-  static async getWardStaffCounts(): Promise<ApiResponse<Record<string, number | null>>> {
-    return this.executeAction<Record<string, number | null>>('getWardStaffCounts');
+  static async getWardStaffCounts(forceFresh=false): Promise<ApiResponse<Record<string, number | null>>> {
+    return this.cachedRead<Record<string, number | null>>('getWardStaffCounts',{},30*60_000,forceFresh);
   }
 
   static async getWardLevelScheduleSubmissionStatus(
@@ -1483,7 +1455,7 @@ export class ApiService {
    * Gallery & Drive Images
    */
   static async getGallery(): Promise<ApiResponse<GalleryItem[]>> {
-    return this.cachedRead<GalleryItem[]>('getGallery', {}, 10 * 60 * 1000);
+    return this.cachedRead<GalleryItem[]>('getGallery', {}, 30 * 60 * 1000);
   }
 
   static async uploadImage(
@@ -1513,7 +1485,7 @@ export class ApiService {
    * News & Events APIs
    */
   static async getNewsEvents(): Promise<ApiResponse<NewsEventItem[]>> {
-    return this.executeAction<NewsEventItem[]>('getNewsEvents');
+    return this.cachedRead<NewsEventItem[]>('getNewsEvents',{},30*60_000);
   }
 
   static async addNewsEvent(item: Partial<NewsEventItem>): Promise<ApiResponse<{ id: string }>> {
@@ -1550,14 +1522,14 @@ export class ApiService {
    * Chairperson photo (public read-only; source is CHAIRPERSON_PHOTO Script Property)
    */
   static async getChairpersonPhoto(): Promise<ApiResponse<{ photoUrl: string }>> {
-    return this.cachedRead<{ photoUrl: string }>('getChairpersonPhoto', {}, 30 * 60 * 1000);
+    return this.cachedRead<{ photoUrl: string }>('getChairpersonPhoto', {}, 60 * 60 * 1000);
   }
 
   /**
    * CNE Coordinator Desk APIs
    */
   static async getCoordinatorDesk(): Promise<ApiResponse<CoordinatorDeskInfo>> {
-    return this.executeAction<CoordinatorDeskInfo>('getCoordinatorDesk');
+    return this.cachedRead<CoordinatorDeskInfo>('getCoordinatorDesk',{},60*60_000);
   }
 
   static async updateCoordinatorDesk(data: Partial<CoordinatorDeskInfo>): Promise<ApiResponse<CoordinatorDeskInfo>> {
@@ -1574,7 +1546,7 @@ export class ApiService {
    * Quick Links APIs
    */
   static async getQuickLinks(): Promise<ApiResponse<QuickLinkItem[]>> {
-    return this.executeAction<QuickLinkItem[]>('getQuickLinks');
+    return this.cachedRead<QuickLinkItem[]>('getQuickLinks',{},60*60_000);
   }
 
   static async addQuickLink(item: Partial<QuickLinkItem>): Promise<ApiResponse<{ id: string }>> {
@@ -1615,17 +1587,27 @@ export class ApiService {
   static getCachedHomeDashboard(): HomeDashboardData | null {
     const session = this.getSessionUser();
     const scope = session ? `${session.employeeId.toUpperCase()}:${session.token}` : 'PUBLIC';
-    const cached = peekMemoryResponse<ApiResponse<HomeDashboardData>>('getHomeDashboard', scope, {});
+    const cached = peekMemoryResponse<ApiResponse<HomeDashboardData>>('getHomeDashboard', scope, {day:getIndiaTodayIsoDate()});
     return cached?.success && cached.data ? cached.data : null;
   }
 
   static async getHomeDashboard(forceFresh = false): Promise<ApiResponse<HomeDashboardData>> {
     // A user-triggered refresh bypasses both browser memory and the backend's
     // short-lived Program Impact cache. Normal navigation keeps both caches.
-    const res = await this.cachedRead<HomeDashboardData>(
-      'getHomeDashboard', {}, 2 * 60 * 1000, forceFresh,
-      forceFresh ? { forceFresh: true } : undefined
-    );
+    const session=this.getSessionUser(),scope=session?`${session.employeeId.toUpperCase()}:${session.token}`:'PUBLIC';
+    if(forceFresh)invalidateMemoryCache('getHomeDashboard');
+    const res=await readMemoryCached<ApiResponse<HomeDashboardData>>('getHomeDashboard',scope,{day:getIndiaTodayIsoDate()},15*60_000,async()=>{
+      const revision=getCacheGeneration();
+      const response=await this.executeAction<HomeDashboardData>('getHomeDashboard',forceFresh ? { forceFresh: true } : undefined);
+      if(response.success&&response.data){
+        const d=response.data as HomeDashboardData & {cmsFresh?:Record<string,boolean>};
+        for(const [action,value] of [['getNewsEvents',d.newsEvents],['getQuickLinks',d.quickLinks],['getCoordinatorDesk',d.coordinatorDesk]] as const){
+          if(isPublicCacheableAction(action)&&value!==undefined&&d.cmsFresh?.[action]&&!isMemoryResponsePending(action,scope,{})&&!peekMemoryResponse(action,scope,{})){seedMemoryResponse(action,scope,{},CACHE_PUBLIC_TTLS[action],{success:true,data:value},revision);if(getCacheGeneration()===revision)try{localStorage.setItem(`cne_cache_${action}`,JSON.stringify({storedAt:Date.now(),data:value}));}catch{}}
+        }
+      }
+      return response;
+    });
+    if(session&&this.getSessionUser()?.token!==session.token)return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};
     // Home already has a lightweight server bootstrap. Reuse the shared CNE
     // records if Calendar/Schedule loaded them, without initiating an extra API.
     const schedule = this.getSharedSchedule();
@@ -1636,13 +1618,6 @@ export class ApiService {
       // The server supplies the same scope and today filter. Only replace the
       // already-loaded schedule preview, not impact aggregates or other content.
       res.data = { ...res.data, upcomingClasses: relevant };
-    }
-    if (res.success && res.data) {
-      try {
-        localStorage.setItem('cne_cache_getNewsEvents', JSON.stringify(res.data.newsEvents || []));
-        localStorage.setItem('cne_cache_getQuickLinks', JSON.stringify(res.data.quickLinks || []));
-        localStorage.setItem('cne_cache_getCoordinatorDesk', JSON.stringify(res.data.coordinatorDesk || INITIAL_COORDINATOR_DESK));
-      } catch {}
     }
     return res;
   }
@@ -1786,7 +1761,7 @@ export class ApiService {
   }
 
   static async getReferenceMaterial(cneId: string): Promise<ApiResponse<CNEReferenceMaterial>> {
-    return this.cachedRead<CNEReferenceMaterial>('getReferenceMaterial', { cneId }, 3 * 60 * 1000);
+    return this.cachedRead<CNEReferenceMaterial>('getReferenceMaterial', { cneId }, 15 * 60 * 1000);
   }
 
   /**
@@ -1810,7 +1785,7 @@ export class ApiService {
    * Retrieve metadata for uploaded CNE learning resource
    */
   static async getLearningResource(cneId: string): Promise<ApiResponse<CNELearningResourceMetadata>> {
-    return this.cachedRead<CNELearningResourceMetadata>('getLearningResource', { cneId }, 3 * 60 * 1000);
+    return this.cachedRead<CNELearningResourceMetadata>('getLearningResource', { cneId }, 15 * 60 * 1000);
   }
 
   /**
@@ -1838,7 +1813,7 @@ export class ApiService {
    * Phase 3: List all CNE Learning Resources available to authenticated user
    */
   static async listLearningResources(): Promise<ApiResponse<CNELearningResourceMetadata[]>> {
-    return this.executeAction<CNELearningResourceMetadata[]>('listLearningResources');
+    return this.cachedRead<CNELearningResourceMetadata[]>('listLearningResources',{},30*60_000);
   }
 
   /**
@@ -1868,10 +1843,10 @@ export class ApiService {
     resources: CNENursingReferenceResource[];
     driveFiles: CNENursingReferenceDriveFile[];
   }>> {
-    return this.executeAction<{
+    return this.cachedRead<{
       resources: CNENursingReferenceResource[];
       driveFiles: CNENursingReferenceDriveFile[];
-    }>('listNursingReferenceResources');
+    }>('listNursingReferenceResources',{},60*60_000);
   }
 
   /**
@@ -2093,6 +2068,7 @@ export class ApiService {
       confirmationCneId
     });
     if (res.success) {
+      this.clearDataCache('getDeletedCNEArchivePage');this.clearDataCache('getDeletedCNEArchiveDetails');
       // Deleting a CNE affects schedule, calendar, My Records, staff hours,
       // participant counts, analytics and Home. No sensitive data is persisted.
       this.invalidateParticipantViews();
@@ -2114,10 +2090,7 @@ export class ApiService {
     search?: string;
     allDates?: boolean;
   }): Promise<ApiResponse<WardLevelCneOutcomeRow[]>> {
-    return this.executeAction<WardLevelCneOutcomeRow[]>(
-      'getWardLevelCneOutcomeReport',
-      params || {}
-    );
+    return this.cachedRead<WardLevelCneOutcomeRow[]>('getWardLevelCneOutcomeReport',params||{},30*60_000);
   }
 
   /**
@@ -2131,13 +2104,7 @@ export class ApiService {
       'registerCneInterest',
       { cneId: cleanCneId }
     );
-    if (res.success) {
-      const session = this.getSessionUser();
-      const empId = session?.employeeId ? session.employeeId.trim().toUpperCase() : '';
-      if (empId) {
-        _cneInterestStatusCache.delete(`${empId}:${cleanCneId}`);
-      }
-    }
+    if(res.success)this.invalidateCache('getMyCneInterestStatus');
     return res;
   }
 
@@ -2152,13 +2119,7 @@ export class ApiService {
       'withdrawCneInterest',
       { cneId: cleanCneId }
     );
-    if (res.success) {
-      const session = this.getSessionUser();
-      const empId = session?.employeeId ? session.employeeId.trim().toUpperCase() : '';
-      if (empId) {
-        _cneInterestStatusCache.delete(`${empId}:${cleanCneId}`);
-      }
-    }
+    if(res.success)this.invalidateCache('getMyCneInterestStatus');
     return res;
   }
 
@@ -2176,19 +2137,7 @@ export class ApiService {
       return { success: true, data: { status: null, isInterested: false } };
     }
     const cleanCneId = String(cneId || '').trim().toUpperCase();
-    const cacheKey = `${empId}:${cleanCneId}`;
-
-    if (!forceFresh && _cneInterestStatusCache.has(cacheKey)) {
-      return { success: true, data: _cneInterestStatusCache.get(cacheKey)! };
-    }
-    const res = await this.executeAction<CneInterestStatusResponse>(
-      'getMyCneInterestStatus',
-      { cneId: cleanCneId }
-    );
-    if (res.success && res.data) {
-      _cneInterestStatusCache.set(cacheKey, res.data);
-    }
-    return res;
+    return this.cachedRead<CneInterestStatusResponse>('getMyCneInterestStatus',{cneId:cleanCneId},2*60_000,forceFresh);
   }
 
   /**

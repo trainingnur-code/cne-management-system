@@ -1,3 +1,4 @@
+import { CacheRefresh } from './common/CacheRefresh';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Printer,
@@ -52,6 +53,7 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
     setReportError('');
     setHasLoaded(false);
     setReportRows([]);
+    if(retryCount>0)ApiService.clearDataCache('getWardLevelCneOutcomeReport');
     ApiService.getWardLevelCneOutcomeReport({ allDates: true })
       .then(res => {
         if (cancelled) return;
@@ -192,6 +194,7 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
                   minDate={period.fromDate} placeholder="To Date..." inlineLabel="To:" compact />
               </div>
             </div>
+            <CacheRefresh action="getWardLevelCneOutcomeReport" busy={loading} onRefresh={()=>setRetryCount(n=>n+1)}/>
             <button type="button" onClick={handleClearDates}
               title="Show all loaded historical outcome records" className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
               <XCircle className="h-3.5 w-3.5" /> All Dates

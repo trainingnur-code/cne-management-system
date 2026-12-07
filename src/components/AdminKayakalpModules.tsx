@@ -19,7 +19,7 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
   const load = async () => {
     setLoading(true);
     try {
-      const res=await ApiService.getKayakalpModules(true);
+      const res=await ApiService.getKayakalpModules();
       if (res.success && Array.isArray(res.data)) setItems(res.data);
       else error(res.message || 'Unable to load Kayakalp modules. Run Admin Verify Sheets first.');
     } catch(e:any) { error(e?.message || 'Unable to load Kayakalp modules.'); }

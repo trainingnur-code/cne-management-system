@@ -1,3 +1,4 @@
+import { displayKayakalp } from '../../services/kayakalp';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   X,
@@ -221,7 +222,16 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
       <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
         <div className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1120px] sm:w-[94vw] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Compact Header: CNE ID • CNE TYPE • STATUS */}
-          <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-slate-100 relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 bg-slate-50/80">
+          <div className="px-3 pr-16 sm:pl-6 sm:pr-16 py-3 sm:py-4 border-b border-slate-100 relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 bg-slate-50/80">
+              <button
+                type="button"
+                onClick={onClose}
+                className="cne-details-close absolute top-2 right-2 sm:right-3 z-30 inline-flex h-11 w-11 items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer transition-colors rounded-lg hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-teal-600"
+                title="Close popup"
+                aria-label="Close popup"
+              >
+                <X className="w-5 h-5" />
+              </button>
             <div className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-bold text-slate-900">
               <span className="font-mono text-slate-800">{cne.cneId}</span>
               <span className="text-slate-400 font-sans">•</span>
@@ -340,15 +350,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={onClose}
-                className="text-slate-400 hover:text-slate-600 p-1.5 cursor-pointer transition-colors rounded-lg hover:bg-slate-100"
-                title="Close popup"
-                aria-label="Close popup"
-              >
-                <X className="w-5 h-5" />
-              </button>
+
             </div>
           </div>
 
@@ -399,7 +401,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                     </span>
                     {cne.cneType !== 'WARD_LEVEL' && cne.kayakalpModule && (
                       <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-800">
-                        Kayakalp: {cne.kayakalpModule}
+                        Kayakalp: {displayKayakalp(cne.kayakalpModule)}
                       </span>
                     )}
                   </div>

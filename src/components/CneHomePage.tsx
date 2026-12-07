@@ -1,3 +1,6 @@
+import { CacheRefresh } from './common/CacheRefresh';
+import { PageHeader } from './common/PageHeader';
+import { House as PageHomeIcon } from 'lucide-react';
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   X
@@ -84,6 +87,8 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
   
   const [classesLoading, setClassesLoading] = useState(() => !ApiService.getCachedHomeDashboard());
   const homeRequestRef = useRef(0);
+  const [reload,setReload]=useState(0);
+  const manualRefresh=useRef(false);
   const sessionKey = `${user?.employeeId || ''}:${user?.role || ''}:${user?.token || ''}`;
   const { error: showErrorToast } = useToast();
 
@@ -156,7 +161,9 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
     // One optimized bootstrap request supplies the lightweight homepage datasets.
     // The backend applies session-aware impact scoping and reuses one CNE Schedule
     // snapshot for both upcoming classes and Program Impact.
-    ApiService.getHomeDashboard(false)
+    const requestHome=manualRefresh.current?ApiService.getHomeDashboard(true):ApiService.getHomeDashboard(false);
+    manualRefresh.current=false;
+    requestHome
       .then((res) => {
         if (!isCurrent()) return;
         if (res.success && res.data) {
@@ -185,7 +192,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
       active = false;
       homeRequestRef.current += 1;
     };
-  }, [sessionKey]);
+  }, [sessionKey,reload]);
 
   const handleQuickLinkClick = (item: QuickLinkItem) => {
     if (!item) return;
@@ -221,6 +228,8 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
 
   return (
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
+      <PageHeader title="Home" icon={<PageHomeIcon className="h-3.5 w-3.5"/>} endIcon={<PageHomeIcon className="h-5 w-5"/>}/>
+      <CacheRefresh action="getHomeDashboard" busy={classesLoading||galleryLoading} onRefresh={()=>{for(const a of ['getHomeDashboard','getCNEScheduleAll','getGallery','getChairpersonPhoto','getNewsEvents','getQuickLinks','getCoordinatorDesk'])ApiService.clearDataCache(a);manualRefresh.current=true;setReload(v=>v+1);}}/>
       {/* Responsive homepage: leadership/guidance in main; impact/today's schedule in sidebar. */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main content (7 columns on desktop): Chairperson, Coordinator Desk, Certification. */}

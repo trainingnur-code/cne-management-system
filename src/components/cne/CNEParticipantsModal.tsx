@@ -57,7 +57,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   // Officer list state & loading
   const [internalOfficers, setInternalOfficers] = useState<Employee[]>(() => {
     if (officersList && officersList.length > 0) return officersList;
-    const cached = getCachedOfficers();
+    const cached = getCachedOfficers(cneId);
     return cached && cached.length > 0 ? cached : [];
   });
   const [isOfficersLoading, setIsOfficersLoading] = useState(false);
@@ -97,7 +97,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
       return;
     }
 
-    const cached = getCachedOfficers();
+    const cached = getCachedOfficers(cneId);
     if (cached && cached.length > 0) {
       setInternalOfficers(cached);
       setIsOfficersLoading(false);
@@ -142,7 +142,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
 
   const effectiveOfficers = (officersList && officersList.length > 0)
     ? officersList
-    : (internalOfficers.length > 0 ? internalOfficers : (getCachedOfficers() || []));
+    : (internalOfficers.length > 0 ? internalOfficers : (getCachedOfficers(cneId) || []));
 
   const loadParticipants = async () => {
     const requestId = ++participantsRequestRef.current;

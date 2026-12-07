@@ -3926,27 +3926,39 @@ function handleGetKayakalpModules() {
   catch(e){return {success:false,errorCode:'KAYAKALP_MASTER_UNAVAILABLE',message:'Kayakalp modules are not initialized. Ask Admin to run Verify Sheets. '+String(e.message||e)};}
 }
 /** Validate the optional displayed module name against the Admin-managed master.
- * Only the NAME is written to each CNE. Unchanged historical names remain valid
+ * Only names are written to each CNE (JSON array for multiple selections). Unchanged historical names remain valid
  * even if an Admin later deactivates or renames the master option.
  */
 function resolveKayakalpModule_(moduleName, allowedExistingName, moduleList) {
-  var name = sanitizeCellInput(String(moduleName || '')).trim();
-  var previous = sanitizeCellInput(String(allowedExistingName || '')).trim();
-  if (name.length > 120) return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Kayakalp module name is too long.'};
-  if (!name) return {success:true,name:''};
-  if (previous && name === previous) return {success:true,name:previous};
-  var list;
-  try { list = moduleList || readKayakalpModules_(); }
-  catch (e) { return {success:false,errorCode:'KAYAKALP_MASTER_UNAVAILABLE',message:'Ask Admin to run Verify Sheets before selecting a Kayakalp module.'}; }
-  var found = list.filter(function(item){return item.name.toLowerCase() === name.toLowerCase();})[0];
-  if (!found) return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Select a valid Kayakalp Training Module.'};
-  if (found.status !== 'ACTIVE') return {success:false,errorCode:'KAYAKALP_MODULE_INACTIVE',message:'The selected Kayakalp module is inactive.'};
-  // "Others" is a normal choice. Admin can create specific additional module names.
-  return {success:true,name:found.name};
+  var raw=String(moduleName||'').trim(), previous=String(allowedExistingName||'').trim();
+  if(!raw)return {success:true,name:''};
+  if(raw.length>50000)return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Too many Kayakalp modules.'};
+  var names=cneKayakalpNames_(raw,true), old=cneKayakalpNames_(previous), seen=Object.create(null), result=[], list=moduleList;
+  // Historical literal names are still accepted; all new names must resolve against the master.
+  for(var i=0;i<names.length;i++){
+    var name=sanitizeCellInput(names[i]).trim();
+    if(!name||name.length>120)return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Invalid Kayakalp module name.'};
+    var foundName=name;
+    if(old.indexOf(name)<0){
+      try{if(!list)list=readKayakalpModules_();}catch(e){return {success:false,errorCode:'KAYAKALP_MASTER_UNAVAILABLE',message:'Ask Admin to run Verify Sheets before selecting a Kayakalp module.'};}
+      var found=list.filter(function(item){return item.name.toLowerCase()===name.toLowerCase();})[0];
+      if(!found)return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Select a valid Kayakalp Training Module.'};
+      if(found.status!=='ACTIVE')return {success:false,errorCode:'KAYAKALP_MODULE_INACTIVE',message:'The selected Kayakalp module is inactive.'};
+      foundName=found.name;
+    }
+    var key=foundName.toLowerCase();if(seen[key])return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Duplicate Kayakalp module.'};seen[key]=true;result.push(foundName);
+  }
+  return {success:true,name:result.length===1?result[0]:JSON.stringify(result)};
+}
+function cneKayakalpNames_(value,keepDuplicates){
+  var text=String(value||'').trim();if(!text)return [];
+  if(text.charAt(0)==='['){try{var a=JSON.parse(text);if(Array.isArray(a)&&a.length&&a.every(function(x){return typeof x==='string'&&x.trim();})){return a.map(function(x){return x.trim();}).filter(function(x,i,all){return keepDuplicates||all.indexOf(x)===i;});}}catch(e){}}
+  return [text];
 }
 function handleAddKayakalpModule(params,session) {
   var denied=requireAdmin(session);if(denied)return denied;
   var name=sanitizeCellInput(params&&params.name||'').trim();
+  if(name.charAt(0)==='['&&cneKayakalpNames_(name)[0]!==name)return {success:false,errorCode:'INVALID_MODULE_NAME',message:'A module name cannot itself be a JSON array.'};
   if(name.length<2 || name.length>120) return {success:false,errorCode:'INVALID_MODULE_NAME',message:'Enter a module name of 2–120 characters.'};
   var lock=LockService.getScriptLock();
   try {lock.waitLock(15000);}catch(e){return {success:false,errorCode:'BUSY',message:'Server busy. Retry.'};}
@@ -3968,7 +3980,7 @@ function handleUpdateKayakalpModule(params,session) {
   var id=String(params&&params.id||'').trim(),name=sanitizeCellInput(params&&params.name||'').trim();
   var status=String(params&&params.status||'').trim().toUpperCase();
   var order=Number(params&&params.displayOrder);
-  if(!id||name.length<2||name.length>120||['ACTIVE','INACTIVE'].indexOf(status)<0||!Number.isInteger(order)||order<1||order>100000)
+  if(!id||name.length<2||name.length>120||(name.charAt(0)==='['&&cneKayakalpNames_(name)[0]!==name)||['ACTIVE','INACTIVE'].indexOf(status)<0||!Number.isInteger(order)||order<1||order>100000)
     return {success:false,errorCode:'INVALID_MODULE_UPDATE',message:'Supply a module ID, name, valid status and positive display order.'};
   var lock=LockService.getScriptLock();
   try{lock.waitLock(15000);}catch(e){return {success:false,errorCode:'BUSY',message:'Server busy. Retry.'};}
@@ -4782,6 +4794,10 @@ function handleGetMyCNERecordsPage(params, session) {
   if (!session || !normalizeEmpId(session.employeeId))
     return {success:false,errorCode:'UNAUTHORIZED',message:'Sign in to view your records.'};
   params = params || {};
+  var snapshotRequested=params.snapshot===true;
+  var consistent=params.historyConsistency===true;
+  var historyGeneration=consistent?cneReportCacheGeneration_():'';
+  if(consistent&&!historyGeneration)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Unable to verify personal history consistency. Retrieve again.'};
   var page = Math.max(1, Math.min(100000, parseInt(params.page,10) || 1));
   var pageSize = Math.max(1, Math.min(100, parseInt(params.pageSize,10) || 25));
   var search = String(params.search || '').trim().toLowerCase().slice(0,120);
@@ -4849,14 +4865,24 @@ function handleGetMyCNERecordsPage(params, session) {
     var duration=formatDurationValue(c.duration,shown);var sec=parseDurationToSeconds(duration)||0;
     if(c.isParticipant)participantSeconds+=sec;if(c.isRP)resourcePersonSeconds+=sec;});
   var total=candidate.length,offset=(page-1)*pageSize;
+  var historyRevision='';
+  if(consistent){
+    try{historyRevision=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([historyGeneration,employeeId,search,from,to,candidate,participantSeconds,resourcePersonSeconds])).map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}
+    catch(e){return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Unable to verify personal history consistency. Retrieve again.'};}
+    if(params.historyRevision&&params.historyRevision!==historyRevision)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Personal history changed. Retrieve again.'};
+  }
+  if(snapshotRequested){if(total>1000)return {success:false,errorCode:'PERSONAL_SNAPSHOT_TOO_LARGE',message:'Personal history requires paged retrieval.'};page=1;pageSize=Math.max(1,total);offset=0;}
   var pageRows=candidate.slice(offset,offset+pageSize).map(function(c){return c.row;});
   if(!pageRows.length)return {success:true,data:{records:[],total:total,page:page,pageSize:pageSize,hasMore:false,participantSeconds:participantSeconds,resourcePersonSeconds:resourcePersonSeconds}};
   var snapshot=cneScheduleSelectedSnapshot_(sheet,headers,cols,pageRows);
   // Authoritative renderer enforces personal ownership again and minimizes IDs.
   var result=handleGetCNERecords({myRecordsOnly:true,scope:'my-cne-records',status:'Completed',boundedPersonalScores:true},session,snapshot);
   if(!result.success)return result;
-  return {success:true,data:{records:result.data,total:total,page:page,pageSize:pageSize,
+  var response={success:true,data:{records:result.data,total:total,page:page,pageSize:pageSize,
     hasMore:offset+pageSize<total,participantSeconds:participantSeconds,resourcePersonSeconds:resourcePersonSeconds}};
+  if(consistent){if(cneReportCacheGeneration_()!==historyGeneration)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Personal history changed. Retrieve again.'};response.data.historyRevision=historyRevision;}
+  if(snapshotRequested && (result.data.length!==total || JSON.stringify(response).length>900000))return {success:false,errorCode:'PERSONAL_SNAPSHOT_TOO_LARGE',message:'Personal history requires paged retrieval.'};
+  return response;
 }
 
 /**
@@ -8037,6 +8063,7 @@ function handleGetHomeDashboard(params, session) {
     success: true,
     data: {
       upcomingClasses: scheduleRes && scheduleRes.success && Array.isArray(scheduleRes.data) ? scheduleRes.data : [],
+      cmsFresh: {getNewsEvents:!!(newsRes&&newsRes.success),getQuickLinks:!!(linksRes&&linksRes.success),getCoordinatorDesk:!!(coordinatorRes&&coordinatorRes.success)},
       newsEvents: newsRes && newsRes.success ? newsRes.data : [],
       quickLinks: linksRes && linksRes.success ? linksRes.data : [],
       coordinatorDesk: coordinatorRes && coordinatorRes.success && coordinatorRes.data

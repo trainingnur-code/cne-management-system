@@ -1,3 +1,5 @@
+import { PageHeader } from './common/PageHeader';
+import { FileText as PageContentIcon } from 'lucide-react';
 import { getIndiaTodayIsoDate, newestNewsFirst, formatCneDateDisplay } from '../utils';
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
@@ -542,19 +544,8 @@ export const AdminContent: React.FC<AdminContentProps> = ({
   return (
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
       {/* Header */}
-      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2 cne-page-heading">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-bold text-slate-900">Admin Content</h1>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-purple-100 text-purple-800">
-              Institutional Portal CMS
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Manage public-facing homepage content: circulars, leadership notes, quick links, and workshop photos.
-          </p>
-        </div>
-
+      <div className="space-y-2">
+        <PageHeader title="Admin Content" icon={<PageContentIcon className="h-3.5 w-3.5"/>} endIcon={<PageContentIcon className="h-5 w-5"/>} subtitle="Institutional Portal CMS · Manage homepage content, circulars, links and workshop photos."/>
         <div className="flex flex-wrap items-center gap-3">
           {/* Verify / Initialize CNE Sheets (Admin Only) */}
           <VerifySheetsButton user={user} />

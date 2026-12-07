@@ -1,3 +1,5 @@
+import { PageHeader } from './common/PageHeader';
+import { Images as PageImagesIcon } from 'lucide-react';
 import { getIndiaTodayIsoDate, formatCneDateDisplay } from '../utils';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -132,14 +134,8 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
   return (
     <div className="cne-page-screen space-y-6 pb-12">
       {/* Header */}
-      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 cne-page-heading">
-        <div>
-          <h1 className="text-lg font-bold text-slate-900">Recent CNE Highlights</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Photo gallery documenting simulation workshops, clinical skills stations, and academic forums.
-          </p>
-        </div>
-
+      <div className="space-y-2">
+        <PageHeader title="Class Photos" icon={<PageImagesIcon className="h-3.5 w-3.5"/>} endIcon={<PageImagesIcon className="h-5 w-5"/>} subtitle="Photo gallery documenting simulation workshops, clinical skills stations, and academic forums."/>
         {isAdmin && (
           <button
             id="btn-upload-gallery-image"

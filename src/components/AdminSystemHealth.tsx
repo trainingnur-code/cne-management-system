@@ -1,3 +1,4 @@
+import { PageHeader } from './common/PageHeader';
 import React, {useEffect, useRef, useState} from 'react';
 import {Activity, RefreshCw, LoaderCircle} from 'lucide-react';
 import {ApiService} from '../services/api';
@@ -54,8 +55,8 @@ export const AdminSystemHealth: React.FC<{user:SessionUser}> = ({user}) => {
   const recent=timings.filter(x=>x.action!=='getSystemHealth');
   const average=recent.length?Math.round(recent.reduce((sum,x)=>sum+x.elapsedMs,0)/recent.length):null;
   return <section className="cne-page-screen space-y-3 p-3 md:p-4">
-    <div className="cne-page-card flex flex-wrap items-center justify-between gap-3 p-3">
-      <div><h1 className="flex items-center gap-2 text-lg font-bold text-teal-800"><Activity className="h-5 w-5"/>System Health</h1><p className="text-xs text-slate-600">On-demand checks · no automatic polling</p></div>
+    <div className="space-y-2">
+      <PageHeader title="System Health" icon={<Activity className="h-3.5 w-3.5"/>} endIcon={<Activity className="h-5 w-5"/>} subtitle="On-demand checks · no automatic polling"/>
       <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-slate-500">{lastChecked?`Last successful check: ${new Date(lastChecked).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST`:'Not checked'}</span>
       <button disabled={busy} onClick={()=>void run(false)} className="cne-control flex items-center gap-2 px-3 disabled:opacity-50"><RefreshCw className="h-4 w-4"/>Refresh</button>
       <button disabled={busy} onClick={()=>void run(true)} className="rounded-lg bg-purple-700 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Run full diagnostics</button></div>
@@ -64,6 +65,13 @@ export const AdminSystemHealth: React.FC<{user:SessionUser}> = ({user}) => {
     {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error} {data?'Previous results are shown below.':''}</p>}
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
       {[{label:'Recent API average',value:average===null?'Not measured':`${average} ms`},{label:'Recent requests',value:String(recent.length)},{label:'Failed requests',value:String(recent.filter(x=>!x.ok).length)},{label:'Browser memory cache',value:`${cache.entries} entries / ${Math.round(cache.estimatedBytes/1024)} KB`}].map(x=><div key={x.label} className="cne-page-card p-3"><p className="text-xs text-slate-600">{x.label}</p><p className="mt-1 text-lg font-semibold text-teal-800">{x.value}</p></div>)}
+    </div>
+    <div className="cne-page-card space-y-3 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-bold text-teal-800">Browser data cache</h2><div className="flex flex-wrap gap-2"><button className="cne-control px-2 text-xs" onClick={()=>setCache(ApiService.getMemoryUsage())}>Update local statistics</button><button className="cne-control px-2 text-xs" onClick={()=>{ApiService.clearDataCache();setCache(ApiService.getMemoryUsage());}}>Clear all data cache</button></div></div>
+      <div className="grid grid-cols-2 gap-2 text-xs">{[["General",cache.generalBytes,cache.generalLimit],["Reporting",cache.reportingBytes,cache.reportingLimit]].map(([label,bytes,cap])=><div key={String(label)} className="rounded-lg bg-slate-50 p-2"><strong>{label}</strong><p>{(Number(bytes)/1048576).toFixed(2)} / {Number(cap)/1048576} MiB</p><progress className="w-full accent-teal-700" value={Number(bytes)} max={Number(cap)}/></div>)}</div>
+      <p className="text-xs text-slate-600">Hits: {cache.hits} · Misses: {cache.misses} · Joined: {cache.joined} · Requests avoided: {cache.requestsAvoided} · Evictions: {cache.evictions}</p>
+      <div className="cne-table-scroll overflow-auto"><table className="w-full min-w-[540px] text-left text-xs"><thead><tr><th className="p-2">Dataset</th><th>Entries</th><th>Latest retrieval (IST)</th><th>Next expiry (IST)</th><th>Action</th></tr></thead><tbody>{cache.datasets.map(d=><tr key={d.action} className="border-t"><td className="p-2">{d.action}</td><td>{d.entries}</td><td>{new Date(d.retrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{new Date(d.expiresAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td><button className="cne-control px-2" onClick={()=>{ApiService.clearDataCache(d.action);setCache(ApiService.getMemoryUsage());}}>Clear</button></td></tr>)}</tbody></table></div>
+      <p className="text-xs text-slate-500">Serialized RAM estimates only, not actual heap size. Clearing data does not log you out. Open views may still show their loaded data until explicitly retrieved. Local statistics do not call the backend.</p>
     </div>
     <div className="cne-page-card space-y-3 p-3">
       <div><h2 className="text-sm font-bold text-teal-800">Session Security</h2><p className="text-xs text-slate-600">Fixed 24-hour login · revocation on next authenticated request · no authentication sheet polling</p></div>

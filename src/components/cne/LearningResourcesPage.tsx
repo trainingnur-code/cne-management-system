@@ -1,3 +1,4 @@
+import { CacheRefresh } from '../common/CacheRefresh';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   BookOpen,
@@ -375,6 +376,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
     <div id="cne-unified-learning-resources-page" className="cne-page-screen w-full min-w-0 py-2 sm:py-4 space-y-4 sm:space-y-5">
       {/* Filters, Search & Action Toolbar */}
       <FilterBarShell title="Learning Resources" subtitle="Browse CNE materials and references" icon={<BookOpen className="h-3.5 w-3.5" />} >
+        <CacheRefresh action="listLearningResources" busy={loading} onRefresh={()=>{ApiService.clearDataCache('listLearningResources');ApiService.clearDataCache('listNursingReferenceResources');void loadAllResources();}}/>
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {/* Category Tabs */}
         <div className="grid min-w-0 grid-cols-3 gap-1 rounded-xl border border-teal-100 bg-white/70 p-1 lg:flex lg:flex-wrap lg:items-center lg:gap-2">

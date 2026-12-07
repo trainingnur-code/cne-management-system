@@ -1,5 +1,6 @@
 import type { CNEAnalytics, CNEAnalyticsRegister, CNEReportEmployee, CNEReportGroup, CNEReportPeriod, CNEReportSnapshotSession, KayakalpModule } from '../types';
 import type { ReportSection } from './reportExports';
+import { kayakalpNames, displayKayakalp } from './kayakalp';
 
 // Only the period determines the retrieval key. Filters are local to the report.
 export const reportFetchPeriod=(p:CNEReportPeriod):CNEReportPeriod=>({fromDate:p.fromDate,toDate:p.toDate,search:'',cneType:'',area:'',mode:''});
@@ -38,7 +39,7 @@ export function selectReportSnapshot(source:CNEAnalytics,period:CNEReportPeriod,
     k.postTestCount+=s.postTestCount;k.scoredPostTests+=s.scoredPostTests;sum+=s.scoreSum;earned+=s.weightedEarned;possible+=s.weightedPossible;
     const eligible=s.applicablePostTest?s.attendance:0;k.postTestEligibleAttendance+=eligible;k.applicableCompletions+=s.applicableCompletions;
     s.internalKeys.forEach(id=>ids.add(id));m.attendance+=s.attendance;m.deliveredHours+=hrs;m.participantHours+=s.participantHours;m.postTestCount+=s.postTestCount;
-    for(const g of [group(groups.types,s.type),group(groups.categories,s.category),group(groups.areas,s.area),group(groups.topics,s.topic),group(groups.modes,s.mode),group(groups.modules,s.module)]){
+    for(const g of [group(groups.types,s.type),group(groups.categories,s.category),group(groups.areas,s.area),group(groups.topics,s.topic),group(groups.modes,s.mode),...(s.moduleAssigned?kayakalpNames(s.module):[s.module]).map(name=>group(groups.modules,name))]){
       const scoreTotal=(g.avgPostTestPercent??0)*g.scoredPostTests+s.scoreSum;
       g.completed++;g.attendance+=s.attendance;g.deliveredHours+=hrs;g.participantHours+=s.participantHours;g.postTestCount+=s.postTestCount;g.scoredPostTests+=s.scoredPostTests;g.postTestEligibleAttendance+=eligible;g.applicableCompletions+=s.applicableCompletions;g.avgPostTestPercent=g.scoredPostTests?scoreTotal/g.scoredPostTests:null;
     }
@@ -78,9 +79,9 @@ export function kayakalpSection(data:CNEAnalytics,master:KayakalpModule[]|null):
   const active=(master??[]).filter(m=>m.status==='ACTIVE').slice().sort((a,b)=>a.displayOrder-b.displayOrder||a.name.localeCompare(b.name));
   for(const m of active)groups.set(m.name,[0,0]);
   // Keep historical/inactive names with activity; never invent a module for blank assignments.
-  for(const s of data.sessions as CNEReportSnapshotSession[]){if(s.status!=='Completed'||!s.moduleAssigned)continue;const g=groups.get(s.module)??[0,0];g[0]++;g[1]+=s.attendance;groups.set(s.module,g);}
+  const classified=new Map<string,CNEReportSnapshotSession>();for(const s of data.sessions as CNEReportSnapshotSession[]){if(s.status!=='Completed'||!s.moduleAssigned||classified.has(s.id))continue;classified.set(s.id,s);for(const name of kayakalpNames(s.module)){const g=groups.get(name)??[0,0];g[0]++;g[1]+=s.attendance;groups.set(name,g);}}
   const rows=Array.from(groups,([name,[cnes,visits]])=>[name,cnes,visits]);
-  return {title:'Kayakalp Module Statistics',heads:['Module_Name','Number of CNEs','Number of Participants'],rows,totalRow:['Total',rows.reduce((n,r)=>n+Number(r[1]),0),rows.reduce((n,r)=>n+Number(r[2]),0)],note:'Completed classified CNEs only; participants are confirmed attendance visits, not unique people. '+(master===null?'Module master unavailable; zero-activity modules cannot be shown.':'Active modules in master display order; historical assigned names with activity are appended.')};
+  return {title:'Kayakalp Module Statistics',heads:['Module_Name','Number of CNEs','Number of Participants'],rows,totalRow:['Total',classified.size,[...classified.values()].reduce((n,s)=>n+s.attendance,0)],note:'Completed classified CNEs only; participants are confirmed attendance visits, not unique people. Each assigned module receives full credit; overall totals count each session and its attendance once. '+(master===null?'Module master unavailable; zero-activity modules cannot be shown.':'Active modules in master display order; historical assigned names with activity are appended.')};
 }
 
 // Report Explorer: one calculation registry shared by the table, chart, totals and detail records.
@@ -128,7 +129,7 @@ export const explorerMetrics:Record<string,ExplorerMetric>={
  sessionArea:{label:'CNE Area',unit:'text',datasets:ACT,note:'Organizing area of a single CNE, not employee posting.',detail:'none',value:s=>singleSession(s)?.area??null},
  sessionType:{label:'CNE Type',unit:'text',datasets:ACT,note:'Canonical type of a single completed CNE.',detail:'none',value:s=>singleSession(s)?.type??null},
  sessionMode:{label:'Teaching Mode',unit:'text',datasets:ACT,note:'Recorded teaching mode of a single completed CNE.',detail:'none',value:s=>singleSession(s)?.mode??null},
- sessionModule:{label:'Kayakalp Module',unit:'text',datasets:ACT,note:'Assigned module of a single completed CNE; unassigned is unavailable.',detail:'none',value:s=>singleSession(s)?.moduleAssigned?singleSession(s)!.module:null},
+ sessionModule:{label:'Kayakalp Module',unit:'text',datasets:ACT,note:'Assigned module of a single completed CNE; unassigned is unavailable.',detail:'none',value:s=>singleSession(s)?.moduleAssigned?displayKayakalp(singleSession(s)!.module):null},
  cnes:{label:'Number of CNEs',unit:'count',datasets:ALL,note:'Distinct completed CNE IDs. For participants or resource persons, counts only sessions with attendance or teaching assignments.',detail:'sessions',value:countSessions},
  attendance:{label:'Number of Participants',unit:'count',datasets:AE,note:'Confirmed attendance visits. Repeated attendance at different CNEs counts separately; duplicate identities in one CNE count once.',detail:'visits',value:s=>s.dataset==='activity'?sum(s.sessions,x=>x.attendance):s.visits.length},
  unique:{label:'Unique Employees',unit:'count',datasets:AE,note:'Distinct internal employee IDs with confirmed attendance. External and missing-ID identities are excluded.',detail:'unique',value:countUnique},
@@ -166,6 +167,7 @@ export const explorerMetrics:Record<string,ExplorerMetric>={
 };
 export interface ExplorerConfig { dataset:ExplorerDataset; primary:ExplorerDimension; secondary?:ExplorerDimension; includeZero:boolean; participantType:string|string[]|null; employeeSearch:string; minAttendance:string; maxAttendance:string; minHours:string; maxHours:string; target:number|null; targetFilter:string; source:string|string[]|null; }
 export function explorerSessionValue(s:CNEReportSnapshotSession,d:ExplorerDimension):string {return d==='month'?s.day.slice(0,7):d==='year'?s.day.slice(0,4):d==='session'?`${s.day} · ${s.topic} (${s.id})`:sessionDimensions.includes(d)?String(s[d as 'type'|'category'|'area'|'topic'|'mode'|'module']):'';}
+export function explorerSessionValues(s:CNEReportSnapshotSession,d:ExplorerDimension):string[]{return d==='module'&&s.moduleAssigned?kayakalpNames(s.module):[explorerSessionValue(s,d)];}
 export function buildExplorer(data:CNEAnalytics,reg:CNEAnalyticsRegister|null,master:KayakalpModule[]|null,c:ExplorerConfig):{rows:ExplorerRow[];total:ExplorerScope;overflow?:boolean} {
  const sessions=(data.sessions as CNEReportSnapshotSession[]).filter(s=>s.status==='Completed');
  const map=new Map(sessions.map(s=>[s.id,s]));
@@ -191,12 +193,16 @@ export function buildExplorer(data:CNEAnalytics,reg:CNEAnalyticsRegister|null,ma
  const partitions=new Map<string,{labels:string[];sessions:CNEReportSnapshotSession[]}>();
  function part(labels:string[]){const key=JSON.stringify(labels);let p=partitions.get(key);if(!p)partitions.set(key,p={labels,sessions:[]});return p;}
  if(!dimsSession.length)part([]).sessions.push(...sessions);
- else for(const s of sessions){if(dimsSession.includes('module')&&!s.moduleAssigned)continue;part(dimsSession.map(d=>explorerSessionValue(s,d))).sessions.push(s);}
+ else for(const s of sessions){if(dimsSession.includes('module')&&!s.moduleAssigned)continue;let labels:string[][]=[[]];for(const d of dimsSession)labels=labels.flatMap(a=>explorerSessionValues(s,d).map(v=>[...a,v]));for(const l of labels)part(l).sessions.push(s);}
  if(c.dataset==='activity'&&dimsSession.length===1){const dim=dimsSession[0];if(dim==='module'){const active=(master??[]).filter(x=>x.status==='ACTIVE').sort((a,b)=>a.displayOrder-b.displayOrder||a.name.localeCompare(b.name));const ordered=new Map<string,{labels:string[];sessions:CNEReportSnapshotSession[]}>();for(const m of active){const p=part([m.name]);ordered.set(JSON.stringify([m.name]),p);}for(const [k,p] of partitions)ordered.set(k,p);partitions.clear();for(const [k,p] of ordered)partitions.set(k,p);}
- if(dim==='type')for(const x of data.types)part([x.name]);if(dim==='category')for(const x of data.categories)part([x.name]);if(dim==='month')for(const x of data.months)part([x.month]);}
+ if(dim==='type')for(const x of data.types)part([x.name]);if(dim==='category')for(const x of data.categories)part([x.name]);if(dim==='month')for(const x of data.months)part([x.month]);if(dim==='year')for(const x of data.months)part([x.month.slice(0,4)]);}
  const rows:ExplorerRow[]=[];
  if(c.dataset==='employees'&&dimsPerson.includes('employee')&&c.includeZero&&partitions.size*Math.max(1,people.length)>20000)return {rows:[],total:base,overflow:true};
- for(const p of partitions.values()){
+ // Chronological ordering uses raw ISO keys, not presentation labels. Keep non-time group encounter order.
+ const temporal=(d:ExplorerDimension)=>d==='month'||d==='year';
+ const ranks=dimsSession.map((_,i)=>new Map([...new Set([...partitions.values()].map(p=>p.labels[i]))].map((v,n)=>[v,n])));
+ const orderedPartitions=dimsSession.some(temporal)?[...partitions.values()].sort((a,b)=>{for(let i=0;i<dimsSession.length;i++){const cmp=temporal(dimsSession[i])?a.labels[i].localeCompare(b.labels[i]):(ranks[i].get(a.labels[i])??0)-(ranks[i].get(b.labels[i])??0);if(cmp)return cmp;}return 0;}):[...partitions.values()];
+ for(const p of orderedPartitions){
    const ids=new Set(p.sessions.map(s=>s.id));const pv=visits.filter(v=>ids.has(v.sessionId)),pt=teaching.filter(t=>ids.has(t.session.id));
    const present=new Set(pv.map(v=>v.identity));const pp=c.dataset==='employees'?people.filter(person=>present.has(person.key)||c.includeZero&&person.roster?.inCoverage):people.filter(person=>present.has(person.key));
    const make=(personLabels:string[],scope:ExplorerScope)=>{const labels=dimensions.map(d=>sessionDimensions.includes(d)?p.labels[dimsSession.indexOf(d)]:personLabels[dimsPerson.indexOf(d)]);rows.push({key:JSON.stringify(labels),labels,scope});};
@@ -224,7 +230,7 @@ export function explorerDetail(scope:ExplorerScope,id:string,title:string,target
  const s=scope;const sessionMap=new Map(s.sessions.map(x=>[x.id,x]));const ids=new Set(s.dataset==='employees'?s.visits.map(v=>v.sessionId):s.dataset==='resources'?s.teaching.map(t=>t.session.id):s.sessions.map(x=>x.id));
  if(metric.detail==='sessions'||metric.detail==='eligible'){
    const records=s.sessions.filter(x=>(metric.detail==='eligible'||ids.has(x.id))&&(id!=='missingDuration'||x.durationHours===null));
-   return {title,heads:['Date','CNE ID','Topic','CNE Type','Area','Duration (hrs)','Teaching mode','Module',...(id==='attendedPct'?['Attended']:[])],rows:records.map(x=>[x.day,x.id,x.topic,x.type,x.area,x.durationHours,x.mode,x.module,...(id==='attendedPct'?[ids.has(x.id)?'Yes':'No']:[])]),note:metric.note};
+   return {title,heads:['Date','CNE ID','Topic','CNE Type','Area','Duration (hrs)','Teaching mode','Module',...(id==='attendedPct'?['Attended']:[])],rows:records.map(x=>[x.day,x.id,x.topic,x.type,x.area,x.durationHours,x.mode,displayKayakalp(x.module),...(id==='attendedPct'?[ids.has(x.id)?'Yes':'No']:[])]),note:metric.note};
  }
  if(metric.detail==='teaching')return {title,heads:['Resource person','Type','Date','CNE ID','Topic','Area','Credited hours'],rows:s.teaching.filter(t=>id==='internalTeaching'?!t.resource.external:id==='externalTeaching'?t.resource.external:true).map(t=>[t.resource.name,t.resource.external?'External':'Internal',t.session.day,t.session.id,t.session.topic,t.session.area,t.session.durationHours]),note:metric.note};
  if(!s.detailsReady)return null;
@@ -245,13 +251,13 @@ export function chartLevelValue(s:CNEReportSnapshotSession,level:ChartLevel):str
 }
 export function chartPartition(scope:ExplorerScope,level:ChartLevel):ExplorerRow[] {
  const groups=new Map<string,CNEReportSnapshotSession[]>();
- for(const s of scope.sessions){if(level==='module'&&!s.moduleAssigned)continue;const key=chartLevelValue(s,level);if(!key)continue;const g=groups.get(key)??[];g.push(s);groups.set(key,g);}
+ for(const s of scope.sessions){if(level==='module'&&!s.moduleAssigned)continue;for(const key of level==='module'?kayakalpNames(s.module):[chartLevelValue(s,level)]){if(!key)continue;const g=groups.get(key)??[];g.push(s);groups.set(key,g);}}
  return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([label,sessions])=>{const ids=new Set(sessions.map(s=>s.id)),visits=scope.visits.filter(v=>ids.has(v.sessionId)),present=new Set(visits.map(v=>v.identity));return {key:JSON.stringify([level,label]),labels:[label],scope:{...scope,sessions,visits,people:scope.people.filter(p=>present.has(p.key)||scope.rosterReady&&p.roster?.inCoverage),teaching:scope.teaching.filter(t=>ids.has(t.session.id)),denominator:sessions.length}};});
 }
 export function chartHistogram<T>(rows:T[],value:(row:T)=>number|null,width?:number):{label:string;rows:T[];low:number;high:number}[] {
  const valid=rows.flatMap(r=>{const v=value(r);return v!==null&&Number.isFinite(v)?[{r,v}]:[]});if(!valid.length)return [];
  const min=Math.min(...valid.map(x=>x.v)),max=Math.max(...valid.map(x=>x.v));const span=max-min;let step=width&&Number.isFinite(width)&&width>0?width:Math.max(span/Math.min(20,Math.ceil(Math.sqrt(valid.length))),1e-9);if(!span&&!width)step=1; if(span/step>100)step=span/100;
  const start=Math.floor(min/step)*step;const count=Math.min(102,Math.max(1,Math.floor((max-start)/step+1e-9)+1));
- const fmt=(x:number)=>Number(x.toPrecision(6)).toString();const bins=Array.from({length:count},(_,i)=>({low:start+i*step,high:start+(i+1)*step,label:`${fmt(start+i*step)} – <${fmt(start+(i+1)*step)}`,rows:[] as T[]}));
+ const fmt=(x:number)=>{let clean=Number(x.toPrecision(12));if(Math.abs(clean-x)>Math.abs(step)*1e-7)clean=x;return (Object.is(clean,-0)?0:clean).toString();};const bins=Array.from({length:count},(_,i)=>({low:start+i*step,high:start+(i+1)*step,label:`${fmt(start+i*step)} – <${fmt(start+(i+1)*step)}`,rows:[] as T[]}));
  for(const x of valid)bins[Math.min(count-1,Math.max(0,Math.floor((x.v-start)/step+1e-9)))].rows.push(x.r);return bins;
 }

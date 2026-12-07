@@ -28,6 +28,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { readAppsScriptSource } from './apps-script-source.cjs';
+const reportUiSources=(root)=>['src/components/AdminReports.tsx',...['reportShared.tsx','chartModel.ts','MultiSelect.tsx','ReportDetailModal.tsx','ReportsOverview.tsx','ExplorerChart.tsx','ExplorerTable.tsx','ReportExplorer.tsx','presentationPrivacy.ts'].map(f=>'src/components/reports/'+f)].map(f=>readFileSync(join(root,f),'utf8')).join('\n');
+
 
 
 // Integrated Gemini material-indexing and six-model retry regression checks.
@@ -916,7 +918,7 @@ check('Backend fresh read ignores stale cached ward and uses active Sheet rows',
   assert.deepEqual(Array.from(fresh.data, a=>a.name), ['NICU','CLOSED']);
 });
 check('Ward and staff-count requests gate each dropdown together', () => {
-  assert.match(central,/Promise\.all\(\[ApiService\.getAreas\(forceFresh\), ApiService\.getWardStaffCounts\(\)\]\)/);
+  assert.match(central,/Promise\.all\(\[ApiService\.getAreas\(forceFresh\), ApiService\.getWardStaffCounts\(forceFresh\)\]\)/);
   assert.match(central,/if \(!areas\.success \|\| !active\.length \|\| !counts\.success/);
   assert.match(central,/setWardMasterError\(/);
   assert.match(central,/Preserve the previously selected ward and staff-count data/);
@@ -1463,7 +1465,7 @@ const suites = [
     originalFilename: "verify-security-and-access.js",
     mode: "module",
     expectedChecks: 30,
-    sha256: "995a0a9a25eea023c5f76a0242484240aeb74a0a7401e6093cd8ab50747be167",
+    sha256: "7863d2f0e603101a3442478e1fc14675641bef652c202253bab14217f803f689",
     source: `/**
  * Security & Access Verification Suite
  *
@@ -2595,7 +2597,7 @@ runTest('Frontend Create / Reset Password flow uses the new OTP APIs and authent
     apiTs.indexOf('static async login')
   );
   assert.ok(
-    execActionSection.includes('if (result.success && result.data && isPublicCacheableAction(action))'),
+    execActionSection.includes('if (result.success && result.data && isPublicCacheableAction(action) && getCacheGeneration()===cacheGeneration)'),
     'executeAction must gate localStorage writes with isPublicCacheableAction(action)'
   );
   const fallbackChecks = execActionSection.match(/if\\s*\\(\\s*isPublicCacheableAction\\(action\\)\\s*\\)/g) || [];
@@ -9254,7 +9256,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
     expectedChecks: 40,
-    sha256: "508a781ac9bf4278a09d789e2294ef749c572c999f9b61f7b29d7347402d2725",
+    sha256: "6fb96ffe844c82c0f51bc56a623586b2bff09a11ceea586c61b51d5eb602a0dc",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -9747,7 +9749,7 @@ function createFreshTestEnvironment() {
 runTest('CNE Schedule records load independently of Area and Teaching Mode master data', () => {
   // 1. Verify source architecture in CNESchedule.tsx
   assert.ok(
-    cneScheduleSource.includes('Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts()])') &&
+    cneScheduleSource.includes('Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts(forceFresh)])') &&
     cneScheduleSource.includes('if (!canScheduleCne || !(isAddClassOpen || isDeptScheduleOpen || isUnscheduledOpen || editingCne)) return;'),
     'CNESchedule must fetch ward names and staffing only for an authorized scheduling form'
   );
@@ -10415,6 +10417,9 @@ runTest('Stage 3 My CNE Records is employee-only, paginated and full-filter hour
   assert.strictEqual(next.data.records.length,3);
   assert.strictEqual(next.data.records.find(r=>r.cneId==='CNE-MY-000').myPostTestScore,80,'Per-page Post-Test percentage must be present');
   assert.strictEqual(next.data.participantSeconds,first.data.participantSeconds);
+  const snapshot=env.sandbox.handleGetMyCNERecordsPage({snapshot:true,page:1,pageSize:25},emp);
+  assert.strictEqual(snapshot.success,true);assert.strictEqual(snapshot.data.hasMore,false);assert.deepStrictEqual(JSON.parse(JSON.stringify(snapshot.data.records)),JSON.parse(JSON.stringify([...first.data.records,...next.data.records])));
+  assert.strictEqual(snapshot.data.participantSeconds,first.data.participantSeconds);assert.strictEqual(snapshot.data.resourcePersonSeconds,first.data.resourcePersonSeconds);
   const filtered=env.sandbox.handleGetMyCNERecordsPage({search:'Topic 1',fromDate:'2026-10-01',toDate:'2026-10-31'},emp);
   assert.strictEqual(filtered.data.total,11,'Server must filter before pagination and hour calculations');
   assert.strictEqual(filtered.data.participantSeconds,11*5400);
@@ -10427,6 +10432,17 @@ runTest('Stage 3 My CNE Records is employee-only, paginated and full-filter hour
   env.participantsSheet.appendRow(['PART-OFFSET','CNE-IST-OFFSET','EMP-STF-001','Staff Nurse John','INTERNAL','Nursing Officer','ATTENDED','RETROSPECTIVE','2026-10-17T02:00:00+05:30','NOT_TAKEN','','','','','','','','','2026-10-17T02:00:00+05:30','EMP-ADM-001']);
   const indiaDay=env.sandbox.handleGetMyCNERecordsPage({fromDate:'2026-10-17',toDate:'2026-10-17'},emp);
   assert.strictEqual(indiaDay.data.total,1,'Explicit UTC offsets must be grouped by their actual Asia/Kolkata date');
+});
+
+runTest('ZIP26 personal snapshot matches 350-row paged history with fewer mocked sheet scans', () => {
+  const make=()=>{const env=createFreshTestEnvironment(),sheet=env.cneSpreadsheet.getSheetByName('CNE_Schedule'),template=[...sheet.grid[2]];for(let i=0;i<350;i++){
+    const row=[...template];row[0]='CNE-CACHE-'+String(i).padStart(4,'0');row[1]='Personal history '+i;row[3]='2026-10-12T10:00';row[5]='01:30:00';row[9]='Completed';row[6]='EMP-STF-001';sheet.appendRow(row);
+    env.participantsSheet.appendRow(['PART-CACHE-'+i,row[0],'EMP-STF-001','Staff Nurse John','INTERNAL','Nursing Officer','ATTENDED','RETROSPECTIVE','2026-10-12T10:00:00Z','NOT_TAKEN','','','','','','','','','2026-10-12T10:00:00Z','EMP-ADM-001']);
+  }sheet.resetReadOps();env.participantsSheet.resetReadOps();return {env,sheet};};
+  const emp={employeeId:'EMP-STF-001',role:'EMPLOYEE'},paged=make(),single=make();let rows=[],first;
+  for(let p=1;p<=4;p++){const r=paged.env.sandbox.handleGetMyCNERecordsPage({page:p,pageSize:100},emp);assert(r.success);first=first||r.data;rows.push(...r.data.records);}
+  const r=single.env.sandbox.handleGetMyCNERecordsPage({page:1,pageSize:100,snapshot:true},emp);assert(r.success,r.message);assert.equal(r.data.total,350);assert.equal(r.data.hasMore,false);assert.deepStrictEqual(JSON.parse(JSON.stringify(r.data.records)),JSON.parse(JSON.stringify(rows)));assert.equal(r.data.participantSeconds,first.participantSeconds);assert.equal(r.data.resourcePersonSeconds,first.resourcePersonSeconds);
+  const scans=x=>({schedule:x.sheet.readOps.length,participants:x.env.participantsSheet.readOps.length});const legacy=scans(paged),optimized=scans(single);assert(optimized.schedule<legacy.schedule);assert(optimized.participants<legacy.participants);console.log('ZIP26_PERSONAL_SHEET '+JSON.stringify({records:350,paged:legacy,snapshot:optimized}));
 });
 
 runTest('Report analytics scans canonical participant fields without fetching post-test answer JSON', () => {
@@ -11071,9 +11087,10 @@ async function runPerformanceFirstChecks() {
   const phaseStorage={get length(){return phaseStorageMap.size;},key:i=>Array.from(phaseStorageMap.keys())[i]??null,getItem:k=>phaseStorageMap.get(k)??null,setItem:(k,v)=>phaseStorageMap.set(k,String(v)),removeItem:k=>phaseStorageMap.delete(k)};
   const initialStub={INITIAL_CNE_RECORDS:[],INITIAL_UPCOMING_CLASSES:[],INITIAL_AREAS:[],INITIAL_COORDINATOR_DESK:{},INITIAL_NEWS_EVENTS:[],INITIAL_QUICK_LINKS:[],INITIAL_GALLERY:[],INITIAL_PROGRAM_IMPACT:{}};
   const apiCode=ts.transpileModule(read('src/services/api.ts').replace('(import.meta as any).env','({})'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const reportTransport=await loadTs('src/services/reportTransport.ts');
   const moduleStub={exports:{}};
   const apiCtx={exports:moduleStub.exports,module:moduleStub,console,Date,localStorage:phaseStorage,require:name=>{
-    if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
+    if(name==='./reportTransport')return reportTransport;if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
   }};
   vm.createContext(apiCtx);vm.runInContext(apiCode,apiCtx);
   const phaseApi=moduleStub.exports.ApiService;
@@ -11096,7 +11113,7 @@ async function runPerformanceFirstChecks() {
     phaseApi.invalidateCache('getCNEAnalytics');phaseCalls=[];
     await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics({...period,includeEmployees:true});assert.equal(phaseCalls.length,2);
     phaseApi.invalidateCache('getCNERecords');await phaseApi.getCNEAnalytics(period);await phaseApi.getCNEAnalytics({...period,includeEmployees:true});assert.equal(phaseCalls.length,4);
-    assert(read('src/components/AdminReports.tsx').includes("ApiService.invalidateCache('getCNEAnalytics');"));
+    assert(read('src/components/AdminReports.tsx').includes("ApiService.invalidateReportPeriod(loadedPeriod.fromDate,loadedPeriod.toDate);"));
     assert(read('src/components/AdminReports.tsx').includes('loadedOverview.current!==overviewKey'));
   });
   await test('Phase 1 Home/static datasets: same-session revisits reuse cache; logout/new account cannot reuse report or private home data',async()=>{
@@ -12561,7 +12578,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // These augment all existing core and focused checks without changing them.
 // -----------------------------------------------------------------------------
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
-  const reports = readFileSync(join(ROOT_DIR, 'src/components/AdminReports.tsx'), 'utf8');
+  const reports = reportUiSources(ROOT_DIR);
   const checks = [];
   const check = (name, test) => checks.push({name, test});
   check('Reports: India-calendar current year populates From and To by default', () => {
@@ -12874,7 +12891,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       throw Error('Schedule view must show primary ward only');
   });
   check('Ward count API is authenticated and mock fails closed', () => {
-    if(!gs.includes("case 'getWardStaffCounts'") || !gs.includes("errorCode: 'FORBIDDEN', message: 'Only CNE schedulers") || !api.includes("case 'getWardStaffCounts'") || !api.includes("getWardStaffCounts(): Promise")) throw Error('backend/frontend API scoping incorrect');
+    if(!gs.includes("case 'getWardStaffCounts'") || !gs.includes("errorCode: 'FORBIDDEN', message: 'Only CNE schedulers") || !api.includes("case 'getWardStaffCounts'") || !api.includes("getWardStaffCounts(forceFresh=false): Promise")) throw Error('backend/frontend API scoping incorrect');
     const ctx={result:null};const apiCode=gs.slice(gs.indexOf('function handleGetWardStaffCounts'),gs.indexOf('function ensureParticipatingWardsHeader_'));
     vm.runInNewContext(`${apiCode} result=handleGetWardStaffCounts({},null);`,ctx,{timeout:2500});
     if(ctx.result.errorCode!=='FORBIDDEN')throw Error('guest can read counts');
@@ -12946,7 +12963,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
   });
   check('Central staff-count and ward master checks start when scheduling forms open', () => {
     if (!central.includes('isAddClassOpen || isDeptScheduleOpen || isUnscheduledOpen || editingCne') ||
-        !central.includes('Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts()])') ||
+        !central.includes('Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts(forceFresh)])') ||
         !central.includes('staffCountError={wardMasterError || wardCountError}') || !central.includes('loadError={wardMasterError}'))
       throw Error('Central creation is not gated on both authoritative masters');
   });
@@ -13930,7 +13947,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   });
   verifySchedule('Schedule API action is prohibited from persistent browser storage', () => {
     assert(apiSource.includes("'getCNEScheduleAll',"));
-    assert(apiSource.includes("('getCNEScheduleAll', {}, 5 * 60 * 1000, forceFresh)"));
+    assert(apiSource.includes("('getCNEScheduleAll', {}, 30 * 60 * 1000, forceFresh)"));
     const denied=apiSource.slice(apiSource.indexOf('const NEVER_CACHEABLE_PROTECTED_ACTIONS'), apiSource.indexOf('export function isPublicCacheableAction'));
     assert(denied.includes("'getCNEScheduleAll'"));
   });
@@ -13954,7 +13971,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   });
   verifySchedule('CNE detail mutation refreshes one detail record; returning to list fetches again', () => {
     const segment=scheduleSource.slice(scheduleSource.indexOf('const handleChildModalUpdated'),scheduleSource.indexOf('const handleAddExternalRp'));
-    assert(segment.includes('ApiService.getCNEScheduleById(cneId)'));
+    assert(segment.includes('ApiService.getCNEScheduleById(cneId,true)'));
     assert(!segment.includes('loadData('));
     assert(scheduleSource.includes('onClose={() => setSelectedDetailCne(null)}'));
     assert(!scheduleSource.includes('invalidateCNECalendarCache(user)'));
@@ -15327,7 +15344,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const checks = [
     ['My CNE Records shows all filtered rows and PDF reuses loaded rows without extra backend retrieval', () => {
       assert(recordsUi.includes('const FETCH_BATCH_SIZE = 100'));
-      assert(recordsUi.includes('for (let page = 1; ; page++)'));
+      assert(recordsUi.includes('snapshot:true') && recordsUi.includes('snapshot.data.records.length!==snapshot.data.total')); 
       assert(recordsUi.includes('getMyCNERecordsPage({'));
       assert(!recordsUi.includes('setCurrentPage') && !recordsUi.includes('totalPages') && !recordsUi.includes('safeCurrentPage'));
       const handler = recordsUi.slice(recordsUi.indexOf('const handleGeneratePdf = async'), recordsUi.indexOf('const selectedRecordIsParticipant'));
@@ -15660,8 +15677,8 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       const records=readFileSync(join(ROOT_DIR,'src/components/MyCNERecords.tsx'),'utf8');
       const resources=readFileSync(join(ROOT_DIR,'src/components/cne/LearningResourcesPage.tsx'),'utf8');
       assert(shell.includes('cne-filter-shell') && shell.includes('rounded-2xl border border-teal-100 bg-white'));
-      assert(shell.includes('cne-filter-heading') && shell.includes('cne-filter-body'), 'Filter uses the approved clinical teal theme');
-      assert(shell.includes('cne-filter-title') && shell.includes('text-xs font-bold') && shell.includes('{children}'));
+      assert(shell.includes('<PageHeader title={title}') && shell.includes('cne-filter-body'), 'Filter uses the approved Quiz masthead');
+      assert(shell.includes('embedded/>') && shell.includes('{children}'));
       assert(sched.includes('<FilterBarShell title="CNE Schedule"') && sched.includes('setStatusFilter(status)'));
       assert(records.includes('<FilterBarShell title="My CNE Records"') && !records.includes('onClick={applyFilters}') && records.includes('const invalidDateRange'));
       assert(resources.includes('<FilterBarShell title="Learning Resources"') && resources.includes('setActiveCategory('));
@@ -15783,7 +15800,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(sc.includes('ApiService.getCNEScheduleAll(forceFresh)') && cal.includes('ApiService.getCNEScheduleAll(forceFresh)'));
       assert(!sc.includes('invalidateCNECalendarCache') && !cal.includes('WeakMap'));
       assert(!sc.includes('localStorage.setItem') && !cal.includes('localStorage.setItem'));
-      assert(readFileSync(join(ROOT_DIR,'src/services/memoryCache.ts'),'utf8').includes('MAX_SERIALIZED_BYTES = 5 * 1024 * 1024'));
+      assert(readFileSync(join(ROOT_DIR,'src/services/memoryCache.ts'),'utf8').includes('GENERAL_LIMIT = 4 * MIB'));
       assert(readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8').includes('getSharedSchedule()'));
       assert(cal.includes('const getIndiaCalendarDate') && cal.includes('eventsByDay'));
     }],
@@ -16492,7 +16509,7 @@ if (selected.length === passed) {
     outcome: readFileSync(join(ROOT_DIR,'src/components/AdminWardLevelCneOutcome.tsx'),'utf8'),
     calendar: readFileSync(join(ROOT_DIR,'src/components/CNECalendar.tsx'),'utf8'),
     roles: readFileSync(join(ROOT_DIR,'src/components/AdminRoles.tsx'),'utf8'),
-    reports: readFileSync(join(ROOT_DIR,'src/components/AdminReports.tsx'),'utf8'),
+    reports: reportUiSources(ROOT_DIR),
     backend: readAppsScriptSource(),
     mock: readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8')
   };
@@ -16536,7 +16553,7 @@ if (selected.length === passed) {
         'Calendar legend must not grow into multiple rows on small screens');
     }],
     ['Roles search is inside title header, and column headers stay fixed when scrolling', () => {
-      const title = files.roles.indexOf('>Role</h1>');
+      const title = files.roles.indexOf('<PageHeader title="Roles & Permissions"');
       const search = files.roles.indexOf('id="role-search"');
       const table = files.roles.indexOf('{/* Roles Table */}');
       assert(title>=0 && search>title && search<table);
@@ -16592,21 +16609,21 @@ if (selected.length === passed) {
       assert(quiz.includes('QuizClinicalExplanation'), 'Quiz clinical review must remain');
     }],
     ['Shared CNE filter header is compact and preserves its contents', () => {
-      assert(shell.includes('cne-filter-heading') && shell.includes('cne-filter-title'));
-      assert(shell.includes('px-3 py-2.5 sm:px-4'), 'Filter header must remain compact');
+      const header=readFileSync(join(ROOT_DIR,'src/components/common/PageHeader.tsx'),'utf8');
+      assert(shell.includes('<PageHeader title={title}') && header.includes('px-3 py-2 sm:px-4'), 'Filter header uses compact Quiz masthead');
       assert(shell.includes('cne-filter-body relative min-w-0 px-3 py-2.5 sm:px-4 sm:py-3'));
-      assert(shell.includes('border-b px-3 py-2.5') && shell.includes('rounded-full border px-2.5 py-1'));
+      assert(header.includes("embedded?'border-b'") && header.includes('rounded-full bg-teal-100 px-2.5 py-1'));
       assert(shell.includes('{children}'));
     }],
     ['Main Calendar and administration page title headers use compact spacing', () => {
       for(const name of ['AdminAreas','AdminContent','AdminTeachingModes','Gallery']) {
         const text = readFileSync(join(ROOT_DIR,'src/components/'+name+'.tsx'),'utf8');
-        assert(text.includes('bg-white p-3 sm:p-4 rounded-2xl'), name+' title header is oversized');
+        assert(text.includes('<PageHeader')||text.includes('bg-white p-3 sm:p-4 rounded-2xl'), name+' title header is oversized');
       }
       const calendar=readFileSync(join(ROOT_DIR,'src/components/CNECalendar.tsx'),'utf8');
       const roles=readFileSync(join(ROOT_DIR,'src/components/AdminRoles.tsx'),'utf8');
-      assert(calendar.includes('rounded-xl border border-slate-200 bg-white p-3 sm:p-4'));
-      assert(roles.includes('rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4'));
+      assert(calendar.includes('<PageHeader title="Calendar"')); 
+      assert(roles.includes('<PageHeader title="Roles & Permissions"')); 
     }]
   ];
   console.log('\n>>> Compact Quiz selection, per-card loading and shared header checks');
@@ -16857,17 +16874,18 @@ if (passed === selected.length && selected.some(s => s.id === 'security' || s.id
       let release;
       const loader=()=>new Promise(resolve=>{release=resolve});
       const promise=cache.readMemoryCached('getCNEScheduleAll','EMP01',{},60000,loader);
+      await Promise.resolve(); // allow the deferred loader to begin
       cache.invalidateMemoryCache('getCNEScheduleAll');
       release({success:true,data:{records:['OLD']}});
-      await promise;
+      assert.equal((await promise).errorCode,'CACHE_INVALIDATED');
       assert.equal(cache.peekMemoryResponse('getCNEScheduleAll','EMP01',{}),null);
     });
-    await check('Browser cache never exceeds its 5 MB serialized response budget', async () => {
+    await check('Browser general cache never exceeds its 4 MiB serialized response budget', async () => {
       cache.clearMemoryCache();
       for(let i=0;i<80;i++)await cache.readMemoryCached('getCNEQuestions','EMP01',{cneId:'CNE-'+i},60000,
         async()=>({success:true,data:{text:'A'.repeat(70000)}}));
       const stats=cache.getMemoryCacheStats();
-      assert(stats.estimatedBytes <= 5 * 1024 * 1024 && stats.entries <= 20);
+      assert(stats.estimatedBytes <= 4 * 1024 * 1024 && stats.entries <= 20);
       cache.clearMemoryCache();
       assert.equal(cache.getMemoryCacheStats().entries,0);
     });
@@ -16911,7 +16929,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     const update = method('updateArea', 'getTeachingModes');
     assert.ok(update.includes("this.invalidateCache('getAreas')") &&
       update.includes("this.invalidateCache('getCNERecords')"), 'Area change did not invalidate shared CNE data');
-    const invalidate = service.slice(service.indexOf('  static invalidateCache('), service.indexOf('  static getCachedData<',service.indexOf('  static invalidateCache(')));
+    const invalidate = service.slice(service.indexOf('const RECORD_DEPENDENCIES'), service.indexOf('function applyCacheInvalidation')); 
     for (const action of ['getCNEScheduleAll','getMyCNERecordsPage','getHomeDashboard','getCNEActivityProgress']) {
       assert.ok(invalidate.includes("'"+action+"'"), 'Shared invalidation misses '+action);
     }
@@ -18470,7 +18488,7 @@ function runAttendanceAnalysisRegressionChecks() {
     ['CNE Attendance Analysis: retired standalone route, protected replacement and legacy APIs',()=>{
       assert(start>0 && end>start,'Missing backend functions');
       const prefetch=readFileSync(join(projectRoot,'src/services/routePrefetch.ts'),'utf8');
-      const reports=readFileSync(join(projectRoot,'src/components/AdminReports.tsx'),'utf8');
+      const reports=reportUiSources(projectRoot);
       assert(!app.includes('AdminCNEAttendanceAnalysis') && !app.includes('admin-cne-attendance-analysis'));
       assert(!sidebar.includes('admin-cne-attendance-analysis') && !mobile.includes('admin-cne-attendance-analysis'));
       assert(!prefetch.includes('AdminCNEAttendanceAnalysis') && !types.includes("'admin-cne-attendance-analysis'"));
@@ -18630,7 +18648,7 @@ function runDeletedCneArchiveRegressionChecks() {
       assert(mobile.includes("'admin-deleted-cne-archive' as ViewMode"));
       assert(types.includes('interface DeletedCNEArchiveDetails'));
       assert(api.includes("this.executeAction<DeletedCNEArchivePage>('getDeletedCNEArchivePage'"));
-      assert(api.includes("this.executeAction<DeletedCNEArchiveDetails>('getDeletedCNEArchiveDetails'"));
+      assert(api.includes("this.cachedRead<DeletedCNEArchiveDetails>('getDeletedCNEArchiveDetails'"));
       assert(page.includes('Export archive CSV') && page.includes('Attendance CSV'));
       assert(!page.includes('ApiService.restoreCNE') && !page.includes('ApiService.purgeCNE'));
       assert(code.includes("case 'getDeletedCNEArchivePage':") && code.includes("case 'getDeletedCNEArchiveDetails':"));
@@ -18781,10 +18799,9 @@ function runCneClinicalDashboardVisualChecks() {
   const cases = [
     ['Clinical UI: shared filter shell uses approved solid clinical teal while preserving Quiz masthead', () => {
       const gradient='bg-gradient-to-r from-white via-cyan-50 to-teal-100';
-      assert(quiz.includes(gradient), 'Preserve Quiz original gradient');
-      assert(filters.includes('cne-filter-heading') && filters.includes('cne-filter-title'));
-      assert(css.includes('.cne-filter-heading { background: #c9e5e6;') && css.includes('.cne-filter-body { background: var(--cne-surface); }'));
-      assert(!filters.includes(gradient), 'Approved filter uses a solid tint');
+      const header=read('src/components/common/PageHeader.tsx');assert(quiz.includes('<PageHeader title="Quiz & Clinical Learning"') && header.includes(gradient), 'Preserve Quiz original gradient');
+      assert(filters.includes('<PageHeader title={title}') && filters.includes('embedded/>'));
+      assert(css.includes('.cne-filter-body { background: var(--cne-surface); }')); 
       assert(filters.includes('aria-label={`${title} filters`}'));
       assert(filters.includes('{children}'), 'Do not alter any filter controls or handlers');
     }],
@@ -18820,7 +18837,7 @@ function runCneClinicalDashboardVisualChecks() {
         assert(css.includes(token), 'Missing design token/component '+token);
       for(const f of ['AdminAreas','AdminTeachingModes','AdminRoles','AdminContent','Gallery',
         'AdminDeletedCNEArchive','AdminCNEAttendanceAnalysis','CNECalendar'])
-        assert(read('src/components/'+f+'.tsx').includes('cne-page-heading'), f+' must use unified header treatment');
+        assert(/cne-page-heading|<PageHeader/.test(read('src/components/'+f+'.tsx')), f+' must use unified header treatment');
       assert(css.includes('@media (max-width: 767px)'));
     }],
     ['Clinical UI: Schedule retains all seven fields and gives accessible empty-state actions', () => {
@@ -18975,6 +18992,14 @@ function runKayakalpModuleFeatureChecks() {
       assert.equal(fn('Renamed Historical Name','Renamed Historical Name').success,true,'Historical name remains unchanged');
       assert.equal(fn('Others','').name,'Others','Others needs no extra input');
       assert.equal(fn('X'.repeat(121),'').errorCode,'INVALID_KAYAKALP_MODULE');
+      let reads=0;ctx.readKayakalpModules_=()=>{reads++;return list;};
+      const multi=JSON.stringify(['Biomedical waste management','Others']);assert.equal(fn(multi,'').name,multi);assert.equal(reads,1);
+      assert.equal(fn(JSON.stringify(['Others','Others']),'').success,false);
+      assert.equal(fn(JSON.stringify(['Others','others']),'').success,false);
+      assert.equal(fn(JSON.stringify(['Others','NO_SUCH_MODULE']),'').success,false);
+      assert.equal(fn(JSON.stringify(['Infection prevention and control','Others']),'').success,false);
+      assert.equal(fn(JSON.stringify(['Infection prevention and control','Others']),'Infection prevention and control').success,true);
+      assert.equal(fn('Others',multi).name,'Others');assert.equal(fn('',multi).name,'');
     }],
     ['Kayakalp: Admin master mutations require reauthorized locked writes', () => {
       for(const fn of ['handleAddKayakalpModule','handleUpdateKayakalpModule']) {
@@ -19003,7 +19028,7 @@ function runKayakalpModuleFeatureChecks() {
     }],
     ['Kayakalp: one-field dropdown on Central/Unscheduled/Edit, hidden in Ward-Level', () => {
       assert(field.includes('Kayakalp Training Module') && field.includes('Not applicable / No module selected'));
-      assert(!field.includes('Specify Other Module') && field.includes('value={m.name}'));
+      assert(!field.includes('Specify Other Module') && field.includes('draft.includes(m.name)') && field.includes('encodeKayakalpNames(draft)'));
       assert(schedule.includes('central-kayakalp') && schedule.includes('edit-kayakalp'));
       assert(schedule.includes('kayakalpModule: newKayakalpName') && schedule.includes("editCneType === 'WARD_LEVEL' ? '' : editKayakalpName"));
       assert(schedule.includes("editCneType !== 'WARD_LEVEL'"));
@@ -19012,6 +19037,13 @@ function runKayakalpModuleFeatureChecks() {
       assert(details.includes('cne.kayakalpModule'));
       assert(types.includes('export interface KayakalpModule'));
       assert(!/kayakalpModuleId|kayakalpOtherDetail/.test(types), 'CNE TypeScript schema must have name only');
+    }],
+    ['ZIP25: all 13 active pages share the Quiz masthead and fixed modal close target',()=>{
+      const direct=['CneHomePage','CNECalendar','QuizPage','Gallery','AdminContent','AdminRoles','AdminDeletedCNEArchive','AdminSystemHealth'];
+      for(const file of direct)assert(read('src/components/'+file+'.tsx').includes('<PageHeader'),file);
+      for(const file of ['CNESchedule','MyCNERecords','AdminReports','AdminWardLevelCneOutcome','cne/LearningResourcesPage'])assert(read('src/components/'+file+'.tsx').includes('<FilterBarShell'),file);
+      const header=read('src/components/common/PageHeader.tsx'),shell=read('src/components/common/FilterBarShell.tsx');assert(header.includes('from-white via-cyan-50 to-teal-100')&&shell.includes('<PageHeader'));
+      assert(details.includes('cne-details-close absolute top-2 right-2')&&details.includes('h-11 w-11')&&details.includes('pr-16'));assert(details.indexOf('cne-details-close')<details.indexOf('cne-modal-body'));
     }],
     ['Kayakalp: Admin Content controls dropdown master and API cache invalidation', () => {
       assert(adminContent.includes('Kayakalp Modules') && adminContent.includes('<AdminKayakalpModules user={user}'));
@@ -19083,7 +19115,7 @@ function runCneInstitutionalMastheadAndStickyTableChecks() {
         'VerifySheetsButton.tsx'
       ];
       for(const file of files){
-        const body=read('src/components/'+file);
+        const body=file==='AdminReports.tsx'?reportUiSources(ROOT_DIR):read('src/components/'+file);
         assert(body.includes('cne-table-scroll'),file+' missing sticky table container');
         assert(body.includes('<thead'),file+' missing table heading');
       }
@@ -19114,7 +19146,7 @@ runCneInstitutionalMastheadAndStickyTableChecks();
 // Reports V2 — approved three-tab structure and behavioral calculation fixtures.
 function runReportsV2Checks(){
   const source=readAppsScriptSource();
-  const ui=readFileSync(join(ROOT_DIR,'src/components/AdminReports.tsx'),'utf8');
+  const ui=reportUiSources(ROOT_DIR);
   const ctx=vm.createContext({console:{log(){},warn(){},error(){}},Date});
   vm.runInContext(source,ctx);
   const cases=[]; const check=(name,fn)=>cases.push([name,fn]);
@@ -19213,7 +19245,13 @@ runGroupedNavigationChecks();
 async function runReportSnapshotChecks(){
   const ts=createRequire(import.meta.url)('typescript');
   const read=file=>readFileSync(join(ROOT_DIR,file),'utf8');
-  function load(file,globals={}){const module={exports:{}};const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;vm.runInNewContext(js,{exports:module.exports,module,...globals});return module.exports;}
+  function load(file,globals={},modules=new Map()){
+    if(modules.has(file))return modules.get(file).exports;
+    const module={exports:{}};modules.set(file,module);const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const requireModule=id=>{if(id==='./kayakalp')return load('src/services/kayakalp.ts',globals,modules);if(id.startsWith('./')&&(file.includes('/reports/')||id.startsWith('./reports/'))){const base=join(dirname(file),id);const next=['.tsx','.ts'].map(ext=>base+ext).find(p=>existsSync(join(ROOT_DIR,p)));if(next)return load(next,globals,modules);}
+      const value=globals.require?.(id);if(id==='react'){const mock={...value,memo:(fn,compare)=>{Object.defineProperty(fn,'name',{value:fn.name.replace(/View$/,'')});fn.compare=compare;return fn;},useLayoutEffect:fn=>fn()};return {...mock,default:mock};}return value;};
+    vm.runInNewContext(js,{...globals,exports:module.exports,module,require:requireModule});return module.exports;
+  }
   const local=load('src/services/reportSnapshot.ts'),exports=load('src/services/reportExports.ts');
   const gas=vm.createContext({console:{log(){},warn(){},error(){}},Date});vm.runInContext(readAppsScriptSource(),gas);
   gas.requireAdmin=s=>s?.role==='ADMIN'?null:{success:false};gas.logPerf=()=>{};gas.cneReportCacheGeneration_=()=>'';gas.Utilities={DigestAlgorithm:{SHA_256:'SHA_256'},computeDigest:(_,text)=>Array.from(createRequire(import.meta.url)('node:crypto').createHash('sha256').update(text).digest())};gas.getIndiaTodayString=()=> '2026-12-05';
@@ -19273,6 +19311,19 @@ async function runReportSnapshotChecks(){
         const p={...period,...filter},data=local.selectReportSnapshot(base,p,'2026-12-05'),actual=local.selectReportRegister(register,data),expected=backend(p,true);eq(actual.coverage,expected.coverage);eq(actual.postings,expected.postings);const fields=['employeeId','cnesAttended','participantHours','unknownDurationCount','postTestCount','scoredPostTests','averageScore','inCoverage'];const project=r=>r.employeeRows.map(e=>fields.map(k=>e[k])).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));eq(project(actual),project(expected));
       }
     }],
+    ['ZIP25: overlapping Kayakalp modules preserve distinct totals, grouping and drill-down',()=>{
+      const index=scheduleHeaders.indexOf('Kayakalp_Module'),saved=rows[0][index];let multi,multiRegister;try{rows[0][index]=JSON.stringify(['Module B','Module A']);multi=backend(period);multiRegister=backend(period,true);}finally{rows[0][index]=saved;}
+      assert(local.sameReportRevision(multi,multiRegister));assert.equal(multi.modules.find(m=>m.name==='Module A').attendance,4);eq(multi.kpis,base.kpis);
+      const section=local.kayakalpSection(multi,master);eq(section.rows,[['Module A',1,4],['Module B',1,4],['Old module',1,2]]);eq(section.totalRow,['Total',2,6]);
+      const cfg={dataset:'activity',primary:'module',includeZero:false,participantType:null,employeeSearch:'',minAttendance:'',maxAttendance:'',minHours:'',maxHours:'',target:null,targetFilter:'',source:null};
+      const report=local.buildExplorer(multi,multiRegister,master,cfg),val=(scope,id)=>local.explorerMetrics[id].value(scope,null);
+      eq(report.rows.map(r=>[r.labels[0],val(r.scope,'cnes'),val(r.scope,'attendance')]),section.rows);assert.equal(val(report.total,'cnes'),2);assert.equal(val(report.total,'attendance'),6);
+      const dual=local.buildExplorer(multi,multiRegister,master,{...cfg,secondary:'month'});assert.equal(val(dual.total,'attendance'),6);
+      const chart=local.chartPartition(report.total,'module');assert.equal(chart.length,3);assert.equal(val(local.mergeExplorerScopes(chart.map(r=>r.scope),report.total),'attendance'),6);
+      eq(local.explorerSessionValues(multi.sessions.find(s=>s.id==='C1'),'module'),['Module B','Module A']);
+      const reduced=local.selectReportSnapshot(multi,multi.period,'2026-12-05');assert.equal(reduced.modules.find(m=>m.name==='Module A').attendance,4);assert.equal(reduced.kpis.attendanceVisits,base.kpis.attendanceVisits);
+      assert(exports.reportCsv(section).endsWith('"Total","2","6"'));
+    }],
     ['Report snapshot: Kayakalp active zero rows, master order, historical names, total and CSV',()=>{
       const section=local.kayakalpSection(base,master);eq(section.heads,['Module_Name','Number of CNEs','Number of Participants']);eq(section.rows,[['Module A',0,0],['Module B',1,4],['Old module',1,2]]);eq(section.totalRow,['Total',2,6]);assert(exports.reportCsv(section).endsWith('"Total","2","6"'));const empty=local.kayakalpSection(local.selectReportSnapshot(base,{...period,area:'No match'},'2026-12-05'),master);eq(empty.rows,[['Module A',0,0],['Module B',0,0]]);eq(empty.totalRow,['Total',0,0]);assert(local.kayakalpSection(base,null).note.includes('unavailable'));
     }],
@@ -19307,7 +19358,7 @@ async function runReportSnapshotChecks(){
       const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
       const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);
       let nodes=[],dataset='activity',detailRequests=0,details=null;const props=()=>({data:base,reg:details,master,period,printing:false,dataset,setDataset:v=>{dataset=v;},requestDetails:()=>{detailRequests++;},registerNotice:null,masterBusy:false,refreshed:'Fixture'});
-      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);walk(n.props.children);}};walk(tree);};const render=()=>{index=0;collect(ui.ReportExplorer(props()));};
+      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};const render=()=>{index=0;collect(ui.ReportExplorer(props()));};
       const find=fn=>{const n=nodes.find(fn);assert(n,'Missing Report Explorer control');return n;};const choose=(label,value)=>{find(n=>n.type==='select'&&n.props['aria-label']===label).props.onChange({target:{value}});render();};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);
       render();choose('Group by','module');assert(nodes.some(n=>n.type==='th'&&flatten(n).includes('Module_Name')));find(n=>n.type==='button'&&flatten(n).includes('Columns (')).props.onClick();render();
       const checkbox=find(n=>n.type==='label'&&flatten(n).includes('Number of Participants')&&n.props.children);const input=checkbox.props.children.find(n=>n?.type==='input');assert(input.props.checked);input.props.onChange({target:{checked:false}});render();assert(!nodes.some(n=>n.type==='th'&&flatten(n).includes('Number of Participants')));const chart=()=>find(n=>typeof n.type==='function'&&n.type.name==='ExplorerChart');eq(chart().props.ids,['cnes']);
@@ -19329,7 +19380,7 @@ async function runReportSnapshotChecks(){
     ['Report Explorer V2: actual checkbox dropdown commits once, filters count, and ten SVG chart modes render locally',()=>{
       let index=0,hooks=[];const React={useCallback(fn){return fn;},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(){}};
       const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
-      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);let nodes=[];const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);walk(n.props.children);}};walk(tree);};const find=fn=>{const n=nodes.find(fn);assert(n,'Missing V2 UI control');return n;};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);const click=text=>button(text).props.onClick();const changeSelect=(label,value)=>{const n=find(n=>n.type==='label'&&flatten(n.props.children).trim().startsWith(label)&&n.props.children?.some?.(x=>x?.type==='select'));n.props.children.find(x=>x?.type==='select').props.onChange({target:{value}});};
+      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);let nodes=[];const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};const find=fn=>{const n=nodes.find(fn);assert(n,'Missing V2 UI control');return n;};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);const click=text=>button(text).props.onClick();const changeSelect=(label,value)=>{const n=find(n=>n.type==='label'&&flatten(n.props.children).trim().startsWith(label)&&n.props.children?.some?.(x=>x?.type==='select'));n.props.children.find(x=>x?.type==='select').props.onChange({target:{value}});};
       let committed=null,count=0;const selectProps={label:'CNE Area',options:['ICU','ED','Ward'].map(v=>({value:v,label:v})),selected:null,onCommit:v=>{committed=v;count++;}};const selectRender=()=>{index=0;collect(ui.MultiSelect({...selectProps,selected:committed}));};selectRender();find(n=>n.type==='button'&&n.props['aria-label']==='CNE Area').props.onClick();selectRender();click('None');selectRender();assert.equal(count,0);const first=find(n=>n.type==='label'&&flatten(n).trim()==='ICU');first.props.children[0].props.onChange({target:{checked:true}});selectRender();assert.equal(count,0);click('Done');selectRender();eq(committed,['ICU']);assert.equal(count,1);find(n=>n.type==='button'&&n.props['aria-label']==='CNE Area').props.onClick();selectRender();click('None');selectRender();click('Done');selectRender();eq(committed,[]);assert.equal(count,2);find(n=>n.type==='button'&&n.props['aria-label']==='CNE Area').props.onClick();selectRender();click('Select all');selectRender();click('Done');selectRender();assert.equal(committed,null);assert.equal(count,3);
       hooks=[];const explorerProps={data:base,reg:null,master,period,printing:false,dataset:'activity',setDataset:()=>{},requestDetails:()=>{},registerNotice:null,masterBusy:false,refreshed:'Fixture'};const explorerRender=()=>{index=0;collect(ui.ReportExplorer(explorerProps));};explorerRender();click('More filters');explorerRender();const area=()=>find(n=>typeof n.type==='function'&&n.type.name==='MultiSelect'&&n.props.label==='CNE Area');area().props.onCommit(['ICU']);explorerRender();assert(nodes.some(n=>n.type==='button'&& /More filters\s+\(1\)/.test(flatten(n))));const session=()=>find(n=>typeof n.type==='function'&&n.type.name==='MultiSelect'&&n.props.label==='Choose CNE sessions');assert.equal(session().props.options.length,2);session().props.onCommit([]);explorerRender();assert(nodes.some(n=>n.type==='button'&& /More filters\s+\(2\)/.test(flatten(n))));assert(nodes.some(n=>n.type==='p'&& /0\s+completed matching CNEs/.test(flatten(n))));click('Done');explorerRender();assert(!nodes.some(n=>n.type==='div'&&n.props.className?.includes('cne-report-filters')));assert(nodes.some(n=>n.type==='p'&&/More filters/.test(flatten(n))===false&&/Analysis includes completed CNEs and confirmed attendance only/.test(flatten(n))));
       // V2.2: institutional preset clears stale restrictions; presentation preserves the chart and drill scopes.
@@ -19348,10 +19399,11 @@ async function runReportSnapshotChecks(){
     }],
     ['Report Explorer V3: six chart slots, independent custom scope, shared aggregation, reordering and presentation privacy',()=>{
       let index=0,hooks=[],nodes=[],saved='',requests=0,regForUI=local.selectReportRegister(register,base),pendingEffects=[];
-      const React={useCallback(fn){return fn;},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(fn,deps){const i=index++;const prev=hooks[i];if(!prev||!deps||deps.some((v,j)=>!Object.is(v,prev.deps?.[j]))){hooks[i]={deps};pendingEffects.push(fn);}}};
+      function memo(fn,deps){const i=index++;const prev=hooks[i];if(!prev||!deps||deps.length!==prev.deps?.length||deps.some((v,j)=>!Object.is(v,prev.deps?.[j])))hooks[i]={deps,value:fn()};return hooks[i].value;}
+      const React={useCallback(fn,deps){return memo(()=>fn,deps);},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial,set:next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}};return [hooks[i].value,hooks[i].set];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo:memo,useEffect(fn,deps){const i=index++;const prev=hooks[i];if(!prev||!deps||deps.some((v,j)=>!Object.is(v,prev.deps?.[j]))){hooks[i]={deps};pendingEffects.push(fn);}}};
       const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},localStorage:{setItem(k,v){saved=v;},getItem(){return saved;}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected dashboard API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
       const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);
-      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);walk(n.props.children);}};walk(tree);};
+      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};
       const render=()=>{index=0;pendingEffects=[];collect(ui.ReportExplorer({data:base,reg:regForUI,master,period,printing:false,dataset:'activity',setDataset:()=>{},requestDetails:()=>requests++,registerNotice:null,masterBusy:false,refreshed:'Fixture'}));const effects=pendingEffects;pendingEffects=[];effects.forEach(fn=>fn());};
       const charts=()=>nodes.filter(n=>typeof n.type==='function'&&n.type.name==='ExplorerChart');const buttons=t=>nodes.filter(n=>n.type==='button'&&flatten(n).trim()===t);const click=(t,i=0)=>{assert(buttons(t)[i],`Missing button ${t}`);buttons(t)[i].props.onClick();render();};const select=(name,value)=>{const el=nodes.find(n=>n.type==='select'&&n.props['aria-label']===name);assert(el,name);el.props.onChange({target:{value}});render();};
       const dialog=()=>nodes.find(n=>n.props['aria-label']==='Chart data settings'&&n.props.role==='dialog');const within=(n,fn)=>{if(Array.isArray(n))return n.map(x=>within(x,fn)).find(Boolean);if(n&&n.props){if(fn(n))return n;return within(n.props.children,fn);}return undefined;};
@@ -19360,14 +19412,14 @@ async function runReportSnapshotChecks(){
       const originalTable=()=>nodes.filter(n=>n.type==='tbody').map(flatten).join('|');render();assert.equal(charts().length,1);const before=originalTable();select('Dashboard chart count','6');assert.equal(charts().length,6);assert.equal(originalTable(),before);assert.equal(requests,0);
       setData(1,'activity','month','Independent monthly chart');assert.equal(charts()[1].props.group,'month');assert.equal(charts()[0].props.group,'type');assert.equal(charts()[1].props.chartConfig.title,'Independent monthly chart');assert.equal(originalTable(),before);
       // appearance edits remain scoped to the selected chart; hidden slots retain the exact config.
-      const card=charts()[1].props.chartConfig;charts()[1].props.onChartChange({settings:{...card.settings,method:'line',color:'#2563EB'}});render();assert.equal(charts()[1].props.chartConfig.settings.color,'#2563EB');assert.equal(charts()[0].props.chartConfig.settings.color,'#087E80');const id=charts()[1].props.chartConfig.id;select('Dashboard chart count','1');select('Dashboard chart count','3');assert.equal(charts()[1].props.chartConfig.id,id);assert.equal(charts()[1].props.chartConfig.settings.color,'#2563EB');
+      const previousCharts=charts().map(n=>n.props),previousTable=nodes.find(n=>n.type?.name==='ExplorerTable');const card=charts()[1].props.chartConfig;charts()[1].props.onChartChange({settings:{...card.settings,method:'line',color:'#2563EB'}});render();assert.equal(charts()[1].props.chartConfig.settings.color,'#2563EB');assert.equal(charts()[0].props.chartConfig.settings.color,'#087E80');assert(charts().every((n,i)=>n.type.compare(previousCharts[i],n.props)===(i!==1)));const currentTable=nodes.find(n=>n.type?.name==='ExplorerTable');assert(currentTable.type.compare(previousTable.props,currentTable.props));const id=charts()[1].props.chartConfig.id;select('Dashboard chart count','1');select('Dashboard chart count','3');assert.equal(charts()[1].props.chartConfig.id,id);assert.equal(charts()[1].props.chartConfig.settings.color,'#2563EB');
       click('Duplicate',1);assert.equal(charts().length,4);assert.equal(charts()[2].props.chartConfig.settings.color,'#2563EB');assert.notEqual(charts()[1].props.chartConfig.id,charts()[2].props.chartConfig.id);assert.strictEqual(charts()[1].props.rows,charts()[2].props.rows); // identical aggregation shared, not cloned
       const moved=charts()[2].props.chartConfig.id;nodes.find(n=>n.props['aria-label']==='Move chart 3 earlier').props.onClick();render();assert.equal(charts()[1].props.chartConfig.id,moved);
       const central=charts()[0].props.rows.find(r=>r.scope.sessions.some(s=>s.id==='C1'));charts()[0].props.onCross(central);render();assert.equal(originalTable(),before);const scoped=charts()[1].props.rows;assert.equal(scoped.reduce((n,r)=>n+local.explorerMetrics.cnes.value(r.scope,null),0),central.scope.sessions.length);click('Reset dashboard filter');assert.equal(originalTable(),before);
       // A single follow-table chart can own table sync; custom chart has no conflicting sync control.
       charts()[0].props.onToggleSync(true);render();assert.equal(charts().filter(c=>c.props.syncEnabled).length,1);assert.equal(charts()[1].props.onToggleSync,undefined);click('Clear table synchronization');assert.equal(charts().filter(c=>c.props.syncEnabled).length,0);
       setData(3,'employees','employee','Staff participation');assert(charts()[3].props.rows.some(r=>r.labels[0].includes('Alpha')));assert.equal(requests,0);click('Present Dashboard');assert.equal(charts().length,3);assert(nodes.some(n=>n.type==='div'&&flatten(n)==='Staff-level chart hidden for audience privacy.'));assert(charts().every(c=>c.props.protectDetails));const mark=charts()[0].props.rows.find(r=>r.scope.sessions.length);charts()[0].props.onDrill(mark,'cnes');render();assert(!nodes.some(n=>typeof n.type==='function'&&n.type.name==='ExplorerModal'));
-      click('One chart at a time');assert.equal(charts().filter(c=>c.props.renderPlot).length,1);click('Next');assert.equal(charts().filter(c=>c.props.renderPlot).length,1);click('Exit presentation');assert.equal(charts().length,4);click('Save layout');const payload=JSON.parse(saved);assert.equal(payload.count,4);assert.equal(payload.charts.length,6);assert(!saved.includes('Alpha'));assert(!saved.includes('attendanceRows'));assert(!saved.includes('scope'));click('Reset dashboard');assert.equal(charts().length,1);click('Load layout');assert.equal(charts().length,4);assert.equal(charts()[1].props.chartConfig.settings.color,'#2563EB');
+      click('One chart at a time');assert.equal(charts().filter(c=>c.props.renderPlot).length,1);click('Next');assert.equal(charts().filter(c=>c.props.renderPlot).length,1);click('Exit presentation');assert.equal(charts().length,4);click('Save layout');const payload=JSON.parse(saved);assert.equal(payload.count,4);assert.equal(payload.charts.length,6);assert(!saved.includes('Alpha'));assert(!saved.includes('Staff participation'));assert(!saved.includes('Independent monthly chart'));assert(!saved.includes('attendanceRows'));assert(!saved.includes('scope'));click('Reset dashboard');assert.equal(charts().length,1);click('Load layout');assert.equal(charts().length,4);assert.equal(charts()[1].props.chartConfig.settings.color,'#2563EB');
       // On-demand register is a shared request signal, independent of the number of employee charts.
       regForUI=null;render();assert.equal(requests,1);assert(nodes.some(n=>flatten(n).includes('Loading shared participant register')));select('Dashboard chart count','6');assert.equal(requests,1);regForUI=local.selectReportRegister(register,base);render();assert.equal(charts().length,6);
       assert.equal(exports.formatChartDate('2026-01','month'),'Jan 26');assert.equal(exports.formatChartDate('2026','year'),'2026');assert.equal(exports.formatChartDate('2026-01-01','day'),'01 Jan 2026');assert.equal(exports.formatChartDate('2026 Q1','quarter'),'Q1 2026');assert.equal(exports.formatChartDate('2026-01-01 · Topic (C1)','session'),'01 Jan 2026 · Topic (C1)');eq(ui.chartIntegerTicks(494,true),{max:496,ticks:[0,124,248,372,496]});assert(ui.chartIntegerTicks(3,true).ticks.every(Number.isInteger));
@@ -19379,8 +19431,13 @@ async function runReportSnapshotChecks(){
         people.push(participant('W1','W25','A'),participant('W2','W25','A'),participant('W3','W25','B'),participant('UW1','UW25','A'),participant('D1','D25','A'),participant('WS1','WS25','A'),participant('WC1','WC25','B'));
         const dates={...period,fromDate:'2025-10-01',toDate:'2026-09-30'},data=backend(dates),kinds=new Set(['WARD_LEVEL','UNSCHEDULED_WARD_LEVEL']),scope={...data,sessions:data.sessions.filter(s=>kinds.has(s.type))};
         const cfg={dataset:'activity',primary:'month',includeZero:false,participantType:null,employeeSearch:'',minAttendance:'',maxAttendance:'',minHours:'',maxHours:'',target:null,targetFilter:'',source:null};const report=local.buildExplorer(scope,null,master,cfg);
-        const records=report.rows.map(r=>[r.labels[0],local.explorerMetrics.cnes.value(r.scope,null),local.explorerMetrics.attendance.value(r.scope,null)]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));assert.equal(records.length,12);eq(records[0],['2025-10',1,2]);eq(records[1],['2025-11',0,0]);eq(records[2],['2025-12',1,1]);eq(records[5],['2026-03',1,1]);eq(records[11],['2026-09',0,0]);assert.equal(local.explorerMetrics.cnes.value(report.total,null),3);assert.equal(local.explorerMetrics.attendance.value(report.total,null),4);
+        const records=report.rows.map(r=>[r.labels[0],local.explorerMetrics.cnes.value(r.scope,null),local.explorerMetrics.attendance.value(r.scope,null)]);eq(records.map(r=>r[0]),['2025-10','2025-11','2025-12','2026-01','2026-02','2026-03','2026-04','2026-05','2026-06','2026-07','2026-08','2026-09']);assert.equal(records.length,12);eq(records[0],['2025-10',1,2]);eq(records[1],['2025-11',0,0]);eq(records[2],['2025-12',1,1]);eq(records[5],['2026-03',1,1]);eq(records[11],['2026-09',0,0]);assert.equal(local.explorerMetrics.cnes.value(report.total,null),3);assert.equal(local.explorerMetrics.attendance.value(report.total,null),4);
       }finally{rows.splice(originalRows);people.splice(originalPeople);}
+    }],
+    ['V3.1 audience label restrictions and zero-activity chronological years',()=>{
+      const privacy=load('src/components/reports/presentationPrivacy.ts');const safe=privacy.isAudienceSafeChart;
+      assert(safe('activity','month',undefined,'auto',[{labels:['2026-01']}]));assert(!safe('activity','month',undefined,'auto',[{labels:['Private name']}]));assert(!safe('activity','area',undefined,'auto',[{labels:['Private name']}]));assert(safe('activity','area',undefined,'auto',[{labels:['Reviewed area']}],true));assert(!safe('employees','employee',undefined,'auto',[],true));assert(!safe('activity','month',undefined,'session',[],true));
+      const cfg={dataset:'activity',primary:'year',includeZero:false,participantType:null,employeeSearch:'',minAttendance:'',maxAttendance:'',minHours:'',maxHours:'',target:null,targetFilter:'',source:null};const data={...base,months:['2027-01','2026-01','2025-12'].map(month=>({month})),sessions:[...base.sessions].reverse()};const result=local.buildExplorer(data,null,master,cfg);eq(result.rows.map(r=>r.labels[0]),['2025','2026','2027']);assert.equal(local.explorerMetrics.cnes.value(result.rows[0].scope,null),0);assert.equal(local.explorerMetrics.cnes.value(result.rows[2].scope,null),0);
     }],
     ['Report formatting: cross-year months, serials, aliases, exports and totals remain presentation-only',()=>{
       const raw={title:'Original',heads:['Month','Number of CNEs','Number of Participants'],rows:[['2025-10',151,1621],['2025-11',169,1889],['2026-01',129,1614],['2026-02',0,0]],totalRow:['Total',449,5124],note:'Original calculation'};
@@ -19399,7 +19456,7 @@ async function runReportSnapshotChecks(){
       const React={useState(initial){const i=hookIndex++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(initial){const i=hookIndex++;if(!hooks[i])hooks[i]={current:initial};return hooks[i];},useMemo(fn,deps){const i=hookIndex++;if(!hooks[i]||!depsEqual(hooks[i].deps,deps))hooks[i]={deps,value:fn()};return hooks[i].value;},useEffect(fn,deps){const i=hookIndex++;if(!hooks[i]||!depsEqual(hooks[i].deps,deps)){const old=hooks[i];hooks[i]={deps};queue.push(()=>{old?.cleanup?.();hooks[i].cleanup=fn();});}}};
       const ApiService={getCNEAnalytics(p){calls.push(['analytics',p]);return Promise.resolve({success:true,data:p.includeEmployees?register:p.fromDate.startsWith('2025')?{...base,period:local.reportFetchPeriod(p),sessions:[],resourceHours:[]}:base});},getKayakalpModules(){calls.push(['master']);return Promise.resolve({success:true,data:master});},invalidateCache(){calls.push(['invalidate']);}};
       const jsx=(type,props)=>({type,props:props||{}});const component=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}}).AdminReports;
-      let nodes=[];const render=()=>{hookIndex=0;nodes=[];const tree=component({user:{employeeId:'ADMIN',role:'ADMIN',token:'token'}});function walk(n){if(Array.isArray(n))return n.forEach(walk);if(n&&typeof n==='object'&&n.props){nodes.push(n);walk(n.props.children);}}walk(tree);while(queue.length)queue.shift()();};const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));render();await new Promise(resolve=>setImmediate(resolve));render();};
+      let nodes=[];const render=()=>{hookIndex=0;nodes=[];const tree=component({user:{employeeId:'ADMIN',role:'ADMIN',token:'token'}});function walk(n){if(Array.isArray(n))return n.forEach(walk);if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}}walk(tree);while(queue.length)queue.shift()();};const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));render();await new Promise(resolve=>setImmediate(resolve));render();};
       const find=fn=>{const n=nodes.find(fn);assert(n,'Expected UI control');return n;};const change=(label,value)=>{find(n=>n.props['aria-label']===label).props.onChange({target:{value}});render();};const click=text=>{find(n=>n.type==='button'&&n.props.children===text).props.onClick();render();};
       render();await flush();assert.equal(calls.length,2);assert.equal(calls[0][0],'master');assert.equal(calls[1][1].search,'');
       assert(!nodes.some(n=>['CNE type','CNE area','Teaching mode','Search CNE','Reporting period'].includes(n.props['aria-label'])));click('Report Explorer');const explorer=()=>find(n=>typeof n.type==='function'&&n.type.name==='ReportExplorer');assert.equal(explorer().props.dataset,'activity');render();assert.equal(calls.length,2);
@@ -19468,6 +19525,18 @@ function runAppsScriptModularizationChecks() {
   }
 }
 runAppsScriptModularizationChecks();
+
+// ZIP 23: real reporting handler, browser codec, bounded transfer and realistic scale fixtures.
+for(const [name,test] of createRequire(import.meta.url)('./report-transport-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});
+  try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}
+}
+
+// ZIP 26: real API and cache modules, mock fetch and same-origin storage events.
+for(const [name,test] of createRequire(import.meta.url)('./browser-cache-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});
+  try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}
+}
 
 
 

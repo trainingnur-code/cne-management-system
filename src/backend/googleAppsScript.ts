@@ -3931,27 +3931,39 @@ function handleGetKayakalpModules() {
   catch(e){return {success:false,errorCode:'KAYAKALP_MASTER_UNAVAILABLE',message:'Kayakalp modules are not initialized. Ask Admin to run Verify Sheets. '+String(e.message||e)};}
 }
 /** Validate the optional displayed module name against the Admin-managed master.
- * Only the NAME is written to each CNE. Unchanged historical names remain valid
+ * Only names are written to each CNE (JSON array for multiple selections). Unchanged historical names remain valid
  * even if an Admin later deactivates or renames the master option.
  */
 function resolveKayakalpModule_(moduleName, allowedExistingName, moduleList) {
-  var name = sanitizeCellInput(String(moduleName || '')).trim();
-  var previous = sanitizeCellInput(String(allowedExistingName || '')).trim();
-  if (name.length > 120) return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Kayakalp module name is too long.'};
-  if (!name) return {success:true,name:''};
-  if (previous && name === previous) return {success:true,name:previous};
-  var list;
-  try { list = moduleList || readKayakalpModules_(); }
-  catch (e) { return {success:false,errorCode:'KAYAKALP_MASTER_UNAVAILABLE',message:'Ask Admin to run Verify Sheets before selecting a Kayakalp module.'}; }
-  var found = list.filter(function(item){return item.name.toLowerCase() === name.toLowerCase();})[0];
-  if (!found) return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Select a valid Kayakalp Training Module.'};
-  if (found.status !== 'ACTIVE') return {success:false,errorCode:'KAYAKALP_MODULE_INACTIVE',message:'The selected Kayakalp module is inactive.'};
-  // "Others" is a normal choice. Admin can create specific additional module names.
-  return {success:true,name:found.name};
+  var raw=String(moduleName||'').trim(), previous=String(allowedExistingName||'').trim();
+  if(!raw)return {success:true,name:''};
+  if(raw.length>50000)return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Too many Kayakalp modules.'};
+  var names=cneKayakalpNames_(raw,true), old=cneKayakalpNames_(previous), seen=Object.create(null), result=[], list=moduleList;
+  // Historical literal names are still accepted; all new names must resolve against the master.
+  for(var i=0;i<names.length;i++){
+    var name=sanitizeCellInput(names[i]).trim();
+    if(!name||name.length>120)return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Invalid Kayakalp module name.'};
+    var foundName=name;
+    if(old.indexOf(name)<0){
+      try{if(!list)list=readKayakalpModules_();}catch(e){return {success:false,errorCode:'KAYAKALP_MASTER_UNAVAILABLE',message:'Ask Admin to run Verify Sheets before selecting a Kayakalp module.'};}
+      var found=list.filter(function(item){return item.name.toLowerCase()===name.toLowerCase();})[0];
+      if(!found)return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Select a valid Kayakalp Training Module.'};
+      if(found.status!=='ACTIVE')return {success:false,errorCode:'KAYAKALP_MODULE_INACTIVE',message:'The selected Kayakalp module is inactive.'};
+      foundName=found.name;
+    }
+    var key=foundName.toLowerCase();if(seen[key])return {success:false,errorCode:'INVALID_KAYAKALP_MODULE',message:'Duplicate Kayakalp module.'};seen[key]=true;result.push(foundName);
+  }
+  return {success:true,name:result.length===1?result[0]:JSON.stringify(result)};
+}
+function cneKayakalpNames_(value,keepDuplicates){
+  var text=String(value||'').trim();if(!text)return [];
+  if(text.charAt(0)==='['){try{var a=JSON.parse(text);if(Array.isArray(a)&&a.length&&a.every(function(x){return typeof x==='string'&&x.trim();})){return a.map(function(x){return x.trim();}).filter(function(x,i,all){return keepDuplicates||all.indexOf(x)===i;});}}catch(e){}}
+  return [text];
 }
 function handleAddKayakalpModule(params,session) {
   var denied=requireAdmin(session);if(denied)return denied;
   var name=sanitizeCellInput(params&&params.name||'').trim();
+  if(name.charAt(0)==='['&&cneKayakalpNames_(name)[0]!==name)return {success:false,errorCode:'INVALID_MODULE_NAME',message:'A module name cannot itself be a JSON array.'};
   if(name.length<2 || name.length>120) return {success:false,errorCode:'INVALID_MODULE_NAME',message:'Enter a module name of 2–120 characters.'};
   var lock=LockService.getScriptLock();
   try {lock.waitLock(15000);}catch(e){return {success:false,errorCode:'BUSY',message:'Server busy. Retry.'};}
@@ -3973,7 +3985,7 @@ function handleUpdateKayakalpModule(params,session) {
   var id=String(params&&params.id||'').trim(),name=sanitizeCellInput(params&&params.name||'').trim();
   var status=String(params&&params.status||'').trim().toUpperCase();
   var order=Number(params&&params.displayOrder);
-  if(!id||name.length<2||name.length>120||['ACTIVE','INACTIVE'].indexOf(status)<0||!Number.isInteger(order)||order<1||order>100000)
+  if(!id||name.length<2||name.length>120||(name.charAt(0)==='['&&cneKayakalpNames_(name)[0]!==name)||['ACTIVE','INACTIVE'].indexOf(status)<0||!Number.isInteger(order)||order<1||order>100000)
     return {success:false,errorCode:'INVALID_MODULE_UPDATE',message:'Supply a module ID, name, valid status and positive display order.'};
   var lock=LockService.getScriptLock();
   try{lock.waitLock(15000);}catch(e){return {success:false,errorCode:'BUSY',message:'Server busy. Retry.'};}
@@ -4787,6 +4799,10 @@ function handleGetMyCNERecordsPage(params, session) {
   if (!session || !normalizeEmpId(session.employeeId))
     return {success:false,errorCode:'UNAUTHORIZED',message:'Sign in to view your records.'};
   params = params || {};
+  var snapshotRequested=params.snapshot===true;
+  var consistent=params.historyConsistency===true;
+  var historyGeneration=consistent?cneReportCacheGeneration_():'';
+  if(consistent&&!historyGeneration)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Unable to verify personal history consistency. Retrieve again.'};
   var page = Math.max(1, Math.min(100000, parseInt(params.page,10) || 1));
   var pageSize = Math.max(1, Math.min(100, parseInt(params.pageSize,10) || 25));
   var search = String(params.search || '').trim().toLowerCase().slice(0,120);
@@ -4854,14 +4870,24 @@ function handleGetMyCNERecordsPage(params, session) {
     var duration=formatDurationValue(c.duration,shown);var sec=parseDurationToSeconds(duration)||0;
     if(c.isParticipant)participantSeconds+=sec;if(c.isRP)resourcePersonSeconds+=sec;});
   var total=candidate.length,offset=(page-1)*pageSize;
+  var historyRevision='';
+  if(consistent){
+    try{historyRevision=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([historyGeneration,employeeId,search,from,to,candidate,participantSeconds,resourcePersonSeconds])).map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}
+    catch(e){return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Unable to verify personal history consistency. Retrieve again.'};}
+    if(params.historyRevision&&params.historyRevision!==historyRevision)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Personal history changed. Retrieve again.'};
+  }
+  if(snapshotRequested){if(total>1000)return {success:false,errorCode:'PERSONAL_SNAPSHOT_TOO_LARGE',message:'Personal history requires paged retrieval.'};page=1;pageSize=Math.max(1,total);offset=0;}
   var pageRows=candidate.slice(offset,offset+pageSize).map(function(c){return c.row;});
   if(!pageRows.length)return {success:true,data:{records:[],total:total,page:page,pageSize:pageSize,hasMore:false,participantSeconds:participantSeconds,resourcePersonSeconds:resourcePersonSeconds}};
   var snapshot=cneScheduleSelectedSnapshot_(sheet,headers,cols,pageRows);
   // Authoritative renderer enforces personal ownership again and minimizes IDs.
   var result=handleGetCNERecords({myRecordsOnly:true,scope:'my-cne-records',status:'Completed',boundedPersonalScores:true},session,snapshot);
   if(!result.success)return result;
-  return {success:true,data:{records:result.data,total:total,page:page,pageSize:pageSize,
+  var response={success:true,data:{records:result.data,total:total,page:page,pageSize:pageSize,
     hasMore:offset+pageSize<total,participantSeconds:participantSeconds,resourcePersonSeconds:resourcePersonSeconds}};
+  if(consistent){if(cneReportCacheGeneration_()!==historyGeneration)return {success:false,errorCode:'PERSONAL_HISTORY_CHANGED',message:'Personal history changed. Retrieve again.'};response.data.historyRevision=historyRevision;}
+  if(snapshotRequested && (result.data.length!==total || JSON.stringify(response).length>900000))return {success:false,errorCode:'PERSONAL_SNAPSHOT_TOO_LARGE',message:'Personal history requires paged retrieval.'};
+  return response;
 }
 
 /**
@@ -8283,6 +8309,7 @@ function handleGetHomeDashboard(params, session) {
     success: true,
     data: {
       upcomingClasses: scheduleRes && scheduleRes.success && Array.isArray(scheduleRes.data) ? scheduleRes.data : [],
+      cmsFresh: {getNewsEvents:!!(newsRes&&newsRes.success),getQuickLinks:!!(linksRes&&linksRes.success),getCoordinatorDesk:!!(coordinatorRes&&coordinatorRes.success)},
       newsEvents: newsRes && newsRes.success ? newsRes.data : [],
       quickLinks: linksRes && linksRes.success ? linksRes.data : [],
       coordinatorDesk: coordinatorRes && coordinatorRes.success && coordinatorRes.data
@@ -21126,6 +21153,107 @@ function cneReportApplicableTests_(sheet,selected,quality) {
   });
   Object.keys(counts).forEach(function(k){if(!invalid[k]&&counts[k]>=5&&counts[k]<=10)result[k]=true;else invalid[k]=true;});Object.keys(invalid).forEach(function(id){if(selected[id])selected[id].unverifiedPostTest=true;});if(quality)quality.unverifiedPostTestSessions=Object.keys(invalid).length;return result;
 }
+// Report transport V2: positional object shapes and dictionary-coded strings.
+// The logical V1 model, including optional fields and search text, is lossless.
+function cneReportPackV2_(value) {
+  var strings=[], shapes=[], stringIds=Object.create(null), shapeIds=Object.create(null);
+  function encode(v) {
+    if(v===null||typeof v==='boolean')return v;
+    if(typeof v==='number')return v<0?[-2,v]:v;
+    if(typeof v==='string'){if(!Object.prototype.hasOwnProperty.call(stringIds,v)){stringIds[v]=strings.length;strings.push(v);}return -1-stringIds[v];}
+    if(Array.isArray(v))return [-1].concat(v.map(function(x){return encode(x===undefined?null:x);}));
+    var keys=Object.keys(v).filter(function(k){return v[k]!==undefined;}), signature=JSON.stringify(keys);
+    if(!Object.prototype.hasOwnProperty.call(shapeIds,signature)){shapeIds[signature]=shapes.length;shapes.push(keys);}
+    return [shapeIds[signature]].concat(keys.map(function(k){return encode(v[k]);}));
+  }
+  var root=encode(value);return {strings:strings,shapes:shapes,root:root};
+}
+function cneReportUnpackV2_(packed) {
+  // Server only decodes its own short-lived cache entries, never client data.
+  var nodes=0;
+  function decode(v,depth){
+    if(++nodes>4000000||depth>40)throw new Error('Invalid report cache');
+    if(v===null||typeof v==='boolean')return v;
+    if(typeof v==='number'&&isFinite(v)){if(v>=0)return v;var i=-1-v;if(!Number.isSafeInteger(i)||typeof packed.strings[i]!=='string')throw new Error('Invalid report string');return packed.strings[i];}
+    if(!Array.isArray(v)||!Number.isInteger(v[0]))throw new Error('Invalid report row');
+    if(v[0]===-1)return v.slice(1).map(function(x){return decode(x,depth+1);});
+    if(v[0]===-2&&v.length===2&&typeof v[1]==='number'&&isFinite(v[1])&&v[1]<0)return v[1];
+    var keys=packed.shapes[v[0]],result=Object.create(null);if(!Array.isArray(keys)||keys.length!==v.length-1)throw new Error('Invalid report shape');
+    keys.forEach(function(k,i){if(typeof k!=='string'||['__proto__','constructor','prototype'].indexOf(k)>=0||Object.prototype.hasOwnProperty.call(result,k))throw new Error('Invalid report field');result[k]=decode(v[i+1],depth+1);});return result;
+  }
+  if(!packed||!Array.isArray(packed.strings)||!Array.isArray(packed.shapes))throw new Error('Invalid report cache');return decode(packed.root,0);
+}
+// Escape surrogate code units so fixed-size cache chunks cannot split a UTF-8
+// character at a boundary. All Unicode strings round-trip through JSON.
+function cneReportJsonV2_(value){return JSON.stringify(value).replace(/[\\uD800-\\uDFFF]/g,function(c){return '\\\\u'+('0000'+c.charCodeAt(0).toString(16)).slice(-4);});}
+// Report-only cache budget. 20k UTF-16 units fit below the 100k-byte value limit,
+// even for non-ASCII text. Unique immutable chunks prevent mixed generations.
+function cneReportStoreChunks_(key,body,ttl) {
+  if(!key||!body||body.length>4000000)return null;
+  try{
+    var cache=CacheService.getScriptCache(), token=Utilities.getUuid(), parts={}, count=Math.ceil(body.length/20000);
+    for(var i=0;i<count;i++)parts[key+'_'+token+'_'+i]=body.slice(i*20000,(i+1)*20000);
+    cache.putAll(parts,ttl);
+    var manifest={token:token,count:count,length:body.length};
+    cache.put(key+'_'+token,JSON.stringify(manifest),ttl);
+    return manifest;
+  }catch(e){return null;}
+}
+function cneReportReadChunks_(key,manifest,start,end){
+  if(!manifest||typeof manifest.token!=='string'||!/^[0-9a-f-]{36}$/i.test(manifest.token)||!Number.isInteger(manifest.count)||manifest.count<1||manifest.count>200||!Number.isInteger(manifest.length)||manifest.length<1||manifest.length>4000000||manifest.count!==Math.ceil(manifest.length/20000)||start<0||end>manifest.count||start>=end)return null;
+  try{var keys=[],cache=CacheService.getScriptCache();for(var i=start;i<end;i++)keys.push(key+'_'+manifest.token+'_'+i);var parts=cache.getAll(keys),body='';for(var j=0;j<keys.length;j++){var part=parts[keys[j]],index=start+j,expected=Math.min(20000,manifest.length-index*20000);if(typeof part!=='string'||part.length!==expected)return null;body+=part;}return body;}catch(e){return null;}
+}
+// A flat attendance table shares identity/name/type tuples across repeat visits.
+// Exactly seven values per visit and four per person, in original visit order.
+function cneReportCompactAttendance_(rows){
+  var people=[], visits=[], ids=Object.create(null);
+  rows.forEach(function(a){var person=a.slice(1,5),key=JSON.stringify(person);if(!Object.prototype.hasOwnProperty.call(ids,key)){ids[key]=people.length/4;person.forEach(function(v){people.push(v);});}visits.push(a[0],ids[key],a[5],a[6],a[7],a[8],a[9]);});
+  return {people:people,visits:visits};
+}
+function cneReportExpandAttendance_(packed){
+  if(!packed||!Array.isArray(packed.people)||packed.people.length%4||!packed.people.every(function(v){return typeof v==='string';})||!Array.isArray(packed.visits)||packed.visits.length%7)throw new Error('Invalid report attendance cache');
+  var rows=[];for(var i=0;i<packed.visits.length;i+=7){var a=packed.visits,person=a[i+1],p=person*4;if(!Number.isSafeInteger(person)||p<0||p+3>=packed.people.length||typeof a[i]!=='string'||typeof a[i+2]!=='string'||(a[i+3]!==0&&a[i+3]!==1)||!a.slice(i+4,i+7).every(function(v){return v===null||typeof v==='number'&&isFinite(v);}))throw new Error('Invalid report attendance row');rows.push([a[i],packed.people[p],packed.people[p+1],packed.people[p+2],packed.people[p+3],a[i+2],a[i+3],a[i+4],a[i+5],a[i+6]]);}return rows;
+}
+function cneReportPutRegisterV2_(key,value){
+  if(!key)return;try{var compact=Object.assign({},value,{attendancePacked:cneReportCompactAttendance_(value.attendancePacked)}),manifest=cneReportStoreChunks_(key,cneReportJsonV2_(cneReportPackV2_(compact)),45);if(manifest)CacheService.getScriptCache().put(key,JSON.stringify(manifest),45);}catch(e){}
+}
+function cneReportGetRegisterV2_(key){
+  if(!key)return null;try{var raw=CacheService.getScriptCache().get(key);if(!raw)return null;var m=JSON.parse(raw),body=cneReportReadChunks_(key,m,0,m.count);if(body===null)return null;var value=cneReportUnpackV2_(JSON.parse(body));value.attendancePacked=cneReportExpandAttendance_(value.attendancePacked);return value;}catch(e){return null;}
+}
+function cneReportTransferError_(){return {success:false,errorCode:'REPORT_TRANSFER_EXPIRED',message:'Report data could not be transferred completely. Use Retrieve Data or Refresh to retry; if the period is very large, select a shorter date range.'};}
+function cneReportTransferPage_(key,token,index){
+  if(!key||typeof token!=='string'||!/^[0-9a-f-]{36}$/i.test(token)||!Number.isInteger(index)||index<0)return cneReportTransferError_();
+  try{var raw=CacheService.getScriptCache().get(key+'_'+token);if(!raw)return cneReportTransferError_();var m=JSON.parse(raw),pages=Math.ceil(m.count/22);if(m.token!==token||index>=pages)return cneReportTransferError_();var chunk=cneReportReadChunks_(key,m,index*22,Math.min((index+1)*22,m.count));if(chunk===null)return cneReportTransferError_();return {success:true,data:{reportTransfer:{token:token,index:index,pages:pages,length:m.length,chunk:chunk}}};}catch(e){return cneReportTransferError_();}
+}
+// Strip only fields with provably identical reconstruction. The generic shape
+// codec preserves all remaining fields and arbitrary Unicode without rounding.
+function cneReportWireModel_(data){
+  var result=Object.assign({},data), derivedVisits=false, searchSuffix=false, compactAttendance=false;
+  if(Array.isArray(data.attendancePacked)&&Array.isArray(data.employeeRows)){
+    compactAttendance=true;result.attendancePacked=cneReportCompactAttendance_(data.attendancePacked);
+    var byEmployee=Object.create(null);
+    data.attendancePacked.forEach(function(a){if(a[4]==='INTERNAL'&&a[2]){if(!byEmployee[a[2]])byEmployee[a[2]]=[];byEmployee[a[2]].push({id:a[0],postTestCompleted:a[6]===1,score:a[7]});}});
+    if(data.employeeRows.every(function(e){return JSON.stringify(e.visits)===JSON.stringify(byEmployee[e.employeeId]||[]);})){
+      derivedVisits=true;result.employeeRows=data.employeeRows.map(function(e){var row=Object.assign({},e);delete row.visits;return row;});
+    }
+  }else if(Array.isArray(data.sessions)){
+    function prefix(s){return [s.id,s.topic,s.area,s.mode,s.type,s.module].join(' ').toLowerCase()+' ';}
+    if(data.sessions.every(function(s){return typeof s.searchText==='string'&&s.searchText.indexOf(prefix(s))===0;})){
+      searchSuffix=true;result.sessions=data.sessions.map(function(s){return Object.assign({},s,{searchText:s.searchText.slice(prefix(s).length)});});
+    }
+  }
+  return {model:result,derivedVisits:derivedVisits,searchSuffix:searchSuffix,compactAttendance:compactAttendance};
+}
+function cneReportWireResponse_(response,key){
+  if(!response.success)return response;
+  var data=response.data;if(!/^[0-9a-f]{64}$/.test(data.snapshotRevision||''))return {success:false,errorCode:'REPORT_REVISION_UNAVAILABLE',message:'Unable to verify report revision. Refresh and retry.'};
+  var packed=cneReportWireModel_(data),counts=packed.compactAttendance?[data.employeeRows.length,data.attendancePacked.length]:[data.sessions.length,data.resourceHours.length],wire={snapshotVersion:2,snapshotRevision:data.snapshotRevision,recordCounts:counts,derivedVisits:packed.derivedVisits,searchSuffix:packed.searchSuffix,compactAttendance:packed.compactAttendance,reportPacked:cneReportPackV2_(packed.model)},body=cneReportJsonV2_(wire);
+  // Keep the existing 1M response ceiling. Only exceptional reports need continuation requests.
+  if(body.length<=950000)return {success:true,data:wire};
+  if(body.length>4000000)return {success:false,errorCode:'REPORT_SNAPSHOT_TOO_LARGE',message:'Report exceeds the safe multi-part size. Select a shorter reporting period; no records were returned.'};
+  var m=cneReportStoreChunks_(key,body,180);return m?cneReportTransferPage_(key,m.token,0):cneReportTransferError_();
+}
+
 function handleGetCNEAnalytics(params, session) {
   var authError=requireAdmin(session);if(authError)return authError;
   params=params||{};
@@ -21134,14 +21262,20 @@ function handleGetCNEAnalytics(params, session) {
   if(!validDay(from)||!validDay(to)||from>to)return {success:false,errorCode:'INVALID_DATE_RANGE',message:'Select a valid From and To date.'};
   var query=String(params.search||'').trim().toLowerCase().slice(0,120),type=String(params.cneType||'').trim().slice(0,120),areaFilter=String(params.area||'').trim().slice(0,250),modeFilter=String(params.mode||'').trim().slice(0,250);
   var period={fromDate:from,toDate:to,search:query,cneType:type,area:areaFilter,mode:modeFilter};
-  var include=params.includeEmployees===true, startedAt=Date.now(), cacheKey='';
-  try {var generation=cneReportCacheGeneration_();if(generation){var digest=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([normalizeEmpId(session.employeeId),String(session.passwordVersion||0),generation,period]));cacheKey='cne_analytics_v4_'+digest.map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}}catch(e){}
+  var include=params.includeEmployees===true, wireV2=params.reportWireVersion===2, startedAt=Date.now(), cacheKey='';
+  try {var generation=cneReportCacheGeneration_();if(generation){var digest=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([normalizeEmpId(session.employeeId),String(session.passwordVersion||0),generation,period]));cacheKey=(wireV2?'cne_analytics_v5_':'cne_analytics_v4_')+digest.map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}}catch(e){}
+  var transferKey=cacheKey?cacheKey+(include?'_employee_transfer':'_summary_transfer'):'';
+  if(wireV2&&params.reportTransferToken!==undefined)return cneReportTransferPage_(transferKey,params.reportTransferToken,params.reportTransferIndex);
+  function finish(response){
+    if(wireV2){if(generation&&cneReportCacheGeneration_()!==generation)return cneReportTransferError_();return cneReportWireResponse_(response,transferKey);}
+    if(JSON.stringify(response).length>1000000)return {success:false,errorCode:'REPORT_SNAPSHOT_TOO_LARGE',message:include?'Employee register is too large. Select a shorter date range.':'Report period is too large for a safe browser snapshot. Select a shorter date range.'};return response;
+  }
   function packAttendance(rows){return rows.map(function(v){return [v.sessionId,v.identity,v.employeeId,v.name,v.participantType,v.source,v.postTestCompleted?1:0,v.score,v.earned,v.possible];});}
   function unpackAttendance(rows){return rows.map(function(v){return {sessionId:v[0],identity:v[1],employeeId:v[2],name:v[3],participantType:v[4],source:v[5],postTestCompleted:!!v[6],score:v[7],earned:v[8],possible:v[9]};});}
   function packEmployees(rows){return rows.map(function(e){return [e.employeeId,e.name,e.participantHours,e.cnesAttended,e.postTestCount,e.scoredPostTests,e.averageScore,e.unknownDurationCount];});}
   function unpackEmployees(rows,attendanceRows){var visits=Object.create(null);attendanceRows.forEach(function(v){if(v.participantType==='INTERNAL'&&v.employeeId){if(!visits[v.employeeId])visits[v.employeeId]=[];visits[v.employeeId].push({id:v.sessionId,postTestCompleted:v.postTestCompleted,score:v.score});}});return rows.map(function(e){return {employeeId:e[0],name:e[1],participantHours:e[2],cnesAttended:e[3],postTestCount:e[4],scoredPostTests:e[5],averageScore:e[6],unknownDurationCount:e[7],visits:visits[e[0]]||[]};});}
-  function register(rows,revision,attendanceRows){var merged=cneReportRoster_(rows,to);var response={success:true,data:{period:period,employeeRows:merged.rows,coverage:merged.coverage,postings:merged.postings,attendancePacked:packAttendance(attendanceRows),snapshotVersion:1,snapshotRevision:revision}};if(JSON.stringify(response).length>1000000)return {success:false,errorCode:'REPORT_SNAPSHOT_TOO_LARGE',message:'Employee register is too large. Select a shorter date range.'};return response;}
-  if(include&&params.fresh!==true&&cacheKey){var cached=getFromScriptCache(cacheKey);if(cached&&Array.isArray(cached.employeePacked)&&Array.isArray(cached.attendancePacked)){logPerf('handleGetCNEAnalytics [register cache]',startedAt);var cachedAttendance=unpackAttendance(cached.attendancePacked);return register(unpackEmployees(cached.employeePacked,cachedAttendance),cached.snapshotRevision||'',cachedAttendance);}}
+  function register(rows,revision,attendanceRows){var merged=cneReportRoster_(rows,to);var response={success:true,data:{period:period,employeeRows:merged.rows,coverage:merged.coverage,postings:merged.postings,attendancePacked:packAttendance(attendanceRows),snapshotVersion:1,snapshotRevision:revision}};return finish(response);}
+  if(include&&params.fresh!==true&&cacheKey){var cached=wireV2?cneReportGetRegisterV2_(cacheKey):getFromScriptCache(cacheKey);if(cached&&Array.isArray(cached.employeePacked)&&Array.isArray(cached.attendancePacked)){logPerf('handleGetCNEAnalytics [register cache]',startedAt);var cachedAttendance=unpackAttendance(cached.attendancePacked);return register(unpackEmployees(cached.employeePacked,cachedAttendance),cached.snapshotRevision||'',cachedAttendance);}}
   var ss=getSpreadsheet('CNE'), sheet=ss.getSheetByName('CNE_Schedule');
   if(!sheet)throw new Error('MISSING_SHEET: CNE_Schedule');
   var map=getHeaderMap(sheet);
@@ -21185,7 +21319,7 @@ function handleGetCNEAnalytics(params, session) {
     if(status!=='Completed')return;
     if(seconds===null)quality.missingDuration++;
     var hrs=s.durationHours||0;k.deliveredHours+=hrs;month(day.slice(0,7)).deliveredHours+=hrs;
-    s.groupRefs=[group(groups.areas,area),group(groups.topics,topic),group(groups.modes,mode),group(groups.types,kind),group(groups.categories,s.category),group(groups.modules,module)];
+    s.groupRefs=[group(groups.areas,area),group(groups.topics,topic),group(groups.modes,mode),group(groups.types,kind),group(groups.categories,s.category)].concat((s.moduleAssigned?cneKayakalpNames_(module):[module]).map(function(name){return group(groups.modules,name);}));
     s.groupRefs.forEach(function(g){g.completed++;g.deliveredHours+=hrs;});
     var perSession=Object.create(null);
     function addRp(id,name,external){if(!id)return;var rk=(external?'E:':'I:')+id;if(perSession[rk])return;perSession[rk]=true;
@@ -21242,12 +21376,11 @@ function handleGetCNEAnalytics(params, session) {
   sessions.forEach(function(s){s.internalKeys=s.internalKeys.map(function(id){return ordinal[id];});s.avgPostTestPercent=s.scoredPostTests?s.scoreSum/s.scoredPostTests:null;delete s.groupRefs;});
   // Compare the same attendance/session generation before combining the independently cached register and overview.
   var revision='';try{revision=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([sessions,employeeRows,resources,attendanceRows])).map(function(b){return ('0'+(b&255).toString(16)).slice(-2);}).join('');}catch(e){}
-  if(cacheKey)putToScriptCache(cacheKey,{employeePacked:packEmployees(employeeRows),snapshotRevision:revision,attendancePacked:packAttendance(attendanceRows)},45);
+  if(cacheKey){var registerCache={employeePacked:packEmployees(employeeRows),snapshotRevision:revision,attendancePacked:packAttendance(attendanceRows)};if(wireV2){if(cneReportCacheGeneration_()===generation)cneReportPutRegisterV2_(cacheKey,registerCache);}else putToScriptCache(cacheKey,registerCache,45);}
   logPerf('handleGetCNEAnalytics [participant aggregation and output]',startedAt,'CNEs:'+sessions.length+', visits:'+k.attendanceVisits);
   if(include)return register(employeeRows,revision,attendanceRows);
   var response={success:true,data:{period:period,kpis:k,status:Object.keys(statuses).map(function(n){return {name:n,value:statuses[n]};}),months:Object.keys(months).sort().map(function(n){return months[n];}),areas:areaRows,topics:topicRows,modes:groupRows('modes'),types:groupRows('types'),categories:groupRows('categories'),modules:groupRows('modules'),sessions:sessions,snapshotVersion:1,snapshotRevision:revision,resourceHours:Object.keys(resources).map(function(n){return resources[n];}),quality:quality,options:{types:Object.keys(options.types).sort(),areas:Object.keys(options.areas).sort(),modes:Object.keys(options.modes).sort()},employeeTotal:employeeRows.length,employeeRows:[]}};
-  if(JSON.stringify(response).length>1000000)return {success:false,errorCode:'REPORT_SNAPSHOT_TOO_LARGE',message:'Report period is too large for a safe browser snapshot. Select a shorter date range.'};
-  return response;
+  return finish(response);
 }
 
 // === TEXT / IMAGE MCQ support (manual upload + referenced Question Bank images) ===

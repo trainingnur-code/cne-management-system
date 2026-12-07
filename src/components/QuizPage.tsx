@@ -1,3 +1,4 @@
+import { PageHeader } from './common/PageHeader';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Award, BookOpenCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Image as ImageIcon, Loader2, RefreshCw, Trophy, XCircle, HeartPulse, Hourglass, Lightbulb, Target, ShieldCheck, Medal, CalendarDays, History, ListOrdered, ListChecks, CircleDot } from 'lucide-react';
 import { ApiService } from '../services/api';
@@ -540,14 +541,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       : 'max-w-[1100px]';
 
   return <section className={`mx-auto w-full min-w-0 ${quizMaxWidth} ${page==='practice'?'space-y-3 sm:space-y-4':'space-y-4 sm:space-y-5'} pb-[calc(2rem+env(safe-area-inset-bottom))]`} aria-label="Quiz">
-    <div className={`relative overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-r from-white via-cyan-50 to-teal-100 shadow-sm ${page==='practice'||page==='scored'?'px-3 py-2 sm:px-4':'px-3 py-2 sm:px-4'}`}>
-      {page!=='practice'&&page!=='scored'&&<div className="pointer-events-none absolute -right-4 -top-12 h-40 w-40 rounded-full border-[24px] border-white/30" aria-hidden="true" />}
-      <div className="relative flex flex-wrap items-center justify-between gap-3">
-        <h1 className="inline-flex items-center gap-1.5 rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-teal-800"><ShieldCheck className="h-3.5 w-3.5"/> Quiz & Clinical Learning</h1>
-        {page!=='home'&&page!=='practice'?<button type="button" onClick={resetHome} disabled={busy} className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white/90 px-3.5 py-2.5 text-xs font-bold text-teal-800 shadow-sm transition hover:border-teal-400 hover:bg-white hover:shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-wait disabled:opacity-50"><ChevronLeft className="h-4 w-4"/> Back to Quiz</button>
-          :<div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/70 text-teal-700 shadow-sm"><HeartPulse className="h-5 w-5"/></div>}
-      </div>
-    </div>
+    <PageHeader title="Quiz & Clinical Learning" icon={<ShieldCheck className="h-3.5 w-3.5"/>} endIcon={<HeartPulse className="h-5 w-5"/>} decorative={page!=='practice'&&page!=='scored'} actions={page!=='home'&&page!=='practice'?<button type="button" onClick={resetHome} disabled={busy} className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white/90 px-3.5 py-2.5 text-xs font-bold text-teal-800 shadow-sm transition hover:border-teal-400 hover:bg-white hover:shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-wait disabled:opacity-50"><ChevronLeft className="h-4 w-4"/> Back to Quiz</button>:undefined}/>
     {page==='practice'&&<section aria-label="Current Practice Session" className="rounded-xl border border-teal-100 bg-white px-3 py-2 shadow-sm sm:px-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-5 sm:gap-x-4" aria-live="polite" aria-atomic="true">
         <h2 className="mr-1 whitespace-nowrap text-[11px] font-semibold text-slate-700">Current Practice Session</h2>

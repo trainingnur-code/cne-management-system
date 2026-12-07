@@ -1,3 +1,4 @@
+import { PageHeader } from './common/PageHeader';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronLeft, ChevronRight, Download, Eye, LoaderCircle, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import type { DeletedCNEArchiveDetails, DeletedCNEArchiveParticipant, DeletedCNEArchiveRecord, SessionUser } from '../types';
@@ -79,11 +80,12 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
       for (let n = 2; n <= totalPages; n++) {
         if (!isCurrent()) return [];
         const result = await ApiService.getDeletedCNEArchivePage({ page: n, pageSize: 100 });
-        if (!result.success || !result.data)
-          throw new Error(result.message || 'Unable to load the complete archive.');
+        if (!result.success || !result.data || result.data.total!==first.data.total)
+          throw new Error(result.message || 'Archive changed while loading. Retrieve again.');
         all.push(...result.data.records);
       }
-      // Avoid displaying duplicate IDs if an archive changes during fallback paging.
+      if(all.length!==first.data.total||new Set(all.map(r=>r.cneId)).size!==all.length)throw new Error('Archive is incomplete or changed during retrieval. Retrieve again.');
+      // Validate the complete result before displaying it.
       return [...new Map<string, DeletedCNEArchiveRecord>(
         all.map((record): [string, DeletedCNEArchiveRecord] => [record.cneId, record])
       ).values()]
@@ -213,15 +215,10 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
 
   if (user.role !== 'ADMIN') return <div className="p-5 text-sm text-rose-700">Administrator access is required.</div>;
   return <div className="cne-page-screen space-y-4 pb-10 text-slate-800">
-    <header className="cne-page-heading flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-100 bg-white px-3 py-3 shadow-sm sm:px-4">
-      <div className="flex items-center gap-2.5">
-        <span className="rounded-xl bg-teal-50 p-2.5 text-teal-800"><Archive className="h-5 w-5" /></span>
-        <div><h1 className="text-lg font-bold text-slate-900">Deleted CNE Archive</h1>
-          <p className="text-xs text-slate-500">Admin-only, read-only history · No Restore or permanent deletion</p>
-        </div>
-      </div>
+    <header className="space-y-2">
+      <PageHeader title="Deleted CNE Archive" icon={<Archive className="h-3.5 w-3.5"/>} endIcon={<Archive className="h-5 w-5"/>} subtitle="Admin-only, read-only history · No Restore or permanent deletion"/>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setReload(n => n + 1)} disabled={listBusy}
+        <button type="button" onClick={() => {ApiService.clearDataCache('getDeletedCNEArchivePage');ApiService.clearDataCache('getDeletedCNEArchiveDetails');setReload(n => n + 1);}} disabled={listBusy}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">
           <RefreshCw className={`h-4 w-4 ${listBusy ? 'animate-spin' : ''}`} /> Refresh
         </button>

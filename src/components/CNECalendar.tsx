@@ -1,3 +1,5 @@
+import { CacheRefresh } from './common/CacheRefresh';
+import { PageHeader } from './common/PageHeader';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Calendar as CalendarIcon,
@@ -203,14 +205,9 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
 
   // Header and legend render immediately, independently of the initial data request.
   const calendarHeader = (
-      <div className="cne-page-heading relative rounded-xl border border-slate-200 bg-white p-3 sm:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div>
-<h1 className="inline-flex items-center gap-2 text-lg font-bold text-teal-900"><CalendarIcon className="w-4 h-4" aria-hidden="true" /> CNE Calendar</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Interactive schedule for clinical workshops, nursing classes, and department training sessions.
-          </p>
-        </div>
-
+      <div className="space-y-2">
+        <PageHeader title="Calendar" icon={<CalendarIcon className="h-3.5 w-3.5"/>} endIcon={<CalendarIcon className="h-5 w-5"/>} subtitle="Interactive schedule for clinical workshops, nursing classes, and department training sessions."/>
+        <CacheRefresh action="getCNEScheduleAll" busy={loading} onRefresh={()=>void loadEvents(true)}/>
         <div className="flex flex-wrap items-center gap-2">
           {/* Month Navigation */}
           <div className="flex items-center gap-2 rounded-xl border border-white/80 bg-white/70 px-2 py-1">

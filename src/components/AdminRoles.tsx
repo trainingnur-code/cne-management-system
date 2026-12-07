@@ -1,3 +1,5 @@
+import { PageHeader } from './common/PageHeader';
+import { ShieldCheck as PageRoleIcon } from 'lucide-react';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Search,
@@ -553,15 +555,9 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
   return (
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
       {/* Schedule-inspired compact header with search beside the Role title. */}
-      <div className="cne-page-heading relative rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+      <div className="space-y-2">
+        <PageHeader title="Roles & Permissions" icon={<PageRoleIcon className="h-3.5 w-3.5"/>} endIcon={<PageRoleIcon className="h-5 w-5"/>} subtitle="Manage explicit roles and assigned wards · Admin & Employee RBAC"/>
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg font-bold text-slate-900">Role</h1>
-              <span className="text-[10px] px-2.5 py-1 rounded-full font-semibold bg-teal-100 text-teal-800">Admin &amp; Employee RBAC</span>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">Manage explicit roles and assigned wards.</p>
-          </div>
           <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto lg:items-center">
             <div className="relative w-full sm:flex-1 lg:w-[330px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" aria-hidden="true" />

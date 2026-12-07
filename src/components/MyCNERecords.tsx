@@ -1,3 +1,4 @@
+import { CacheRefresh } from './common/CacheRefresh';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Award,
@@ -94,6 +95,7 @@ const isUserResourcePersonInRecord = (user: SessionUser, record: CNERecord): boo
 export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
   // Fetch in authorized 100-record batches, then display all matching rows together.
   const FETCH_BATCH_SIZE = 100;
+  const [reload,setReload]=useState(0);
   const [records, setRecords] = useState<CNERecord[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
   const [totalParticipantSeconds, setTotalParticipantSeconds] = useState(0);
@@ -131,49 +133,15 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
     setSelectedRecord(null);
     const load = async () => {
       try {
-        const complete: CNERecord[] = [];
-        const seen = new Set<string>();
-        let total = -1;
-        let participantSeconds = 0, resourcePersonSeconds = 0;
-        for (let page = 1; ; page++) {
-          if (!isCurrent()) return;
-          const res = await ApiService.getMyCNERecordsPage({
-            page, pageSize: FETCH_BATCH_SIZE,
-            search: '', fromDate: '', toDate: ''
-          });
-          if (!isCurrent()) return;
-          if (!res.success || !res.data || !Array.isArray(res.data.records))
-            throw new Error(res.message || 'Unable to load your CNE records.');
-          if (total === -1) {
-            total = res.data.total;
-            participantSeconds = res.data.participantSeconds;
-            resourcePersonSeconds = res.data.resourcePersonSeconds;
-          } else if (res.data.total !== total) {
-            throw new Error('CNE history changed during loading. Please refresh the records.');
-          }
-          for (const r of res.data.records) {
-            if (String(r.status || '').toLowerCase() !== 'completed') continue;
-            const id = String(r.cneId || '').trim().toUpperCase();
-            if (!id || seen.has(id)) throw new Error('Duplicate or invalid CNE record received. Please reload.');
-            seen.add(id);
-            complete.push(r);
-          }
-          // Show successfully retrieved rows progressively in one list while fetching
-          // the remaining batches; PDF stays disabled until the list is complete.
-          setRecords(complete.slice());
-          setTotalRecords(total);
-          setTotalParticipantSeconds(participantSeconds);
-          setTotalResourceSeconds(resourcePersonSeconds);
-          setLoadProgress({ loaded: complete.length, total: Math.max(0, total) });
-          if (complete.length >= total) break;
-          if (!res.data.hasMore || !res.data.records.length) throw new Error('Some records could not be loaded. Please retry.');
-        }
-        if (!isCurrent()) return;
-        if (complete.length !== total) throw new Error('Incomplete CNE history received. Please reload.');
-        setRecords(complete);
-        setTotalRecords(total);
-        setTotalParticipantSeconds(participantSeconds);
-        setTotalResourceSeconds(resourcePersonSeconds);
+        const snapshot = await ApiService.getMyCNERecordsPage({page:1, pageSize:FETCH_BATCH_SIZE, search: '', fromDate: '', toDate: '', snapshot:true});
+        if(!isCurrent())return;
+        if(!snapshot.success || !snapshot.data || !Array.isArray(snapshot.data.records) || snapshot.data.hasMore || snapshot.data.records.length!==snapshot.data.total)
+          throw new Error(snapshot.message || 'Incomplete CNE history received. Please reload.');
+        setRecords(snapshot.data.records);
+        setTotalRecords(snapshot.data.total);
+        setTotalParticipantSeconds(snapshot.data.participantSeconds);
+        setTotalResourceSeconds(snapshot.data.resourcePersonSeconds);
+        setLoadProgress({loaded:snapshot.data.total,total:snapshot.data.total});
       } catch (e: any) {
         if (!isCurrent()) return;
         setRecords([]); setTotalRecords(0); setTotalParticipantSeconds(0); setTotalResourceSeconds(0);
@@ -182,7 +150,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
     };
     void load();
     return () => { if (recordsRequestIdRef.current === requestId) recordsRequestIdRef.current++; };
-  }, [identity, error]);
+  }, [identity, error, reload]);
 
   // Filters are applied immediately against the complete authorized in-page dataset.
   // They never trigger another Google Apps Script request.
@@ -271,6 +239,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
       {/* Compact Filter / Action Toolbar */}
       <FilterBarShell title="My CNE Records" subtitle="Filter your completed CNE history" icon={<Award className="h-3.5 w-3.5" />}>
+        <CacheRefresh action="getMyCNERecordsPage" busy={loading} onRefresh={()=>{ApiService.clearDataCache('getMyCNERecordsPage');setReload(v=>v+1);}}/>
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
           
           <div className="w-full sm:w-[280px] lg:w-[360px]">

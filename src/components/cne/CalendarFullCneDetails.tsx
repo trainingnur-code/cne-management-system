@@ -67,10 +67,10 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     };
   }, []);
 
-  const reloadDetails = useCallback(async (): Promise<void> => {
+  const reloadDetails = useCallback(async (forceFresh=false): Promise<void> => {
     const request = ++detailsGeneration.current;
     try {
-      const response = await ApiService.getCNEScheduleById(cneId);
+      const response = await ApiService.getCNEScheduleById(cneId,forceFresh);
       if (!mounted.current || request !== detailsGeneration.current) return;
       if (response.success && response.data && getId(response.data) === cneId) {
         setCne(response.data);
@@ -141,7 +141,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     // Refresh ONLY this CNE and its Progress after Material/Question/QR/
     // Attendance changes. Re-fetch the month only after lifecycle changes.
     void reloadProgress(true);
-    void reloadDetails();
+    void reloadDetails(true);
     if (statusChanged) onCneUpdated?.();
   }, [reloadDetails, reloadProgress, onCneUpdated]);
 
@@ -176,7 +176,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
             <button
               type="button"
               className="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
-              onClick={() => { setDetailsError(null); void reloadDetails(); }}
+              onClick={() => { setDetailsError(null); void reloadDetails(true); }}
             >
               Retry
             </button>
@@ -239,7 +239,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
       />}
       {activeActivity === 'participants' && <CNEParticipantsModal
         cne={cne} user={user} isAuthorized={canOperate || user?.role === 'ADMIN'}
-        officersList={getCachedOfficers() || []}
+        officersList={getCachedOfficers(cneId) || []}
         onClose={() => setActiveActivity(null)} onUpdated={refreshCurrentCne}
       />}
       {activeActivity === 'finalize' && <CNEFinalizeModal

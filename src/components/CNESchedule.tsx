@@ -1,3 +1,4 @@
+import { CacheRefresh } from './common/CacheRefresh';
 import React, { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Calendar,
@@ -206,7 +207,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     setIsWardMasterLoading(true);
     setWardMasterError('');
     try {
-      const [areas, counts] = await Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts()]);
+      const [areas, counts] = await Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts(forceFresh)]);
       if (requestId !== wardMasterRequestRef.current) return;
       const active = areas.success && Array.isArray(areas.data)
         ? Array.from(new Set(areas.data.filter(a => a.status === 'ACTIVE').map(a => String(a.name || '').trim()).filter(Boolean)))
@@ -520,7 +521,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     // while CNE Details, Progress, Material or other nested actions are open.
     if (!cneId) return;
     try {
-      const response = await ApiService.getCNEScheduleById(cneId);
+      const response = await ApiService.getCNEScheduleById(cneId,true);
       if (response.success && response.data) {
         setSelectedDetailCne((current) => current && (current.cneId) === cneId ? response.data! : current);
       }
@@ -1172,6 +1173,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       {/* Desktop: Status | From | To | Compact Search | Spacer | Schedule CNE.
           Smaller viewports wrap naturally without introducing a separate filter panel. */}
       <FilterBarShell title="CNE Schedule" subtitle="Browse and filter programmes" icon={<Calendar className="h-3.5 w-3.5" />} >
+        <CacheRefresh action="getCNEScheduleAll" busy={loading} onRefresh={()=>void loadData(true)}/>
         <div className="flex flex-wrap items-center gap-2 lg:gap-3">
           <div className="w-full min-w-0 sm:w-auto lg:shrink-0">
             <div className="cne-schedule-status flex w-full items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Filter CNEs by status">
