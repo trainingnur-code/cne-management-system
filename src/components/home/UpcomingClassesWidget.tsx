@@ -1,3 +1,4 @@
+import { CneCard } from '../common/CneUi';
 import React from 'react';
 import { Sparkles, Calendar, Clock, ChevronRight, Loader2 } from 'lucide-react';
 import { CNERecord, ViewMode } from '../../types';
@@ -63,7 +64,7 @@ export const UpcomingClassesWidget: React.FC<UpcomingClassesWidgetProps> = ({
   }[accentColor];
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Sparkles className={`w-4 h-4 ${iconColor}`} />
@@ -169,6 +170,6 @@ export const UpcomingClassesWidget: React.FC<UpcomingClassesWidgetProps> = ({
           </button>
         </div>
       )}
-    </div>
+    </CneCard>
   );
 };

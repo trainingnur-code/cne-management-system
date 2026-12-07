@@ -1,0 +1,51 @@
+
+/* Red NEW treatment for important news: quick but low-amplitude pulses keep the
+   text legible; the background, title and summary never flash on/off. */
+@keyframes cne-news-new-pulse {
+  0%, 100% {
+    background-color: #be123c;
+    border-color: #9f1239;
+    box-shadow: 0 0 0 0 rgba(225, 29, 72, 0.18);
+    transform: scale(1);
+  }
+  48% {
+    background-color: #f43f5e;
+    border-color: #be123c;
+    box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.23);
+    transform: scale(1.055);
+  }
+}
+
+.cne-news-new-badge {
+  animation: cne-news-new-pulse 1.15s ease-in-out infinite;
+  transform-origin: center;
+  will-change: transform, box-shadow;
+}
+
+.cne-news-new-row:hover,
+.cne-news-new-row:focus-visible {
+  background-color: #fff1f2;
+}
+
+/* The highlighted notice must remain obvious without motion. */
+@media (prefers-reduced-motion: reduce) {
+  .cne-news-new-badge {
+    animation: none !important;
+    will-change: auto;
+    background-color: #be123c;
+    border-color: #9f1239;
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+/* Indeterminate server work: never represent elapsed time as completion. */
+@keyframes cne-loading-sweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(340%); }
+}
+.cne-loading-indeterminate { animation: cne-loading-sweep 1.55s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cne-loading-indeterminate { animation: none; width: 100%; opacity: .45; }
+}
+

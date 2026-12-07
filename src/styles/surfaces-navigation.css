@@ -1,0 +1,67 @@
+/* CNE clinical-dashboard visual system. Keep the Quiz and assessment contents
+   in their specialist layouts; only surfaces, typography and navigation unify. */
+:root {
+  --cne-teal-tint: #ccfbf1;
+  --cne-cyan-tint: #ecfeff;
+  --cne-deep-navy: #16324f;
+  --cne-soft-border: #bfdadc;
+  --cne-table-heading: #c9e5e6;
+}
+.cne-app-shell { background-color: var(--cne-canvas); }
+.cne-app-workspace { background: var(--cne-canvas); }
+.cne-app-workspace .cne-main-content { font-size: 13px; line-height: 1.5; }
+/* Shared content cards use lightly tinted surfaces, without recoloring status badges. */
+.cne-app-workspace .cne-page-card { border-color: var(--cne-soft-border); background: var(--cne-surface); box-shadow: 0 1px 3px rgba(16,63,70,.06); }
+.cne-app-workspace .cne-page-heading {
+  background: #d6ebec;
+  border-color: var(--cne-border);
+  box-shadow: 0 1px 3px rgba(16,63,70,.06);
+}
+.cne-app-workspace .cne-page-heading h1 { color: var(--cne-copy); letter-spacing: -.015em; }
+.cne-app-workspace .cne-page-heading p { color: #475569; }
+/* Opaque chrome: no glass effects, gradients or external assets. */
+.cne-desktop-sidebar { background: var(--cne-sidebar); border-right-color: #315c63; color: var(--cne-sidebar-copy); }
+.cne-sidebar-brand, .cne-sidebar-divider { border-color: #315c63; }
+.cne-sidebar-logo { background: #20565e; color: #d7f5f1; }
+.cne-sidebar-link, .cne-sidebar-toggle { color: var(--cne-sidebar-copy); }
+.cne-sidebar-link:hover, .cne-sidebar-toggle:hover { background: #20565e; color: #fff; }
+.cne-sidebar-link[aria-current="page"] { background: var(--cne-nav-active); color: #fff; box-shadow: inset 3px 0 #7ce1d6; }
+.cne-sidebar-group { color: var(--cne-sidebar-copy); }
+.cne-sidebar-group:hover, .cne-sidebar-group[aria-expanded="true"] { background: #20565e; color: #fff; }
+.cne-sidebar-group[data-admin="true"] { color: #e9d5ff; }
+.cne-sidebar-group[data-selected="true"] { background: #20565e; font-weight: 600; }
+.cne-sidebar-group[data-admin="true"][data-selected="true"] { background: #304b63; }
+.cne-sidebar-profile { background: #20565e; }
+.cne-sidebar-profile-name { color: #fff; }
+.cne-sidebar-profile-meta { color: #c0dfe1; }
+.cne-desktop-sidebar button:focus-visible { outline: 2px solid #9cf4e5; outline-offset: -2px; }
+#cne-navbar { background: var(--cne-masthead); border-bottom-color: #06494e; color: #fff; }
+.cne-masthead-title { color: #fff; }
+.cne-masthead-subtitle { color: #d0efed; }
+.cne-masthead-logo { background: #1b7479; color: #e6fbf8; }
+#btn-nav-change-password, #btn-nav-login { background: #176e73; border-color: #67a9ab; color: #fff; }
+#btn-nav-change-password:hover, #btn-nav-login:hover { background: #246f75; }
+#btn-nav-logout { background: #fce7eb; border-color: #fda4af; color: #9f1239; }
+#btn-nav-logout:hover { background: #fecdd3; }
+#cne-navbar :is(#btn-nav-change-password,#btn-nav-login,#btn-nav-logout,#btn-nav-profile):focus-visible { outline: 2px solid #e0fffa; outline-offset: 2px; }
+.cne-app-footer { background: #d6e8ea; border-color: var(--cne-border); color: var(--cne-muted); }
+.cne-filter-shell { background: var(--cne-surface); border-color: var(--cne-border); box-shadow: 0 1px 3px rgba(16,63,70,.06); }
+.cne-filter-heading { background: #c9e5e6; border-color: var(--cne-border); }
+.cne-filter-body { background: var(--cne-surface); }
+.cne-filter-title { background: #dfefef; border-color: #b8d6d8; color: #18343f; }
+.cne-empty-state { background: var(--cne-surface); border-color: var(--cne-border); }
+.cne-modal-frame { background-color: var(--cne-surface); }
+.cne-modal-card { background-color: #e8f3f3; border-color: var(--cne-border); }
+/* Neutral bordered panels on every page: do not replace every white utility.
+   Inputs, image/document canvases, badges, and explicit status colors stay local. */
+.cne-main-content :is(div,section,article,header).bg-white.border:is(.border-slate-200,.border-teal-100):is(.rounded-xl,.rounded-2xl):not([role="dialog"]):not(.cne-page-heading):not(.cne-filter-shell) {
+  background-color: var(--cne-surface);
+  border-color: var(--cne-border);
+}
+.cne-main-content :is(input,select,textarea).bg-white:not([type="checkbox"]):not([type="radio"]) { border-color: #9ebfc3; }
+@media (min-width: 768px) {
+  .cne-filter-heading { padding-block: .4rem; }
+  .cne-filter-body { padding-block: .5rem; }
+  .cne-empty-state { padding-block: 1.5rem; }
+}
+

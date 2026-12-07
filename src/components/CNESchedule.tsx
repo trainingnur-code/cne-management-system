@@ -1,3 +1,5 @@
+import { responseRetrievedAt } from '../services/memoryCache';
+import { CneButton, CneCard, CneEmptyState, CneInput, CneModalShell, CnePagination, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
 import React, { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
@@ -88,6 +90,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   initialCneId,
   onBackToCalendar
 }) => {
+  const [retrievedAt,setRetrievedAt]=useState<number|null>(null);
   const [classes, setClasses] = useState<CNERecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'Scheduled' | 'Completed' | 'Canceled' | 'ALL'>('Scheduled');
@@ -199,6 +202,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   const isAdmin = user?.role === 'ADMIN';
   const isAreaIncharge = user?.role === 'AREA_INCHARGE';
   const canScheduleCne = isAdmin || isAreaIncharge;
+  const canEditKayakalp = editCneType !== 'WARD_LEVEL' || (isAdmin && isCneCompleted(editingCne));
 
   // Load both authoritative Sheets-backed masters as one dropdown readiness check.
   // A failed fetch cannot be mistaken for an empty but successfully loaded list.
@@ -325,7 +329,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
   useEffect(() => {
     calendarRequestHandledRef.current = null;
-    setClasses([]);
+    setClasses([]);setRetrievedAt(null);
     setStatusFilter('Scheduled');
     setAreasList([]);
     setWardStaffCounts({});
@@ -444,12 +448,12 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       if (!result.success || !result.data || !Array.isArray(result.data.records)) {
         throw new Error(result.message || 'Unable to load CNE Schedule.');
       }
-      setClasses(result.data.records);
+      setClasses(result.data.records);setRetrievedAt(responseRetrievedAt(result));
       setLoadError('');
       return result.data.records;
     } catch (e: any) {
       if (isCurrent()) {
-        setClasses([]);
+        setClasses([]);setRetrievedAt(null);
         setLoadError(e?.message || 'Unable to load CNE Schedule.');
       }
     } finally {
@@ -463,7 +467,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     if (!user?.employeeId) return;
     if (!isScheduleMainPage) {
       dataRequestRef.current += 1; // Ignore any late response from the previous list.
-      setClasses([]);
+      setClasses([]);setRetrievedAt(null);
       setLoadError('');
       setLoading(false);
       return;
@@ -817,7 +821,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     setEditExternalRpList(cls.externalResourcePersons ? [...cls.externalResourcePersons] : []);
     setEditExternalRpInput('');
     setEditMode(cls.modeOfTeaching || '');
-    setEditKayakalpName(cls.cneType === 'WARD_LEVEL' ? '' : (cls.kayakalpModule || ''));
+    setEditKayakalpName(cls.cneType === 'WARD_LEVEL' && !(isAdmin && isCneCompleted(cls)) ? '' : (cls.kayakalpModule || ''));
     setEditDescription(cls.description || '');
     setEditAdminRemarks(cls.adminRemarks || '');
   };
@@ -937,7 +941,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
         resourcePersonName: rpNames.join(', '),
         externalResourcePersons: editExternalRpList,
         modeOfTeaching: editMode,
-        kayakalpModule: editCneType === 'WARD_LEVEL' ? '' : editKayakalpName,
+        kayakalpModule: canEditKayakalp ? editKayakalpName : '',
         description: editDescription.trim(),
         adminRemarks: editAdminRemarks.trim()
       } as any);
@@ -959,7 +963,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           resourcePersonName: rpNames.join(', '),
           externalResourcePersons: editExternalRpList,
           modeOfTeaching: editMode,
-          kayakalpModule: editCneType === 'WARD_LEVEL' ? '' : editKayakalpName,
+          kayakalpModule: canEditKayakalp ? editKayakalpName : '',
           description: editDescription.trim(),
           adminRemarks: editAdminRemarks.trim()
         };
@@ -1164,17 +1168,18 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   return (
     <div className="cne-schedule-page space-y-3 pb-5 sm:space-y-4">
       {onBackToCalendar && (
-        <button type="button" onClick={onBackToCalendar}
+        <CneButton type="button" onClick={onBackToCalendar}
           className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-white px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-50">
           <ArrowLeft className="w-4 h-4" /> Back to Calendar
-        </button>
+        </CneButton>
       )}
       {/* Scheduled is the default view; all authorized statuses are filtered locally. */}
       {/* Desktop: Status | From | To | Compact Search | Spacer | Schedule CNE.
           Smaller viewports wrap naturally without introducing a separate filter panel. */}
-      <FilterBarShell title="CNE Schedule" subtitle="Browse and filter programmes" icon={<Calendar className="h-3.5 w-3.5" />} >
-        <CacheRefresh action="getCNEScheduleAll" busy={loading} onRefresh={()=>void loadData(true)}/>
-        <div className="flex flex-wrap items-center gap-2 lg:gap-3">
+      <FilterBarShell title="CNE Schedule" subtitle="Browse and filter programmes" icon={<Calendar className="h-3.5 w-3.5"/>} actions={<CacheRefresh retrievedAt={retrievedAt} busy={loading} onRefresh={()=>void loadData(true)}/>} >
+
+
+        <CneToolbar className="flex flex-wrap items-center gap-2 lg:gap-3">
           <div className="w-full min-w-0 sm:w-auto lg:shrink-0">
             <div className="cne-schedule-status flex w-full items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="group" aria-label="Filter CNEs by status">
               <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
@@ -1251,7 +1256,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           {canScheduleCne && (
             <>
               <div className="hidden lg:block lg:min-w-4 lg:flex-1" aria-hidden="true" />
-              <button
+              <CneButton
                 id="btn-schedule-cne"
                 type="button"
                 onClick={() => {
@@ -1265,10 +1270,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               >
                 <PlusCircle className="h-4 w-4 text-purple-100" aria-hidden="true" />
                 <span>Schedule CNE</span>
-              </button>
+              </CneButton>
             </>
           )}
-        </div>
+        </CneToolbar>
       </FilterBarShell>
 
       {/* Main Content Area */}
@@ -1280,10 +1285,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
         ) : loadError ? (
           <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center space-y-3">
             <p className="text-sm font-bold text-red-700">{loadError}</p>
-            <button type="button" onClick={() => void loadData(true)} disabled={loading} className="rounded-lg bg-red-700 px-4 py-2 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" /> Retry</button>
+            <CneButton type="button" onClick={() => void loadData(true)} disabled={loading} className="rounded-lg bg-red-700 px-4 py-2 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-2"><RefreshCw className="w-3.5 h-3.5" /> Retry</CneButton>
           </div>
         ) : availableClasses.length === 0 ? (
-          <div className="cne-empty-state rounded-2xl border border-teal-100 bg-white px-4 py-6 text-center shadow-sm sm:py-7">
+          <CneEmptyState className="cne-empty-state rounded-2xl border border-teal-100 bg-white px-4 py-6 text-center shadow-sm sm:py-7">
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-teal-50 ring-1 ring-teal-100">
               <Calendar className="h-5 w-5 text-teal-700" aria-hidden="true" />
             </div>
@@ -1295,23 +1300,23 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 ? 'Try changing the search or date range to find more programmes.'
                 : statusFilter === 'Scheduled' ? 'There are no scheduled programmes at the moment. Review completed sessions or create a new CNE.' : 'Choose another status to review the available CNE records.'}
             </p>
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              {hasActiveFilters && <button type="button" onClick={handleClearFilters}
+            <CneToolbar className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {hasActiveFilters && <CneButton type="button" onClick={handleClearFilters}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
                 <X className="h-3.5 w-3.5" /> Clear search / dates
-              </button>}
-              {statusFilter !== 'Completed' && <button type="button" onClick={() => setStatusFilter('Completed')}
+              </CneButton>}
+              {statusFilter !== 'Completed' && <CneButton type="button" onClick={() => setStatusFilter('Completed')}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">
                 View Completed
-              </button>}
-              {canScheduleCne && <button type="button" onClick={() => isAdmin ? setIsScheduleChoiceOpen(true) : setIsDeptScheduleOpen(true)}
+              </CneButton>}
+              {canScheduleCne && <CneButton type="button" onClick={() => isAdmin ? setIsScheduleChoiceOpen(true) : setIsDeptScheduleOpen(true)}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-purple-700 px-3.5 text-xs font-semibold text-white hover:bg-purple-800">
                 <PlusCircle className="h-3.5 w-3.5" /> Schedule CNE
-              </button>}
-            </div>
-          </div>
+              </CneButton>}
+            </CneToolbar>
+          </CneEmptyState>
         ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden 2xl:overflow-visible">
+          <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden 2xl:overflow-visible">
             {isMobile ? (
               /* Mobile CNE Cards Layout */
               <div className="cne-mobile-schedule-list p-2.5 space-y-2.5">
@@ -1337,7 +1342,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </div>
             ) : (
               /* Desktop Schedule Table */
-              <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="CNE schedule records" tabIndex={0}>
+              <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="CNE schedule records" tabIndex={0}>
                 <table className="w-full min-w-[860px] text-left border-collapse">
                   <caption className="sr-only">CNE schedule records. Scroll to review all rows and columns.</caption>
                   <thead>
@@ -1374,12 +1379,12 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </CneTableShell>
             )}
 
             {/* Schedule Table Pagination Controls */}
             {availableClasses.length > 0 && (
-              <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+              <CnePagination className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
                 <div className="flex items-center gap-3">
                   <div className="font-medium">
                     Showing <span className="font-bold text-slate-900">{(safeCurrentPage - 1) * pageSize + 1}</span> to{' '}
@@ -1389,7 +1394,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                   <div className="flex items-center gap-1.5 text-slate-500">
                     <span>•</span>
                     <label htmlFor="schedule-page-size" className="text-slate-600 font-medium">Per page:</label>
-                    <select
+                    <CneSelect
                       id="schedule-page-size"
                       value={pageSize}
                       onChange={(e) => {
@@ -1401,7 +1406,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       <option value={25}>25</option>
                       <option value={50}>50</option>
                       <option value={100}>100</option>
-                    </select>
+                    </CneSelect>
                   </div>
                 </div>
 
@@ -1409,7 +1414,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                   <span className="text-slate-500 mr-2">
                     Page <strong className="text-slate-900">{safeCurrentPage}</strong> of <strong className="text-slate-900">{totalPages}</strong>
                   </span>
-                  <button
+                  <CneButton
                     type="button"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={safeCurrentPage <= 1}
@@ -1419,8 +1424,8 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span>Previous</span>
-                  </button>
-                  <button
+                  </CneButton>
+                  <CneButton
                     type="button"
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     disabled={safeCurrentPage >= totalPages}
@@ -1430,18 +1435,18 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                   >
                     <span>Next</span>
                     <ChevronRight className="w-4 h-4" />
-                  </button>
+                  </CneButton>
                 </div>
-              </div>
+              </CnePagination>
             )}
-          </div>
+          </CneCard>
         )}
       </div>
 
       {/* Modal: Admin Schedule Class */}
       {isAddClassOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+          <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
             {/* Header */}
             <div className="px-3 py-3 sm:px-5 sm:py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/70">
               <div className="flex items-center gap-3">
@@ -1471,7 +1476,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   {/* Column 1: Classification & Topic */}
-                  <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
+                  <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-purple-900 border-b border-purple-100 pb-2 flex items-center gap-1.5">
                       <span>1. Category & Curriculum</span>
                     </h4>
@@ -1507,7 +1512,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                         Mode of Teaching <span className="text-red-600">*</span>
                       </label>
-                      <select
+                      <CneSelect
                         required
                         value={newMode}
                         onChange={(e) => setNewMode(e.target.value)}
@@ -1519,7 +1524,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         {activeTeachingModeNames.map((mode) => (
                           <option key={`central-teaching-mode-${mode}`} value={mode}>{mode}</option>
                         ))}
-                      </select>
+                      </CneSelect>
                     </div>
 
                     <KayakalpModuleField id="central-kayakalp" modules={kayakalpModules}
@@ -1538,10 +1543,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none"
                       />
                     </div>
-                  </div>
+                  </CneCard>
 
                   {/* Column 2: Date, Time & Logistics */}
-                  <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
+                  <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 border-b border-indigo-100 pb-2 flex items-center gap-1.5">
                       <span>2. Date & Schedule</span>
                     </h4>
@@ -1574,7 +1579,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         </label>
                         <span className="text-[10px] text-indigo-600 font-semibold">Auto-calculated • Editable</span>
                       </div>
-                      <input
+                      <CneInput
                         type="text"
                         required
                         value={newDuration}
@@ -1586,10 +1591,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         Calculated within 08:00 AM–05:00 PM each day (up to 9 hours/day); overnight time excluded. Format: HH:MM:SS
                       </p>
                     </div>
-                  </div>
+                  </CneCard>
 
                   {/* Column 3: Resource Persons Multi-Select */}
-                  <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
+                  <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-teal-900 border-b border-teal-100 pb-2 flex items-center justify-between">
                       <span>3. Resource Persons <span className="text-red-600">*</span></span>
                       <span className="text-[10px] text-slate-500 font-semibold lowercase">
@@ -1632,7 +1637,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
                       {/* Search input for officers */}
                       <div className="relative">
-                        <input
+                        <CneInput
                           type="text"
                           placeholder={isResourcePersonsLoading ? "Loading Resource Persons..." : "Filter officers by name or ID..."}
                           disabled={isResourcePersonsLoading}
@@ -1647,7 +1652,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       <div className="max-h-28 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100 flex-1">
                         {isResourcePersonsLoading ? (
                           <div className="p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
-                            <Loader2 className="w-3.5 h-3.5 text-teal-600 animate-spin" />
+                            <CneSpinner className="w-3.5 h-3.5 text-teal-600 animate-spin" />
                             <span>Loading Resource Persons...</span>
                           </div>
                         ) : resourcePersonsError ? (
@@ -1683,7 +1688,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         </label>
                       </div>
                       <div className="flex gap-2">
-                        <input
+                        <CneInput
                           type="text"
                           placeholder="e.g. Dr. A. Sen (Visiting Faculty)..."
                           value={newExternalRpInput}
@@ -1696,13 +1701,13 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                           }}
                           className="flex-1 p-2 bg-white border border-slate-300 rounded-lg text-xs"
                         />
-                        <button
+                        <CneButton
                           type="button"
                           onClick={handleAddExternalRp}
                           className="px-3 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-900 font-semibold rounded-lg text-xs cursor-pointer"
                         >
                           + Add
-                        </button>
+                        </CneButton>
                       </div>
                       {newExternalRpList.length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
@@ -1724,29 +1729,29 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         </div>
                       )}
                     </div>
-                  </div>
+                  </CneCard>
                 </div>
               </div>
 
               {/* Sticky Footer */}
               <div className="px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
-                <button
+                <CneButton
                   type="submit"
                   disabled={isSubmitting}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-xl font-bold text-xs hover:bg-slate-800 disabled:opacity-50 cursor-pointer transition-colors shadow-xs"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                       <span>Publishing Schedule...</span>
                     </>
                   ) : (
                     <span>Publish Schedule</span>
                   )}
-                </button>
+                </CneButton>
               </div>
             </form>
-          </div>
+          </CneModalShell>
         </div>
       )}
 
@@ -1796,7 +1801,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       {/* Modal: Edit CNE (Wide Horizontal Layout) */}
       {editingCne && (
         <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <div className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+          <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
             {/* Header */}
             <div className="px-3 py-3 sm:px-5 sm:py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/70">
               <div className="flex items-center gap-3">
@@ -1834,7 +1839,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   {/* Column 1: Classification & Topic */}
-                  <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
+                  <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-amber-900 border-b border-amber-100 pb-2 flex items-center gap-1.5">
                       <span>1. Topic & Department</span>
                     </h4>
@@ -1845,12 +1850,12 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         CNE Category / Type {isAdmin && <span className="text-teal-700">· Admin editable</span>}
                       </label>
                       {isAdmin ? (
-                        <select id="edit-cne-type" value={editCneType} onChange={e => setEditCneType(e.target.value as CNEType)}
+                        <CneSelect id="edit-cne-type" value={editCneType} onChange={e => setEditCneType(e.target.value as CNEType)}
                           disabled={isEditSubmitting} className="w-full p-2.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold focus:ring-2 focus:ring-teal-500">
                           {(Object.keys(CNE_TYPE_CONFIG) as CNEType[]).map(type => (
                             <option key={type} value={type}>{CNE_TYPE_CONFIG[type].label}</option>
                           ))}
-                        </select>
+                        </CneSelect>
                       ) : (
                         <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-100 text-xs font-bold text-slate-800">
                           {getCneTypeLabel(editCneType)} (Read-only)
@@ -1915,10 +1920,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none bg-white text-xs"
                       />
                     </div>
-                  </div>
+                  </CneCard>
 
                   {/* Column 2: Date, Time & Logistics */}
-                  <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
+                  <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 border-b border-indigo-100 pb-2 flex items-center gap-1.5">
                       <span>2. Scheduling & Logistics</span>
                     </h4>
@@ -1943,7 +1948,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         </label>
                         <span className="text-[10px] text-amber-700 font-semibold">Auto-calculated • Editable</span>
                       </div>
-                      <input
+                      <CneInput
                         type="text"
                         required
                         value={editDuration}
@@ -1960,7 +1965,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                         Mode of Teaching <span className="text-red-600">*</span>
                       </label>
-                      <select
+                      <CneSelect
                         required
                         value={editMode}
                         onChange={(e) => setEditMode(e.target.value)}
@@ -1974,22 +1979,22 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                             {option.inactiveCurrent ? `${option.name} (Current — Inactive)` : option.name}
                           </option>
                         ))}
-                      </select>
+                      </CneSelect>
                     </div>
-                    {editCneType !== 'WARD_LEVEL' && (
+                    {canEditKayakalp && (
                       <KayakalpModuleField id="edit-kayakalp" modules={kayakalpModules}
                         value={editKayakalpName} onChange={setEditKayakalpName}
                         disabled={isEditSubmitting} />
                     )}
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Admin Remarks</label>
-                      <input type="text" value={editAdminRemarks} onChange={(e) => setEditAdminRemarks(e.target.value)}
+                      <CneInput type="text" value={editAdminRemarks} onChange={(e) => setEditAdminRemarks(e.target.value)}
                         placeholder="Internal notes..." className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:outline-none bg-white text-xs" />
                     </div>
-                  </div>
+                  </CneCard>
 
                   {/* Column 3: Resource Persons Selection */}
-                  <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
+                  <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-teal-900 border-b border-teal-100 pb-2 flex items-center justify-between">
                       <span>3. Resource Persons <span className="text-red-600">*</span></span>
                       <span className="text-[10px] text-slate-500 font-semibold lowercase">
@@ -2003,7 +2008,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         <DropdownRetry error={resourcePersonsError} loading={isResourcePersonsLoading} onRetry={() => { void reloadResourcePersons(); }} label="Resource Persons" />
                       </span>
                       <div className="relative">
-                        <input
+                        <CneInput
                           type="text"
                           placeholder={isResourcePersonsLoading ? "Loading Resource Persons..." : "Search officer by name or ID..."}
                           disabled={isResourcePersonsLoading}
@@ -2032,7 +2037,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       <div className="max-h-28 overflow-y-auto space-y-1 bg-white border border-slate-200 rounded-lg p-2 flex-1">
                         {isResourcePersonsLoading ? (
                           <div className="p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
-                            <Loader2 className="w-3.5 h-3.5 text-amber-600 animate-spin" />
+                            <CneSpinner className="w-3.5 h-3.5 text-amber-600 animate-spin" />
                             <span>Loading Resource Persons...</span>
                           </div>
                         ) : resourcePersonsError ? (
@@ -2065,7 +2070,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         External Resource Persons:
                       </span>
                       <div className="flex gap-1.5">
-                        <input
+                        <CneInput
                           type="text"
                           placeholder="Enter external faculty name"
                           value={editExternalRpInput}
@@ -2078,13 +2083,13 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                           }}
                           className="flex-1 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
                         />
-                        <button
+                        <CneButton
                           type="button"
                           onClick={handleAddEditExternalRp}
                           className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-semibold cursor-pointer"
                         >
                           Add
-                        </button>
+                        </CneButton>
                       </div>
                       {editExternalRpList.length > 0 && (
                         <div className="flex flex-wrap gap-1">
@@ -2106,29 +2111,29 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         </div>
                       )}
                     </div>
-                  </div>
+                  </CneCard>
                 </div>
               </div>
 
               {/* Sticky Footer */}
               <div className="px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
-                <button
+                <CneButton
                   type="submit"
                   disabled={isEditSubmitting}
                   className="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-xs"
                 >
                   {isEditSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                       <span>Saving Changes...</span>
                     </>
                   ) : (
                     <span>Save Changes</span>
                   )}
-                </button>
+                </CneButton>
               </div>
             </form>
-          </div>
+          </CneModalShell>
         </div>
       )}
       <Suspense fallback={null}>
@@ -2255,25 +2260,25 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 />
               </div>
             </div>
-            <div className="shrink-0 px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white flex flex-wrap items-center justify-end gap-2 border-t border-slate-200">
-                <button
+            <CneToolbar className="shrink-0 px-4 sm:px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white flex flex-wrap items-center justify-end gap-2 border-t border-slate-200">
+                <CneButton
                   type="button"
                   onClick={() => { setCancelTargetCne(null); setCancelReason(''); }}
                   disabled={isCancellingCne}
                   className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl disabled:opacity-50 cursor-pointer"
                 >
                   Back
-                </button>
-                <button
+                </CneButton>
+                <CneButton
                   type="button"
                   onClick={handleCancelCne}
                   disabled={isCancellingCne || !cancelReason.trim()}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isCancellingCne ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                  {isCancellingCne ? <CneSpinner className="w-3.5 h-3.5 animate-spin" /> : <AlertTriangle className="w-3.5 h-3.5" />}
                   <span>{isCancellingCne ? 'Cancelling...' : 'Confirm Cancellation'}</span>
-                </button>
-              </div>
+                </CneButton>
+              </CneToolbar>
           </div>
         </div>
       )}
@@ -2375,7 +2380,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 <div className="flex-1">
                   <div className="font-bold text-xs text-slate-900 group-hover:text-teal-900 flex items-center justify-between">
                     <span>Ward-Level CNE</span>
-                    <span className="text-[10px] font-semibold text-teal-700 bg-teal-100/80 px-2 py-0.5 rounded-full">Unit / Ward</span>
+                    <CneStatusBadge className="text-[10px] font-semibold text-teal-700 bg-teal-100/80 px-2 py-0.5 rounded-full">Unit / Ward</CneStatusBadge>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
                     Schedule department-level clinical education sessions for specialized hospital units and clinical wards.
@@ -2403,7 +2408,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 <div className="flex-1">
                   <div className="font-bold text-xs text-slate-900 group-hover:text-purple-900 flex items-center justify-between">
                     <span>Central CNE</span>
-                    <span className="text-[10px] font-semibold text-purple-700 bg-purple-100/80 px-2 py-0.5 rounded-full">Institutional</span>
+                    <CneStatusBadge className="text-[10px] font-semibold text-purple-700 bg-purple-100/80 px-2 py-0.5 rounded-full">Institutional</CneStatusBadge>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
                     Schedule hospital-wide institutional workshops, nursing masterclasses, and auditorium seminars.
@@ -2427,7 +2432,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 <div className="flex-1">
                   <div className="font-bold text-xs text-slate-900 group-hover:text-amber-900 flex items-center justify-between">
                     <span>Unscheduled CNE Data</span>
-                    <span className="text-[10px] font-semibold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">Ad-Hoc / Past</span>
+                    <CneStatusBadge className="text-[10px] font-semibold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">Ad-Hoc / Past</CneStatusBadge>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
                     Record completed ad-hoc bedside training, simulation drills, or retrospective CNE sessions with staff rosters.

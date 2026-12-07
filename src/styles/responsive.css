@@ -1,0 +1,65 @@
+/* Responsive Concept 1: shared opaque navigation and touch-friendly surfaces.
+   New management-page styles are explicitly scoped away from the Quiz route.
+   No extra assets, dependencies, data requests, or layout measurement scripts. */
+@media screen {
+  .cne-mobile-nav, .cne-mobile-nav-bar, .cne-mobile-more {
+    background: var(--cne-sidebar); color: var(--cne-sidebar-copy);
+  }
+  .cne-mobile-nav-bar, .cne-mobile-more, .cne-mobile-more-heading { border-color: #315c63; }
+  .cne-mobile-nav-link { color: var(--cne-sidebar-copy); touch-action: manipulation; }
+  .cne-mobile-nav-link:hover { background: #20565e; color: #fff; }
+  .cne-mobile-nav-link[aria-current="page"], .cne-mobile-nav-link[aria-expanded="true"] {
+    background: #075e63; color: #fff; box-shadow: inset 0 3px #7ce1d6;
+  }
+  .cne-mobile-more .cne-mobile-nav-link[aria-current="page"] { box-shadow: inset 3px 0 #7ce1d6; }
+  .cne-mobile-nav-link:focus-visible { outline: 2px solid #9cf4e5; outline-offset: -2px; }
+  .cne-mobile-profile { background: var(--cne-surface); border-color: var(--cne-border); color: var(--cne-copy); }
+  .cne-mobile-profile-details { border-color: var(--cne-border); }
+  .cne-mobile-schedule-list { background: var(--cne-canvas); }
+  .cne-mobile-schedule-card { background: var(--cne-surface); border-color: var(--cne-border); border-inline-start: 3px solid var(--cne-primary); touch-action: manipulation; }
+  .cne-mobile-schedule-card:hover { background: var(--cne-row-alt); border-color: #78afb2; }
+  .cne-mobile-schedule-card:focus-visible { outline: 2px solid var(--cne-primary-dark); outline-offset: 2px; }
+  .cne-mobile-schedule-meta { border-color: var(--cne-border); }
+  .cne-auth-overlay { padding: max(8px, env(safe-area-inset-top, 0px)) max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); }
+  .cne-auth-dialog { background: var(--cne-surface); color: var(--cne-copy); border-color: var(--cne-border); }
+  .cne-auth-heading { background: #d6ebec; border-color: var(--cne-border); }
+  .cne-auth-dialog :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { background: #fff; border-color: #9ebfc3; }
+  .cne-auth-dialog :is(input, select, textarea):focus-visible { outline: 2px solid var(--cne-primary-dark); outline-offset: 1px; }
+  /* Bordered neutral panels only. Preserve status colors, images, documents,
+     inputs and specialist assessment content; no blanket white replacement. */
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) :is(section, article, div).bg-white.border.border-slate-200.rounded-3xl:not([role="dialog"]) {
+    background-color: var(--cne-surface); border-color: var(--cne-border);
+  }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) :is(div, section, form)[role="dialog"].bg-white:not(.fixed):not([aria-labelledby="cne-qr-title"]):not([aria-labelledby="cne-posttest-dialog-title"]):not([aria-labelledby="cne-questions-dialog-title"]):not([aria-label="Enlarged clinical image"]) {
+    background-color: var(--cne-surface); border-color: var(--cne-border);
+  }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) :is(.cne-page-screen,.cne-page-card,.cne-filter-shell,.cne-page-heading,.cne-table-scroll) { min-width: 0; max-width: 100%; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-page-screen > .grid > :is(section, aside, article, div) { min-width: 0; }
+  /* Calendar labels and controls must fit seven columns at narrow widths. */
+  .cne-calendar-grid .cne-calendar-day { min-width: 0; width: 40px; max-width: 100%; flex-shrink: 1; }
+}
+@media screen and (max-width: 1199px) {
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-page-heading { flex-wrap: wrap; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-filter-body > .flex { flex-wrap: wrap; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-page-heading > * { min-width: 0; max-width: 100%; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll { max-width: 100%; overflow: auto; overscroll-behavior-x: contain; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll :is(th, td):not(.whitespace-nowrap) { overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 767px) {
+  .cne-app-shell:has(.cne-mobile-nav) .cne-app-workspace > .flex-1 { padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
+  .cne-auth-dialog { max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); margin-block: 0; }
+  .cne-auth-dialog :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; }
+  .cne-auth-dialog :is(button[type="submit"], button[aria-label^="Close"]) { min-height: 44px; }
+  #cne-navbar :is(#btn-nav-profile,#btn-nav-change-password,#btn-nav-logout,#btn-nav-login) { min-height: 44px; min-width: 44px; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-filter-body :is(input, select):not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; max-width: 100%; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-filter-body button:not([role="tab"]) { min-height: 40px; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll { scrollbar-gutter: auto; }
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) .cne-table-scroll :is(button, a)[aria-label] { min-height: 40px; }
+}
+
+@media screen and (max-width: 379px) {
+  /* Keep all status labels readable even when the clear-filters action is shown. */
+  .cne-schedule-status .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cne-calendar-grid .cne-calendar-day { width: 100%; }
+}
+

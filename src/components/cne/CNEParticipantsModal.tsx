@@ -1,3 +1,4 @@
+import { CneButton, CneInput, CneModalShell, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Users,
@@ -46,6 +47,10 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   const [removingParticipant, setRemovingParticipant] = useState<CNEParticipant | null>(null);
   const [removeReason, setRemoveReason] = useState('');
   const [isRemoving, setIsRemoving] = useState(false);
+  const removalPending = useRef(false);
+  const [confirmLast, setConfirmLast] = useState(false);
+  const [lastWarning, setLastWarning] = useState(false);
+  const canRemove = (p: CNEParticipant) => canModifyAttendance && p.participantType !== 'POST_TEST' && (p.source === 'MANUAL' || (isAdmin && p.source === 'RETROSPECTIVE'));
   const [correctionReason, setCorrectionReason] = useState('');
 
   // Multi-Select Participant State (based on AdminCNEData.tsx pattern)
@@ -77,6 +82,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
     setSummary(null);
     setSearchTerm('');
     setIsAddingManual(false);
+    setRemovingParticipant(null);setRemoveReason('');setLastWarning(false);setConfirmLast(false);
     setSelectedStaffIds([]);
     setExternalStaffList([]);
     setExternalStaffInput('');
@@ -291,23 +297,27 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   };
 
   const removeManual = async () => {
-    if (!removingParticipant || isRemoving || !canModifyAttendance) return;
-    if (normalizedStatus === 'completed' && !removeReason.trim()) {
-      warning('A correction reason is required for completed CNE attendance.'); return;
+    if (!removingParticipant || isRemoving || removalPending.current || !canRemove(removingParticipant)) return;
+    if (!removeReason.trim()) {
+      warning('A correction reason is required.'); return;
     }
-    setIsRemoving(true);
+    if(lastWarning && !confirmLast)return;
+    removalPending.current=true;setIsRemoving(true);
     try {
       const res = await ApiService.removeManualParticipant({
         cneId, participantId: removingParticipant.id,
-        reason: normalizedStatus === 'completed' ? removeReason.trim() : undefined
+        reason: removeReason.trim(), confirmLast: lastWarning && confirmLast
       });
-      if (!res.success) {error(res.message || 'Unable to remove manual participant.');return;}
+      if (!res.success) {
+        if(res.errorCode==='LAST_PARTICIPANT_CONFIRMATION_REQUIRED'){setLastWarning(true);setConfirmLast(false);return;}
+        error(res.message || 'Unable to remove manual participant.');return;
+      }
       success('Manual participant permanently removed.');
       setRemovingParticipant(null);setRemoveReason('');
       await loadParticipants();
       onUpdated?.();
     } catch (e: any) { error(e?.message || 'Unable to remove participant.'); }
-    finally {setIsRemoving(false);}
+    finally {removalPending.current=false;setIsRemoving(false);}
   };
 
   const filteredParticipants = (summary?.participants || []).filter((p) => {
@@ -322,7 +332,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
-      <div className="cne-modal-frame bg-white rounded-2xl w-full sm:w-[94vw] max-w-[1240px] h-[calc(100dvh-1rem)] sm:h-[85dvh] max-h-[900px] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+      <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-full sm:w-[94vw] max-w-[1240px] h-[calc(100dvh-1rem)] sm:h-[85dvh] max-h-[900px] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header - simplified without Ward/Area and Class ID/CNE ID */}
         <div className="px-3 sm:px-5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-slate-50/70">
           <div className="flex items-center gap-2 min-w-0">
@@ -331,9 +341,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                <CneStatusBadge className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
                   Attendance &amp; Completion
-                </span>
+                </CneStatusBadge>
               </div>
               <h3 className="text-sm sm:text-base font-bold text-slate-900 mt-0.5 truncate max-w-2xl">
                 {cne.topic}
@@ -389,10 +399,10 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         </div>
 
         {/* Action & Filter Bar */}
-        <div className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-white">
+        <CneToolbar className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-white">
           {!isAddingManual && <div className="relative flex-1 min-w-[240px] max-w-md">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-            <input
+            <CneInput
               type="text"
               placeholder="Search by Employee ID, staff name, or department..."
               value={searchTerm}
@@ -402,7 +412,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           </div>}
 
           {canModifyAttendance && (
-            <button
+            <CneButton
               type="button"
               onClick={() => setIsAddingManual(!isAddingManual)}
               disabled={isSubmitting}
@@ -419,9 +429,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   <span>Add In-Person Attendee</span>
                 </>
               )}
-            </button>
+            </CneButton>
           )}
-        </div>
+        </CneToolbar>
 
         {/* Form: Add Participants (Multi-Select Staff & External) */}
         {isAddingManual && canModifyAttendance && (
@@ -447,7 +457,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                     <span>Internal Faculty &amp; Staff</span>
                     {isOfficersLoading && (
-                      <Loader2 className="w-3 h-3 text-teal-600 animate-spin" />
+                      <CneSpinner className="w-3 h-3 text-teal-600 animate-spin" />
                     )}
                   </label>
                   <span className="text-[10px] text-slate-500">
@@ -457,7 +467,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
 
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                  <input
+                  <CneInput
                     type="text"
                     placeholder="Filter staff by name or employee ID..."
                     value={staffSearchQuery}
@@ -494,7 +504,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                 <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white flex-1">
                   {isOfficersLoading ? (
                     <div className="p-4 flex flex-col items-center justify-center text-center space-y-2 text-slate-500">
-                      <Loader2 className="w-5 h-5 text-teal-600 animate-spin" />
+                      <CneSpinner className="w-5 h-5 text-teal-600 animate-spin" />
                       <span className="text-xs font-medium">Loading staff directory...</span>
                     </div>
                   ) : officersLoadError && effectiveOfficers.length === 0 ? (
@@ -557,7 +567,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                 </div>
 
                 <div className="flex gap-2">
-                  <input
+                  <CneInput
                     type="text"
                     placeholder="e.g. Sneha Patel (Guest Trainee)..."
                     value={externalStaffInput}
@@ -570,13 +580,13 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                     }}
                     className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-1 focus:ring-teal-500 focus:outline-none"
                   />
-                  <button
+                  <CneButton
                     type="button"
                     onClick={handleAddExternalStaff}
                     className="px-3 py-1.5 bg-teal-100 hover:bg-teal-200 text-teal-900 font-bold rounded-lg text-xs cursor-pointer transition-colors"
                   >
                     + Add
-                  </button>
+                  </CneButton>
                 </div>
 
                 {/* External staff chips list */}
@@ -626,7 +636,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         {!(isAddingManual && canModifyAttendance) && <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50/40">
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
-              <Loader2 className="w-6 h-6 animate-spin text-teal-600" />
+              <CneSpinner className="w-6 h-6 animate-spin text-teal-600" />
               <span>Loading attendance roster...</span>
             </div>
           ) : filteredParticipants.length === 0 ? (
@@ -638,7 +648,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
               </p>
             </div>
           ) : (
-            <div className="cne-table-scroll max-h-[min(55dvh,440px)] overflow-auto overscroll-contain border border-slate-200 rounded-xl bg-white shadow-xs" role="region" aria-label="CNE participants" tabIndex={0}>
+            <CneTableShell className="cne-table-scroll max-h-[min(55dvh,440px)] overflow-auto overscroll-contain border border-slate-200 rounded-xl bg-white shadow-xs" role="region" aria-label="CNE participants" tabIndex={0}>
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
@@ -679,12 +689,12 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                           {formatCneDateTimeDisplay(p.submittedAt)}
                         </td>
                         <td className="px-3 py-2 text-right">
-                          {canModifyAttendance && p.source === 'MANUAL' && !isPostTest ? (
-                            <button type="button" onClick={()=>{setRemovingParticipant(p);setRemoveReason('');}}
+                          {canRemove(p) ? (
+                            <CneButton type="button" onClick={()=>{setRemovingParticipant(p);setRemoveReason('');setLastWarning((summary?.attendedCount ?? 0)<=1);setConfirmLast(false);}}
                               aria-label={`Permanently remove manual participant ${p.name}`}
                               className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50">
                               <Trash2 className="h-3.5 w-3.5"/> Remove
-                            </button>
+                            </CneButton>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                               <ShieldCheck className="h-3.5 w-3.5"/> Protected
@@ -696,7 +706,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   })}
                 </tbody>
               </table>
-            </div>
+            </CneTableShell>
           )}
         </div>}
 
@@ -705,43 +715,42 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
             className="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/60 p-3">
             <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl space-y-3">
               <h4 className="text-base font-bold text-red-800">Remove participant permanently?</h4>
-              <p className="text-sm text-slate-700">This removes the selected manual-only attendee from the Google Sheet. It cannot be undone in the app.</p>
+              <p className="text-sm text-slate-700">This removes the selected manually entered attendee from the Google Sheet. It cannot be undone in the app.</p>
               <p className="text-sm font-semibold text-slate-900">{removingParticipant.name}</p>
-              {normalizedStatus === 'completed' && (
+              {lastWarning && <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><input type="checkbox" checked={confirmLast} onChange={e=>setConfirmLast(e.target.checked)}/><span>This is the last confirmed attendee. I understand that removal will leave no confirmed attendees and will not change the CNE status.</span></label>}
                 <textarea autoFocus rows={2} maxLength={1000} value={removeReason}
                   onChange={(e)=>setRemoveReason(e.target.value)}
-                  aria-label="Correction reason" placeholder="Reason for Admin correction (required)"
+                  aria-label="Correction reason" placeholder="Correction reason (required)"
                   className="w-full rounded-lg border border-slate-300 p-2 text-sm"/>
-              )}
               <div className="flex justify-end gap-2">
-                <button type="button" disabled={isRemoving} onClick={()=>setRemovingParticipant(null)}
-                  className="rounded-lg border px-3 py-2 text-sm">Cancel</button>
-                <button type="button" onClick={removeManual}
-                  disabled={isRemoving || (normalizedStatus === 'completed' && !removeReason.trim())}
+                <CneButton type="button" disabled={isRemoving} onClick={()=>setRemovingParticipant(null)}
+                  className="rounded-lg border px-3 py-2 text-sm">Cancel</CneButton>
+                <CneButton type="button" onClick={removeManual}
+                  disabled={isRemoving || !removeReason.trim() || (lastWarning && !confirmLast)}
                   className="rounded-lg bg-red-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
                   {isRemoving ? 'Removing…' : 'Permanently remove'}
-                </button>
+                </CneButton>
               </div>
             </div>
           </div>
         )}
         {/* Fixed-in-modal action footer: never inside the scrollable manual form. */}
-        <div className="relative z-10 px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <CneToolbar className="relative z-10 px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
           {isAddingManual && canModifyAttendance ? (
             <>
               <span className="text-[11px] sm:text-xs font-medium text-slate-600">
                 {selectedStaffIds.length + externalStaffList.length} selected
               </span>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
+              <CneToolbar className="flex flex-wrap items-center justify-end gap-2">
+                <CneButton
                   type="button"
                   onClick={() => setIsAddingManual(false)}
                   disabled={isSubmitting}
                   className="px-3 py-2 text-slate-700 hover:bg-slate-100 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
-                </button>
-                <button
+                </CneButton>
+                <CneButton
                   type="submit"
                   form="cne-manual-attendance-form"
                   disabled={isSubmitting || (normalizedStatus === 'completed' && !correctionReason.trim()) || (selectedStaffIds.length === 0 && externalStaffList.length === 0)}
@@ -749,7 +758,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin shrink-0" />
                       <span>Saving...</span>
                     </>
                   ) : (
@@ -758,25 +767,25 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                       <span>Save Participants</span>
                     </>
                   )}
-                </button>
-              </div>
+                </CneButton>
+              </CneToolbar>
             </>
           ) : (
             <>
               <span className="text-xs text-slate-500">
                 Showing {filteredParticipants.length} attendee records
               </span>
-              <button
+              <CneButton
                 type="button"
                 onClick={onClose}
                 className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs cursor-pointer shadow-xs transition-colors"
               >
                 Done
-              </button>
+              </CneButton>
             </>
           )}
-        </div>
-      </div>
+        </CneToolbar>
+      </CneModalShell>
     </div>
   );
 };

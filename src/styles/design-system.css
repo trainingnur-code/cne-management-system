@@ -1,0 +1,75 @@
+/* ZIP28: opt-in presentational primitives, scoped away from Quiz and print.
+   Semantic colors and caller-owned layout remain intact. */
+@media screen {
+  .cne-main-content[data-cne-view]:not([data-cne-view="quiz"]) {
+    --cne-ui-panel: #fff;
+    --cne-ui-border: #dce7e8;
+    --cne-ui-text: #0f172a;
+    --cne-ui-muted: #475569;
+    --cne-ui-radius: 1rem;
+    --cne-ui-control-radius: .625rem;
+    --cne-ui-gap: .5rem;
+    --cne-ui-caption: .75rem;
+    --cne-ui-shadow: 0 1px 3px rgb(15 23 42 / .06);
+  }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is([data-cne-ui="card"], [data-cne-ui="stat"], [data-cne-ui="empty"]) {
+    background-color: var(--cne-ui-panel);
+    border-color: var(--cne-ui-border);
+    border-radius: var(--cne-ui-radius);
+    box-shadow: var(--cne-ui-shadow);
+    min-width: 0;
+  }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="stat"] { font-variant-numeric: tabular-nums; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="stat"] > :where(p,span):last-child { overflow-wrap: anywhere; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is([data-cne-ui="button"], [data-cne-ui="input"], [data-cne-ui="select"]) { border-radius: var(--cne-ui-control-radius); }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is([data-cne-ui="input"], [data-cne-ui="select"]) { max-width: 100%; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="toolbar"] { min-width: 0; max-width: 100%; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="toolbar"] > * { max-width: 100%; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="pagination"] { background-color: #f8fafc; padding-block: var(--cne-ui-gap); font-size: var(--cne-ui-caption); color: var(--cne-ui-muted); }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="pagination"] > div { flex-wrap: wrap; min-width: 0; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="badge"] { font-weight: 600; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="modal"] { border-radius: var(--cne-ui-radius); }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="table"] { min-width: 0; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="spinner"] { flex-shrink: 0; }
+}
+@media screen and (min-width: 1024px) {
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) .cne-filter-body [data-cne-ui="toolbar"] { row-gap: var(--cne-ui-gap); }
+}
+@media screen and (max-width: 767px) {
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="pagination"] button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-cne-ui="spinner"] { animation: none !important; }
+}
+
+/* ZIP30: compact, accessible controls without changing Quiz or print. */
+@media screen {
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is(button,input,select,textarea,summary,[tabindex]):focus-visible { outline:2px solid #0f766e; outline-offset:2px; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is([data-cne-ui="pagination"],.cne-report-pagination) { min-width:0; gap:.5rem; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is([data-cne-ui="pagination"],.cne-report-pagination) > div { flex-wrap:wrap; }
+  .cne-reports-v2 .cne-report-secondary-actions { min-width:0; max-width:100%; }
+  .cne-reports-v2 .cne-active-filter { display:inline-flex; align-items:center; gap:.25rem; border:1px solid #99f6e4; border-radius:.5rem; background:#f0fdfa; color:#115e59; padding:.25rem .5rem; font-size:.75rem; max-width:100%; overflow-wrap:anywhere; text-align:left; }
+  .cne-reports-v2 .cne-report-total { background:#e4f4f1; color:#115e59; border-top:2px solid #99c9c4; }
+  .cne-reports-v2 .cne-report-total td { border-top:1px solid #99c9c4; }
+  .cne-reports-v2 .cne-report-results tbody tr:hover td { background-color:#f0fdfa; }
+  .cne-reports-v2 .cne-dashboard-control-group { min-width:0; max-width:100%; }
+  .cne-reports-v2 .cne-dashboard-control-group[open] { flex:1 1 100%; border:1px solid #dce7e8; border-radius:.625rem; }
+  .cne-reports-v2 .cne-dashboard-control-group summary { cursor:pointer; }
+  .cne-reports-v2 .cne-report-select-popup { max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; overscroll-behavior:contain; }
+}
+@media screen and (max-width:767px) {
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) :is(.cne-report-toolbar,.cne-report-pagination,.cne-report-select-popup,.cne-dashboard-edit) :is(button,select,summary) { min-height:44px; }
+  .cne-reports-v2 .cne-active-filter { min-height:44px; }
+  /* Keep grouping labels readable; wide tables scroll inside their own region. */
+  .cne-reports-v2 .cne-report-results :is(th,td).sticky { min-width:8rem; overflow-wrap:normal; }
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) [data-cne-ui="modal"] { max-width:100%; }
+}
+
+@media screen {
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) .cne-filter-body :is(input,select):not([type="checkbox"]):not([type="radio"]), .cne-reports-v2 .cne-report-toolbar :is(select,button), .cne-reports-v2 .cne-report-pagination :is(select,button) { min-height:32px; }
+}
+@media screen and (max-width:767px) {
+  :where(.cne-main-content[data-cne-view]:not([data-cne-view="quiz"])) .cne-filter-body :is(input,select):not([type="checkbox"]):not([type="radio"]), .cne-reports-v2 .cne-report-toolbar :is(select,button), .cne-reports-v2 .cne-report-pagination :is(select,button) { min-height:44px; }
+  .cne-reports-v2 .cne-report-select-popup input:not([type="checkbox"]) { font-size:16px; min-height:44px; }
+  .cne-reports-v2 .cne-report-select-popup label { min-height:40px; }
+}

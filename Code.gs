@@ -5907,8 +5907,9 @@ function handleUpdateCNE(params, session) {
         if (params.modeOfTeaching !== undefined) {
           setColVal('modeofteaching', 8, sanitizeCellInput(params.modeOfTeaching));
         }
-        if (liveTargetType === 'WARD_LEVEL') {
-          // Ward-Level records never retain a Kayakalp module, including reclassified records.
+        if (liveTargetType === 'WARD_LEVEL' && !(liveUpdateStatus === 'Completed' && session.role === 'ADMIN')) {
+          // Regular Ward-Level scheduling remains unclassified. Only a freshly
+          // authorized Admin correcting a completed CNE may assign modules.
           setColVal('kayakalpmodule', -1, '');
         } else if (params.kayakalpModule !== undefined) {
           var existingKayakalpName = colMap['kayakalpmodule'] !== undefined
@@ -6483,7 +6484,7 @@ function handleAddWardLevelSchedule(params, session) {
       setCell('duration', 5, item.duration);
       setCell('internalresourcepersonids', 7, item.rpClean.join(', '));
       setCell('modeofteaching', 8, item.mode);
-      setCell('kayakalpmodule', -1, ''); // Ward-Level CNEs are never classified by Kayakalp module.
+      setCell('kayakalpmodule', -1, ''); // New Ward-Level schedules remain unclassified; Admin may classify after completion.
       setCell('description', 9, item.description);
       setCell('status', 11, 'Scheduled');
       setCell('cnetype', 12, 'WARD_LEVEL');
@@ -7796,7 +7797,7 @@ function handleUpdateCoordinatorDesk(params, session) {
 function handleGetProgramImpact(params, session, scheduleSnapshot) {
   var isUserLoggedIn = Boolean(session && session.employeeId);
   var loggedInId = isUserLoggedIn ? normalizeEmpId(session.employeeId) : null;
-  var impactCacheKey = isUserLoggedIn ? ('cne_impact_user_' + loggedInId) : 'cne_impact_public';
+  var impactCacheKey = (isUserLoggedIn ? ('cne_impact_user_' + loggedInId) : 'cne_impact_public') + '_' + cneReportCacheGeneration_();
   var forceFreshImpact = Boolean(params && params.forceFresh);
   if (!forceFreshImpact) {
     var cachedImpact = getFromScriptCache(impactCacheKey);
@@ -8294,22 +8295,23 @@ function cneParticipantHasConfirmedAttendance_(row) {
   return source === 'MANUAL' || source === 'QR' ||
     source === 'POST_TEST' || source === 'RETROSPECTIVE';
 }
-/** Attendance-only CNE progress lookup without loading scores or answer JSON. */
+/** Attendance and assessment-status CNE progress lookup without loading scores or answer JSON. */
 function cneParticipantAttendanceRows_(cneId){
-  var sheet=cneParticipantSheet_(),all=CNE_SHEET_HEADERS['CNE_Participants'];
-  var names=['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source'];
-  var layout=cneHeaderLayout_(sheet,names);
-  var matches=findExactRowsInColumn_(sheet,layout.positions[0],cneId,2);
+  var layoutOut={},sheet=cneParticipantSheet_(layoutOut),all=CNE_SHEET_HEADERS['CNE_Participants'];
+  var names=['CNE_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source','Post_Test_Status'];
+  // Reuse the already-validated full header map in every bounded read window.
+  var layout=layoutOut.value;
+  var matches=findExactRowsInColumn_(sheet,layout.positions[all.indexOf('CNE_ID')],cneId,2);
   if(!matches.length)return [];
   matches.sort(function(a,b){return a-b;});
   var result=[],start=matches[0],last=start,selected={};selected[start]=true;
   function flush_(){
-    var rows=cneReadNamedColumns_(sheet,names,start,last-start+1);
+    var rows=cneReadNamedColumns_(sheet,names,start,last-start+1,layout);
     rows.forEach(function(row,i){if(!selected[start+i])return;
       if(String(row[0]||'').trim().toUpperCase()!==String(cneId||'').trim().toUpperCase())return;
       var out=Array(all.length).fill('');
       out[1]=row[0];out[2]=row[1];out[3]=row[2];out[4]=row[3];
-      out[6]=row[4];out[7]=row[5];result.push(out);
+      out[6]=row[4];out[7]=row[5];out[8]=row[6];result.push(out);
     });
   }
   for(var i=1;i<matches.length;i++){
@@ -13008,8 +13010,8 @@ function handleGetReferenceMaterial(params, session) {
  * 1. Material: Added or Not Added (checks CNE_Reference for clinical guides / notes)
  * 2. Questions: Generated or Not Generated (checks CNE Post Test Questions)
  * 3. QR Code: Generated or Not Generated (checks CNE_QR_Tokens for active QR token)
- * 4. Participants: Real participant count (checks CNE Post Test Responses)
- * 5. Post Test: Available, Not Available, or Completed
+ * 4. Participants: confirmed attendance and assessment status from CNE_Participants
+ * 5. Post Test: verified completion evidence, independent of lifecycle
  * 6. Finalization: Finalized or Not Finalized
  */
 function handleGetCNEActivityProgress(params, session) {
@@ -13036,9 +13038,11 @@ function handleGetCNEActivityProgress(params, session) {
   var cleanId = cneId.toUpperCase();
   var progressCacheKey = 'cne_activity_' + normalizeCneId(cleanId);
   var forceFresh = Boolean(params && params.forceFresh);
+  var normalizedProgressStatus = normalizeCNEStatus(record.status);
+  if (!normalizedProgressStatus) return {success:false,errorCode:'INVALID_CNE_STATUS',message:'Unable to verify CNE lifecycle status.'};
   if (!forceFresh) {
     var cachedProgress = getFromScriptCache(progressCacheKey);
-    if (cachedProgress && typeof cachedProgress === 'object') {
+    if (cachedProgress && cachedProgress.progressVersion === 2 && cachedProgress.lifecycleStatus === normalizedProgressStatus) {
       return { success: true, data: cachedProgress, _cached: true };
     }
   }
@@ -13059,73 +13063,98 @@ function handleGetCNEActivityProgress(params, session) {
       if (refText.length >= 15 || refHasFile) materialStatus = 'Added';
     }
   } catch (e) {
-    materialStatus = 'Not Added';
+    materialStatus = 'Unavailable';
   }
 
   // 2. Questions: TextFinder narrows to matching CNE rows, then one bounded read
   // calculates finalized active questions.
   var questionsStatus = 'Not Generated';
   var finalizedCount = 0;
+  var invalidQuestionSet = false;
   try {
     var qSheet = getQuestionsSheet();
     var qCols = getQuestionColIndexes(qSheet);
     var qBlock = readMatchedCneRows_(qSheet, qCols.cneId, cleanId, 1, qSheet.getLastColumn());
+    var seenQuestions=Object.create(null);
+    // Same stored metadata criteria as reporting applicability. No extra sheet reads,
+    // live Drive checks, answer payloads returned, or changes to assessment rules.
     for (var qi = 0; qi < qBlock.length; qi++) {
       var qRow = qBlock[qi];
-      var isFin = String(qRow[qCols.isFinalized] || 'NO').toUpperCase() === 'YES';
+      var isFin = String(qRow[qCols.isFinalized] || '').trim().toUpperCase() === 'YES';
       var qStatus = String(qRow[qCols.status] || 'ACTIVE').trim().toUpperCase();
-      if (isFin && qStatus !== 'INACTIVE' && qStatus !== 'REPLACED' && qStatus !== 'INCOMPLETE') {
-        finalizedCount++;
-      }
+      if (!isFin || qStatus === 'INACTIVE' || qStatus === 'REPLACED') continue;
+      var qid=String(qRow[qCols.qId]||'').trim();
+      var kind=String(qRow[qCols.questionType]||'').trim().toUpperCase();
+      var valid=qStatus==='ACTIVE' && qid && String(qRow[qCols.question]||'').trim() &&
+        (kind==='TEXT'||(kind==='IMAGE'&&cneQuestionImageFileId_(qRow[qCols.imageFileId]))) &&
+        [qCols.optA,qCols.optB,qCols.optC,qCols.optD].every(function(col){return !!String(qRow[col]||'').trim();}) &&
+        /^[ABCD]$/.test(String(qRow[qCols.correctOption]||'').trim().toUpperCase());
+      if(!valid||seenQuestions[qid]){invalidQuestionSet=true;continue;}
+      seenQuestions[qid]=true;finalizedCount++;
     }
-    if (finalizedCount >= 5) questionsStatus = 'Generated';
+    if(invalidQuestionSet||finalizedCount>10) questionsStatus='Correction Required';
+    else if(finalizedCount>=5) questionsStatus='Generated';
   } catch (e) {
-    questionsStatus = 'Not Generated';
+    questionsStatus = 'Unavailable';
+    finalizedCount = null;
   }
 
-  // 3. QR Code: reuse the targeted active-token lookup.
+  // 3. QR Code: retain token evidence separately from participant access.
   var qrStatus = 'Not Generated';
   try {
-    if (findActiveQrTokenForCne_(cleanId)) qrStatus = 'Generated';
+    var tokenEvidence=findActiveQrTokenForCne_(cleanId);
+    if (tokenEvidence && tokenEvidence.qrToken) qrStatus = 'Generated';
   } catch (e) {
-    qrStatus = 'Not Generated';
+    qrStatus = 'Unavailable';
   }
 
   // 4. One authoritative participant register, irrespective of CNE workflow.
   var participantsCount = 0;
+  var postTestCompletedCount = 0;
   try {
     var registeredRows=cneParticipantAttendanceRows_(cleanId);
-    participantsCount=(function(){
-      var seen={};
-      return registeredRows.filter(function(row) {
-        if(!cneParticipantHasConfirmedAttendance_(row))return false;
-        var key=cneParticipantIdentity_(row[4],row[2],row[3]);
-        if(!key || key==='N:' || seen[key])return false;
-        seen[key]=true;return true;
-      }).length;
-    })();
+    var identities=Object.create(null);
+    registeredRows.forEach(function(row){
+      if(!cneParticipantHasConfirmedAttendance_(row))return;
+      var key=cneParticipantIdentity_(row[4],row[2],row[3]);
+      if(!key||key==='N:')return;
+      if(!identities[key])identities[key]={completed:false};
+      if(cnePostTestCompleted_(row))identities[key].completed=true;
+    });
+    var keys=Object.keys(identities);
+    participantsCount=keys.length;
+    postTestCompletedCount=keys.filter(function(key){return identities[key].completed;}).length;
   } catch (e) {
     // Do not confuse missing schema with zero attendance.
     return {success:false,errorCode:'PARTICIPANT_REGISTER_ERROR',message:String(e.message||e)};
   }
 
-  var normalizedProgressStatus = normalizeCNEStatus(record.status);
   var isCompleted = normalizedProgressStatus === 'Completed';
-  var postTestStatus = 'Not Available';
-  if (isCompleted) {
-    postTestStatus = 'Completed';
-  } else if (qrStatus === 'Generated' && finalizedCount >= 5) {
-    postTestStatus = 'Available';
-  }
-
+  var isCanceled = normalizedProgressStatus === 'Canceled';
+  var testApplicable = questionsStatus==='Generated' && !isCanceled &&
+    (isCompleted || qrStatus==='Generated' || postTestCompletedCount>0);
+  // As in reporting, a valid stored applicable set is required for a denominator.
+  // A zero denominator is not a completion rate; never infer absence of assessment
+  // from missing historical questions or mark completed sessions as assessed.
+  var eligibleCount = testApplicable ? participantsCount : null;
+  var postTestStatus = isCanceled ? 'Closed' : isCompleted
+    ? (postTestCompletedCount>0 ? 'Closed' : 'Not Recorded')
+    : (questionsStatus==='Unavailable'||qrStatus==='Unavailable' ? 'Unavailable'
+      : qrStatus==='Generated'&&questionsStatus==='Generated' ? 'Available' : 'Not Available');
   var progressData = {
+    progressVersion: 2,
+    checkedAt: new Date().toISOString(),
+    lifecycleStatus: normalizedProgressStatus,
     cneId: cneId,
     materialStatus: materialStatus,
     questionsStatus: questionsStatus,
     finalizedQuestionsCount: finalizedCount,
     requiredQuestionsCount: 5,
+    maximumQuestionsCount: 10,
     qrStatus: qrStatus,
     participantsCount: participantsCount,
+    postTestCompletedCount: postTestCompletedCount,
+    postTestEligibleCount: eligibleCount,
     postTestStatus: postTestStatus,
     finalizationStatus: isCompleted ? 'Finalized' : 'Not Finalized'
   };
@@ -18284,7 +18313,7 @@ function cneRefreshCompletedAttendanceTotals_(cneId, record) {
   sheet.getRange(record.rowIndex,1,1,row.length).setValues([row]);
 }
 
-/** Permanently delete ONLY a manual, non-assessed participant row. Never keep
+/** Permanently delete ONLY a manual or Admin-authorized retrospective, non-assessed participant row. Never keep
  * a per-person deleted roster or allow removing Post-Test evidence.
  */
 function handleRemoveManualParticipant(params, session) {
@@ -18313,8 +18342,12 @@ function handleRemoveManualParticipant(params, session) {
     });
     if(!target) return {success:false,errorCode:'PARTICIPANT_NOT_FOUND',message:'Participant record was not found.'};
     if(targetMatches!==1) return {success:false,errorCode:'AMBIGUOUS_PARTICIPANT',message:'Duplicate participant IDs prevent safe removal.'};
-    if(String(target[7]||'').trim().toUpperCase()!=='MANUAL')
+    var source=String(target[7]||'').trim().toUpperCase();
+    if(source!=='MANUAL' && source!=='RETROSPECTIVE')
       return {success:false,errorCode:'PROTECTED_PARTICIPANT',message:'Only manually entered participants can be deleted.'};
+    if(source==='RETROSPECTIVE' && requireAdmin(session))
+      return {success:false,errorCode:'FORBIDDEN',message:'Only Admin can remove retrospective attendance.'};
+    if(!reason)return {success:false,errorCode:'CORRECTION_REASON_REQUIRED',message:'A correction reason is required.'};
     var identity=cneParticipantIdentity_(target[4],target[2],target[3]);
     if(!identity) return {success:false,errorCode:'PROTECTED_PARTICIPANT',message:'Participant identity cannot be verified.'};
     // Fail closed for any linked assessment, including matching duplicate identity rows.
@@ -18327,6 +18360,9 @@ function handleRemoveManualParticipant(params, session) {
         !!String(row[14]||'').trim() || !!String(row[15]||'').trim() || !!String(row[16]||'').trim();
     });
     if(linked)return {success:false,errorCode:'PROTECTED_POST_TEST',message:'This participant has Post-Test evidence and cannot be removed.'};
+    // The UI warns using its loaded roster; recheck the live roster under lock.
+    if(cneParticipantHasConfirmedAttendance_(target) && !roster.some(function(row){return row!==target && cneParticipantHasConfirmedAttendance_(row);}) && params.confirmLast!==true)
+      return {success:false,errorCode:'LAST_PARTICIPANT_CONFIRMATION_REQUIRED',message:'This is the last confirmed attendee. Confirm removal; the CNE status will not change.'};
     // Confirm required summary headers before the irreversible row deletion.
     if(normalizeCNEStatus(record.status)==='Completed'&&normalizeCNEType(record.cneType)==='WARD_LEVEL')
       cneHeaderLayout_(getSpreadsheet('CNE').getSheetByName('CNE_Schedule'),

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { GraduationCap, Lock, User, AlertCircle, ArrowRight, MailCheck, X, Eye, EyeOff } from 'lucide-react';
+import { GraduationCap, Lock, User, AlertCircle, ArrowRight, MailCheck, X, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { ApiService } from '../services/api';
 import { SessionUser } from '../types';
 import { useToast } from './Toast';
@@ -232,10 +232,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               id="btn-login-submit"
               type="submit"
               disabled={loading}
+              aria-busy={loading}
               className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-lg shadow-sm text-sm font-semibold text-white bg-teal-800 hover:bg-teal-900 focus:outline-hidden focus:ring-2 focus:ring-offset-2 focus:ring-teal-700 transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               {loading ? (
-                <span>Authenticating credentials...</span>
+                <><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true"/><span role="status">Authenticating credentials...</span></>
               ) : (
                 <>
                   <span>Log In</span>

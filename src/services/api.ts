@@ -2012,7 +2012,7 @@ export class ApiService {
     return response;
   }
 
-  static async removeManualParticipant(params: {cneId:string;participantId:string;reason?:string}): Promise<ApiResponse> {
+  static async removeManualParticipant(params: {cneId:string;participantId:string;reason?:string;confirmLast?:boolean}): Promise<ApiResponse> {
     const response=await this.executeAction('removeManualParticipant',params);
     if(response.success)this.invalidateParticipantViews();
     return response;

@@ -1,0 +1,53 @@
+/* Concept 1: shared clinical teal design system. Routes, permissions and
+   semantic action/status colors are unchanged. */
+:root {
+  --cne-primary: #087e80;
+  --cne-primary-dark: #075e63;
+  --cne-evaluation: #7e22ce;
+  --cne-border: #bfdadc;
+  --cne-surface: #f3f9f9;
+  --cne-canvas: #e5eff1;
+  --cne-copy: #18343f;
+  --cne-muted: #45646a;
+  --cne-sidebar: #103f46;
+  --cne-masthead: #075e63;
+  --cne-sidebar-copy: #d7ecee;
+  --cne-nav-active: #087e80;
+  --cne-row-alt: #e6f1f2;
+  --cne-radius: 12px;
+}
+@layer components {
+  .cne-app-shell { color: var(--cne-copy); background: var(--cne-canvas); }
+  .cne-main-content { width: 100%; min-width: 0; max-width: none; margin-inline: 0; }
+  .cne-app-workspace { min-width: 0; }
+  .cne-desktop-sidebar { transition: width 180ms ease; }
+  .cne-filter-shell { border-radius: 16px; }
+  .cne-modal-frame { border-radius: 16px; }
+  .cne-modal-card { border-radius: var(--cne-radius); }
+  .cne-page-card { border: 1px solid var(--cne-border); background: var(--cne-surface); border-radius: var(--cne-radius); }
+  .cne-page-screen { width: 100%; min-width: 0; }
+  .cne-page-screen :where(h1, h2, h3) { text-wrap: pretty; }
+  .cne-page-screen :where(button, a) { touch-action: manipulation; }
+  .cne-page-screen :where([role="status"], [role="alert"]) { line-height: 1.45; }
+
+  .cne-modal-title { font-size: 16px; line-height: 1.35; font-weight: 700; }
+  .cne-section-title { font-size: 14px; line-height: 1.4; font-weight: 700; }
+  .cne-secondary-copy { font-size: 12px; line-height: 1.45; color: var(--cne-muted); }
+  .cne-control { min-height: 40px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; font-size: 13px; }
+  .cne-primary-action { min-height: 40px; border-radius: 10px; background: var(--cne-primary); color: #fff; font-size: 13px; font-weight: 600; }
+  .cne-primary-action:hover { background: var(--cne-primary-dark); }
+  .cne-dialog-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+/* On touch devices use native-sized controls and avoid footer overlap. */
+@media (max-width: 767px) {
+  .cne-main-content { max-width: 100%; }
+  .cne-app-shell { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .cne-modal-frame { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); }
+  .cne-modal-frame :where(button, [role="button"]) { touch-action: manipulation; }
+  .cne-modal-frame :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cne-app-shell :where(*, *::before, *::after) { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+

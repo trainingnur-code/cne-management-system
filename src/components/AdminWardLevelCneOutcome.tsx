@@ -1,3 +1,5 @@
+import { responseRetrievedAt } from '../services/memoryCache';
+import { CneButton, CneCard, CneStatusBadge, CneTableShell } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
@@ -41,6 +43,7 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
   const [retryCount, setRetryCount] = useState(0);
   const [search, setSearch] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [retrievedAt,setRetrievedAt]=useState<number|null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
   const invalidPeriod = !period.allDates && Boolean(period.fromDate && period.toDate && period.fromDate > period.toDate);
 
@@ -52,13 +55,13 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
     setLoading(true);
     setReportError('');
     setHasLoaded(false);
-    setReportRows([]);
+    setReportRows([]);setRetrievedAt(null);
     if(retryCount>0)ApiService.clearDataCache('getWardLevelCneOutcomeReport');
     ApiService.getWardLevelCneOutcomeReport({ allDates: true })
       .then(res => {
         if (cancelled) return;
         if (res.success && Array.isArray(res.data)) {
-          setReportRows(res.data);
+          setReportRows(res.data);setRetrievedAt(responseRetrievedAt(res));
           setHasLoaded(true);
         } else {
           setReportError(res.message || 'Unable to load Ward-Level CNE Outcome report.');
@@ -173,7 +176,7 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
 
       {/* Unified CNE Schedule-style filter bar; month/date/search are entirely local. */}
       <div className="print:hidden mb-4">
-        <FilterBarShell title="Ward-Level CNE Outcome" subtitle="Filter the loaded report instantly" icon={<CheckCircle2 className="h-3.5 w-3.5" />}>
+        <FilterBarShell title="Ward-Level CNE Outcome" subtitle="Filter the loaded report instantly" icon={<CheckCircle2 className="h-3.5 w-3.5"/>} actions={<CacheRefresh retrievedAt={retrievedAt} busy={loading} onRefresh={()=>setRetryCount(n=>n+1)}/>}>
           <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
             <div className="w-full sm:w-[220px] xl:w-[260px]">
               <SearchInput id="ward-level-outcome-search" placeholder="Search outcome..." value={search} onChange={setSearch} />
@@ -194,15 +197,16 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
                   minDate={period.fromDate} placeholder="To Date..." inlineLabel="To:" compact />
               </div>
             </div>
-            <CacheRefresh action="getWardLevelCneOutcomeReport" busy={loading} onRefresh={()=>setRetryCount(n=>n+1)}/>
-            <button type="button" onClick={handleClearDates}
+
+
+            <CneButton type="button" onClick={handleClearDates}
               title="Show all loaded historical outcome records" className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
               <XCircle className="h-3.5 w-3.5" /> All Dates
-            </button>
-            <button type="button" onClick={handlePrint} disabled={!canShowData}
+            </CneButton>
+            <CneButton type="button" onClick={handlePrint} disabled={!canShowData}
               className="sm:ml-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white disabled:opacity-50">
               <Printer className="w-3.5 h-3.5" /> Print
-            </button>
+            </CneButton>
           </div>
         </FilterBarShell>
         <p className="mt-2 text-xs text-slate-600" role="status" aria-live="polite">
@@ -212,8 +216,8 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
       </div>
 
       {/* Report Table */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden xl:overflow-visible print:border-none print:shadow-none print:overflow-visible">
-        <div className="cne-outcome-table-scroll cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table print:max-h-none print:overflow-visible" role="region" aria-label="Ward-Level CNE outcome results" tabIndex={0}>
+      <CneCard className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden xl:overflow-visible print:border-none print:shadow-none print:overflow-visible">
+        <CneTableShell className="cne-outcome-table-scroll cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table print:max-h-none print:overflow-visible" role="region" aria-label="Ward-Level CNE outcome results" tabIndex={0}>
           <table className="w-full min-w-[1080px] text-left border-collapse text-xs print:min-w-0">
             <caption className="sr-only">Ward-Level CNE outcome results</caption>
             <thead>
@@ -241,7 +245,7 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
                 <tr><td colSpan={9} className="py-12 text-center text-rose-700">
                   <AlertCircle className="w-6 h-6 mx-auto mb-2" />
                   <p className="text-xs">{reportError}</p>
-                  <button type="button" onClick={() => setRetryCount((n) => n + 1)} className="mt-3 px-4 py-2 bg-rose-50 rounded-lg font-semibold text-xs">Try Again</button>
+                  <CneButton type="button" onClick={() => setRetryCount((n) => n + 1)} className="mt-3 px-4 py-2 bg-rose-50 rounded-lg font-semibold text-xs">Try Again</CneButton>
                 </td></tr>
               ) : !canShowData || filteredRows.length === 0 ? (
                 <tr>
@@ -281,22 +285,22 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
 
                       <td className="py-2.5 px-3 text-center">
                         {isCompleted && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <CneStatusBadge className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                             <CheckCircle2 className="w-2.5 h-2.5" />
                             <span>Completed</span>
-                          </span>
+                          </CneStatusBadge>
                         )}
                         {isScheduled && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          <CneStatusBadge className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                             <Clock className="w-2.5 h-2.5" />
                             <span>Scheduled</span>
-                          </span>
+                          </CneStatusBadge>
                         )}
                         {isCancelled && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <CneStatusBadge className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                             <XCircle className="w-2.5 h-2.5" />
                             <span>Cancelled</span>
-                          </span>
+                          </CneStatusBadge>
                         )}
                         {isEmptyArea && <span className="text-slate-400">—</span>}
                       </td>
@@ -334,8 +338,8 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
               )}
             </tbody>
           </table>
-        </div>
-      </div>
+        </CneTableShell>
+      </CneCard>
 
       {/* Print Specific CSS */}
       <style>{`

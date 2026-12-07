@@ -1,0 +1,59 @@
+/* Scroll confinement is vital: the heading stays fixed to the top of the
+   *table's* own scroll viewport, not an arbitrary global 116px offset. */
+.cne-table-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 0;
+}
+.cne-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--cne-table-heading);
+  color: var(--cne-copy);
+  box-shadow: inset 0 -1px #a8c9cb;
+  vertical-align: middle;
+  font-size: 12px;
+  letter-spacing: .025em;
+  line-height: 1.4;
+}
+/* A sticky first column (analysis matrix) must remain above other header cells
+   while horizontally scrolling; filter panels remain outside these viewports. */
+.cne-table-scroll thead th.sticky.left-0 { z-index: 25; }
+.cne-table-scroll:focus-visible { outline: 2px solid #0f766e; outline-offset: -2px; }
+.cne-table-scroll tbody { font-size: 13px; }
+.cne-table-scroll tbody tr { transition: background-color .15s ease; }
+/* Only neutral table rows are striped; explicit warning/selection colors win. */
+.cne-table-scroll tbody > tr:not([class^="bg-"]):not([class*=" bg-"]) { background-color: var(--cne-surface); }
+.cne-table-scroll tbody > tr:nth-child(even):not([class^="bg-"]):not([class*=" bg-"]) { background-color: var(--cne-row-alt); }
+.cne-table-scroll tbody > tr:not([class^="bg-"]):not([class*=" bg-"]):hover { background-color: #d6ebec; }
+.cne-table-scroll tbody td { border-bottom-color: #d1e2e4; vertical-align: middle; }
+.cne-app-workspace :where(input,select,textarea):not([type=checkbox]):not([type=radio]):focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 1px;
+}
+@media (max-width: 767px) {
+  .cne-table-scroll { scrollbar-gutter: auto; }
+}
+/* On sufficiently wide desktop workspaces, these five primary tables fit
+   horizontally. Release their internal height and let document scrolling keep
+   the heading directly below the 60px masthead; filters stay in normal flow.
+   On narrower desktops and touch layouts, their bounded native table scroll
+   regions keep the column heading fixed while supporting horizontal scroll. */
+@media screen and (min-width: 1600px) {
+  .cne-table-scroll.cne-page-scroll-table {
+    max-height: none !important;
+    overflow: visible !important;
+    overscroll-behavior: auto;
+    scrollbar-gutter: auto;
+  }
+  .cne-table-scroll.cne-page-scroll-table thead th { top: 60px; }
+}
+@media print {
+  .cne-table-scroll { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+  .cne-table-scroll thead th { position: static; background: #f1f5f9; box-shadow: none; }
+  .cne-app-workspace .cne-page-heading { background: white; box-shadow: none; }
+}
+

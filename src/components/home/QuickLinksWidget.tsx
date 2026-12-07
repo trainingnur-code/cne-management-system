@@ -1,3 +1,4 @@
+import { CneCard } from '../common/CneUi';
 import React from 'react';
 import {
   ExternalLink,
@@ -67,7 +68,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="bg-slate-900 text-white px-4 py-3.5 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ExternalLink className={`w-4 h-4 ${iconColor}`} />
@@ -114,6 +115,6 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
           );
         })}
       </div>
-    </div>
+    </CneCard>
   );
 };

@@ -1,3 +1,4 @@
+import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import { getIndiaTodayIsoDate } from '../../utils';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
@@ -159,7 +160,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/90">
           <div className="flex flex-col gap-1 min-w-0 pr-2">
-            <div className="flex items-center gap-2 flex-wrap">
+            <CneToolbar className="flex items-center gap-2 flex-wrap">
               <span className="font-mono text-xs font-bold text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-200">
                 {cne.cneId}
               </span>
@@ -169,17 +170,17 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
               >
                 Interested Staff &amp; Potential Attendees
               </h2>
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+              <CneStatusBadge className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
                 <Users className="w-3.5 h-3.5 text-emerald-600" />
                 <span>{activeCount} Active Interest</span>
-              </span>
+              </CneStatusBadge>
               {withdrawnCount > 0 && (
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                <CneStatusBadge className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                   {withdrawnCount} Withdrawn
-                </span>
+                </CneStatusBadge>
               )}
-            </div>
-            <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
+            </CneToolbar>
+            <CneToolbar className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
               <span className="font-medium text-slate-800 truncate max-w-[400px]">
                 {cne.topic}
               </span>
@@ -188,7 +189,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 {formatCneDateTimeDisplay(cne.date)}
               </span>
-            </div>
+            </CneToolbar>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -214,12 +215,12 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
         </div>
 
         {/* Controls Bar: Search, Status filter & CSV Export */}
-        <div className="p-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
+        <CneToolbar className="p-4 bg-white border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <CneToolbar className="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
             {/* Search */}
             <div className="relative flex-1 min-w-[200px] max-w-sm">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
+              <CneInput
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -238,7 +239,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
             </div>
 
             {/* Status Filter */}
-            <select
+            <CneSelect
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
               className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -248,12 +249,12 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
               {withdrawnCount > 0 && (
                 <option value="WITHDRAWN">Withdrawn Only ({withdrawnCount})</option>
               )}
-            </select>
-          </div>
+            </CneSelect>
+          </CneToolbar>
 
           {/* Export CSV */}
           <div className="flex items-center gap-2">
-            <button
+            <CneButton
               type="button"
               onClick={handleExportCsv}
               disabled={filteredParticipants.length === 0}
@@ -262,15 +263,15 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
               <span>Export CSV ({filteredParticipants.length})</span>
-            </button>
+            </CneButton>
           </div>
-        </div>
+        </CneToolbar>
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-4 bg-slate-50/50">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-16 text-slate-500">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-600 mb-2" />
+              <CneSpinner className="w-8 h-8 animate-spin text-emerald-600 mb-2" />
               <p className="text-xs font-medium">Loading interested staff list...</p>
             </div>
           ) : error ? (
@@ -278,13 +279,13 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
               <AlertCircle className="w-8 h-8 text-rose-500 mx-auto mb-2" />
               <p className="text-sm font-bold text-rose-900 mb-1">Unable to Load Records</p>
               <p className="text-xs text-rose-700 mb-4">{error}</p>
-              <button
+              <CneButton
                 type="button"
                 onClick={loadData}
                 className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors"
               >
                 Retry
-              </button>
+              </CneButton>
             </div>
           ) : filteredParticipants.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center my-6 max-w-lg mx-auto">
@@ -301,8 +302,8 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
               </p>
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
-              <div className="cne-table-scroll max-h-[min(55dvh,440px)] overflow-auto overscroll-contain" role="region" aria-label="Interested participants" tabIndex={0}>
+            <CneCard className="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+              <CneTableShell className="cne-table-scroll max-h-[min(55dvh,440px)] overflow-auto overscroll-contain" role="region" aria-label="Interested participants" tabIndex={0}>
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
@@ -342,15 +343,15 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             {isInterested ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <CneStatusBadge className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                 <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                                 <span>Interested</span>
-                              </span>
+                              </CneStatusBadge>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              <CneStatusBadge className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                                 <Clock className="w-3 h-3 text-amber-600" />
                                 <span>Withdrawn</span>
-                              </span>
+                              </CneStatusBadge>
                             )}
                           </td>
                         </tr>
@@ -358,7 +359,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
                     })}
                   </tbody>
                 </table>
-              </div>
+              </CneTableShell>
 
               {/* Pagination footer */}
               <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
@@ -392,7 +393,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
                   </div>
                 )}
               </div>
-            </div>
+            </CneCard>
           )}
         </div>
 
@@ -401,13 +402,13 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
           <div className="text-[11px] text-slate-500">
             Total registrations: {rawParticipants.length} • Active: {activeCount} • Withdrawn: {withdrawnCount}
           </div>
-          <button
+          <CneButton
             type="button"
             onClick={onClose}
             className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
           >
             Close
-          </button>
+          </CneButton>
         </div>
       </div>
     </div>

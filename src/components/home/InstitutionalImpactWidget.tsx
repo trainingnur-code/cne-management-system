@@ -1,3 +1,4 @@
+import { CneCard, CneStatCard } from '../common/CneUi';
 import React from 'react';
 import { Activity } from 'lucide-react';
 
@@ -62,7 +63,7 @@ export const InstitutionalImpactWidget: React.FC<InstitutionalImpactWidgetProps>
 
   if (horizontal) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Activity className={`w-4 h-4 ${iconColor}`} />
@@ -86,33 +87,33 @@ export const InstitutionalImpactWidget: React.FC<InstitutionalImpactWidgetProps>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-              <div className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
+              <CneStatCard className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
                 <span className={`text-xl sm:text-2xl font-black ${numberColor} block`}>
                   {totalCompletedClasses}{totalCompletedClasses > 0 ? '+' : ''}
                 </span>
                 <span className="text-xs text-slate-600 font-semibold mt-0.5 block">Total CNE Classes</span>
-              </div>
-              <div className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
+              </CneStatCard>
+              <CneStatCard className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
                 <span className={`text-xl sm:text-2xl font-black ${numberColor} block font-mono`}>
                   {cneDuration || '0 Hrs'}
                 </span>
                 <span className="text-xs text-slate-600 font-semibold mt-0.5 block">CNE Duration</span>
-              </div>
-              <div className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
+              </CneStatCard>
+              <CneStatCard className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
                 <span className={`text-xl sm:text-2xl font-black ${numberColor} block`}>
                   {uniqueStaffTrained}{uniqueStaffTrained > 0 ? '+' : ''}
                 </span>
                 <span className="text-xs text-slate-600 font-semibold mt-0.5 block">Officers Trained</span>
-              </div>
+              </CneStatCard>
             </div>
           )}
         </div>
-      </div>
+      </CneCard>
     );
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+    <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
       <div className="bg-slate-900 text-white px-4 sm:px-5 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Activity className={`w-4 h-4 ${iconColor}`} />
@@ -137,27 +138,27 @@ export const InstitutionalImpactWidget: React.FC<InstitutionalImpactWidgetProps>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
-            <div className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
+            <CneStatCard className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
               <span className={`text-xl sm:text-2xl font-black ${numberColor} block`}>
                 {totalCompletedClasses}{totalCompletedClasses > 0 ? '+' : ''}
               </span>
               <span className="text-xs text-slate-600 font-semibold mt-0.5 block">Total CNE Classes</span>
-            </div>
-            <div className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
+            </CneStatCard>
+            <CneStatCard className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
               <span className={`text-xl sm:text-2xl font-black ${numberColor} block font-mono`}>
                 {cneDuration || '0 Hrs'}
               </span>
               <span className="text-xs text-slate-600 font-semibold mt-0.5 block">CNE Duration</span>
-            </div>
-            <div className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
+            </CneStatCard>
+            <CneStatCard className={`p-3 rounded-xl bg-white border border-slate-200 ${hoverBorder} transition-colors shadow-2xs`}>
               <span className={`text-xl sm:text-2xl font-black ${numberColor} block`}>
                 {uniqueStaffTrained}{uniqueStaffTrained > 0 ? '+' : ''}
               </span>
               <span className="text-xs text-slate-600 font-semibold mt-0.5 block">Officers Trained</span>
-            </div>
+            </CneStatCard>
           </div>
         )}
       </div>
-    </div>
+    </CneCard>
   );
 };

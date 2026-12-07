@@ -1,3 +1,4 @@
+import { CneSection, CneToolbar } from '../common/CneUi';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Images, Maximize2, X } from 'lucide-react';
 import { GalleryItem } from '../../types';
@@ -43,8 +44,8 @@ export const ClassMomentsWidget: React.FC<ClassMomentsWidgetProps> = ({
   }, [selected]);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="cne-moments-title">
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-teal-950 via-slate-900 to-slate-900 px-5 py-4 text-white sm:px-6">
+    <CneSection className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="cne-moments-title">
+      <CneToolbar className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-teal-950 via-slate-900 to-slate-900 px-5 py-4 text-white sm:px-6">
         <div className="flex items-center gap-3">
           <div className="rounded-xl border border-white/15 bg-white/10 p-2.5" aria-hidden="true">
             <Images className="h-5 w-5 text-teal-200" />
@@ -63,7 +64,7 @@ export const ClassMomentsWidget: React.FC<ClassMomentsWidgetProps> = ({
             View full gallery <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
-      </div>
+      </CneToolbar>
 
       {loading && latest.length === 0 ? (
         <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-2" role="status" aria-label="Loading class photos">
@@ -139,6 +140,6 @@ export const ClassMomentsWidget: React.FC<ClassMomentsWidgetProps> = ({
           </div>
         </div>
       )}
-    </section>
+    </CneSection>
   );
 };

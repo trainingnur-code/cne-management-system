@@ -1,3 +1,4 @@
+import { CneToolbar } from '../common/CneUi';
 import React from 'react';
 import {
   GraduationCap,
@@ -120,11 +121,11 @@ export const CnoLeadershipCard: React.FC<CnoLeadershipCardProps> = ({
             <div className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border mb-1 ${subBadgeBg}`}>
               Nursing Services
             </div>
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+            <CneToolbar className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
               <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
                 {cnoMessage.name || 'Dr. Anita Rani Kansal'}
               </h3>
-            </div>
+            </CneToolbar>
             <p className="text-xs font-semibold text-slate-700">
               {cnoMessage.designation || 'Chief Nursing Officer (C.N.O) & Chairperson, CNE Committee'}
             </p>

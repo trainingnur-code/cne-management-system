@@ -1,3 +1,5 @@
+import { responseRetrievedAt } from '../services/memoryCache';
+import { CneButton, CneCard, CneSection, CneStatusBadge, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
 import { PageHeader } from './common/PageHeader';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -66,6 +68,7 @@ const getCalendarEventType = (status?: string | null): CalendarEventType => {
 
 export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState, onViewFullCneDetails }) => {
   const indiaToday = getIndiaCalendarDate();
+  const [retrievedAt,setRetrievedAt]=useState<number|null>(null);
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date(initialViewState?.year ?? indiaToday.year, initialViewState?.month ?? (indiaToday.month - 1), 1));
   // Month is the only calendar view. Full history remains on the CNE Schedule page.
   const viewMode: CalendarViewMode = 'month';
@@ -98,7 +101,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
         setLoadError(response.message || 'Unable to load CNE Calendar. Please try again.');
         return;
       }
-      setCneRecords(response.data.records);
+      setCneRecords(response.data.records);setRetrievedAt(responseRetrievedAt(response));
       setHasLoaded(true); // An empty authorized dataset is a successful load.
     } catch (err) {
       if (generation !== requestGeneration.current) return;
@@ -111,7 +114,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
 
   useEffect(() => {
     setHasLoaded(false);
-    setCneRecords([]);
+    setCneRecords([]);setRetrievedAt(null);
     void loadEvents();
     return () => { requestGeneration.current += 1; };
   }, [user.employeeId, user.token, loadEvents]);
@@ -146,7 +149,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
     // Leaving the main month view disposes of the complete Calendar dataset.
     // Details keep only their currently selected record for authorization recheck.
     requestGeneration.current += 1;
-    setCneRecords([]);
+    setCneRecords([]);setRetrievedAt(null);
     setHasLoaded(false);
     setFullDetailsCne(selectedEvent.raw as CNERecord);
     setSelectedEvent(null);
@@ -206,13 +209,14 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   // Header and legend render immediately, independently of the initial data request.
   const calendarHeader = (
       <div className="space-y-2">
-        <PageHeader title="Calendar" icon={<CalendarIcon className="h-3.5 w-3.5"/>} endIcon={<CalendarIcon className="h-5 w-5"/>} subtitle="Interactive schedule for clinical workshops, nursing classes, and department training sessions."/>
-        <CacheRefresh action="getCNEScheduleAll" busy={loading} onRefresh={()=>void loadEvents(true)}/>
-        <div className="flex flex-wrap items-center gap-2">
+        <PageHeader title="Calendar" icon={<CalendarIcon className="h-3.5 w-3.5"/>} compactActions actions={<CacheRefresh retrievedAt={retrievedAt} busy={loading} onRefresh={()=>void loadEvents(true)}/>} endIcon={<CalendarIcon className="h-5 w-5"/>} subtitle="Interactive schedule for clinical workshops, nursing classes, and department training sessions."/>
+
+
+        <CneCard className="cne-compact-toolbar flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-1">
           {/* Month Navigation */}
           <div className="flex items-center gap-2 rounded-xl border border-white/80 bg-white/70 px-2 py-1">
             <button
-              id="btn-calendar-prev-month"
+              id="btn-calendar-prev-month" aria-label="Previous month"
               onClick={prevMonth}
               className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             >
@@ -222,40 +226,40 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
               {monthNames[month]} {year}
             </span>
             <button
-              id="btn-calendar-next-month"
+              id="btn-calendar-next-month" aria-label="Next month"
               onClick={nextMonth}
               className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
+            <CneButton type="button" className="rounded-lg border border-teal-200 px-2 py-2 text-xs font-semibold text-teal-800" onClick={()=>{const now=getIndiaCalendarDate();setCurrentDate(new Date(now.year,now.month-1,1));}}>Today</CneButton>
             
           </div>
-        </div>
-      </div>
-  );
-  const calendarLegend = (
-      <div role="group" aria-label="CNE Calendar legend" className="flex items-center gap-3 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600 sm:gap-5">
+          <CneToolbar role="group" aria-label="CNE Calendar legend" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 sm:ml-auto">
         <span className="font-semibold text-slate-700">Legend:</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />Completed</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-purple-500" aria-hidden="true" />Upcoming</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-500" aria-hidden="true" />Canceled</span>
+      </CneToolbar>
+        </CneCard>
       </div>
   );
+
 
   if (!hasLoaded) {
     return (
       <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
         {calendarHeader}
-        {calendarLegend}
+
         <section className="min-h-[240px] rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-center items-center gap-3 text-center"
           role={loading ? 'status' : 'alert'} aria-live="polite" aria-busy={loading}>
           {loading ? <LoadingProgress label="Fetching CNE Calendar programmes" /> : <>
             <CalendarIcon className="w-9 h-9 text-slate-400" aria-hidden="true" />
             <h2 className="text-base font-bold text-slate-900">Unable to load CNE Calendar</h2>
             <p className="text-sm text-slate-600">{loadError ?? 'CNE programmes are currently unavailable.'}</p>
-            <button type="button" onClick={() => { void loadEvents(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800">
+            <CneButton type="button" onClick={() => { void loadEvents(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800">
               <RefreshCw className="w-4 h-4" /> Retry
-            </button>
+            </CneButton>
           </>}
         </section>
       </div>
@@ -270,22 +274,20 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
       {loadError && !loading && (
         <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-amber-900">Could not refresh Calendar data. Showing the last successfully loaded records.</p>
-          <button
+          <CneButton
             type="button"
             onClick={() => { void loadEvents(true); }}
             className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white border border-amber-300 text-sm font-semibold text-amber-900 hover:bg-amber-100"
           >
             <RefreshCw className="w-4 h-4" aria-hidden="true" /> Retry
-          </button>
+          </CneButton>
         </div>
       )}
 
       {loading && <LoadingProgress label="Refreshing scheduled CNE programmes" className="mx-auto" />}
 
-      {calendarLegend}
-
       {/* Monthly Grid View */}
-      <div className="cne-calendar-grid bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <CneCard className="cne-calendar-grid bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           {/* Day of Week Headers */}
           <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-bold uppercase tracking-wider text-slate-600 py-3">
             <div>Sun</div>
@@ -371,11 +373,11 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
               );
             })}
           </div>
-        </div>
+        </CneCard>
 
       {/* Calendar-day details: shows only selected date, not a duplicate agenda. */}
       {selectedDay !== null && (eventsByDay[selectedDay] || []).length > 0 && (
-        <section aria-label="CNE sessions on selected date" className="rounded-2xl border border-teal-100 bg-white p-3 shadow-xs sm:p-4">
+        <CneSection aria-label="CNE sessions on selected date" className="rounded-2xl border border-teal-100 bg-white p-3 shadow-xs sm:p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900">
               {selectedDay} {monthNames[month]} {year} · {(eventsByDay[selectedDay] || []).length} CNE programme(s)
@@ -396,7 +398,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
               </button>
             ))}
           </div>
-        </section>
+        </CneSection>
       )}
 
       {/* Event Details Modal */}
@@ -417,7 +419,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
                   <CalendarIcon className="w-5 h-5" />
                 </div>
                 <div>
-                  <span
+                  <CneStatusBadge
                     className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                       selectedEvent.type === 'UPCOMING'
                         ? 'bg-purple-100 text-purple-800 border border-purple-200'
@@ -431,7 +433,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
                       : selectedEvent.type === 'CANCELED'
                       ? 'Canceled CNE Session'
                       : 'Completed CNE Session'}
-                  </span>
+                  </CneStatusBadge>
                   <h3 id="calendar-event-dialog-title" className="text-base font-bold text-slate-900 mt-1">
                     {selectedEvent.title}
                   </h3>
@@ -449,23 +451,23 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
 
             <div className="p-3 sm:p-6 overflow-y-auto min-h-0 flex-1 bg-slate-50/40 cne-scroll-panel">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
+                <CneCard className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
                   <span className="text-slate-500 font-semibold">Date &amp; Time</span>
                   <span className="font-bold text-slate-900">
                     {formatCneDateTimeDisplay(selectedEvent.date, selectedEvent.toDate)}
                   </span>
-                </div>
+                </CneCard>
 
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
+                <CneCard className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
                   <span className="text-slate-500 font-semibold">CNE Type</span>
                   <span className="font-bold text-slate-900">{getCneTypeLabel(selectedEvent.cneType)}</span>
-                </div>
+                </CneCard>
 
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 shadow-xs md:col-span-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <CneCard className="p-3.5 bg-white rounded-xl border border-slate-200 shadow-xs md:col-span-2">
+                  <CneToolbar className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-slate-500 font-semibold">Primary Area / Ward</span>
                     <span className="font-bold text-slate-900">{selectedEvent.area || '—'}</span>
-                  </div>
+                  </CneToolbar>
                   {calendarPreviewWards.length > 1 && (
                     <div className="mt-2 space-y-2 border-t border-slate-100 pt-2">
                       <div className={`flex flex-wrap gap-1.5 ${showAllPreviewWards ? 'max-h-32 overflow-y-auto' : ''}`}>
@@ -482,22 +484,22 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
                       )}
                     </div>
                   )}
-                </div>
+                </CneCard>
 
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
+                <CneCard className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
                   <span className="text-slate-500 font-semibold">Resource Person / Instructor</span>
                   <span className="font-bold text-slate-900">{selectedEvent.instructor}</span>
-                </div>
+                </CneCard>
 
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
+                <CneCard className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs">
                   <span className="text-slate-500 font-semibold">Mode of Teaching</span>
                   <span className="font-bold text-slate-900">{selectedEvent.mode}</span>
-                </div>
+                </CneCard>
 
-                <div className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs md:col-span-2">
+                <CneCard className="p-3.5 bg-white rounded-xl border border-slate-200 flex items-center justify-between shadow-xs md:col-span-2">
                   <span className="text-slate-500 font-semibold">Session Duration</span>
                   <span className="font-bold text-slate-900">{selectedEvent.duration || '—'}</span>
-                </div>
+                </CneCard>
               </div>
               {selectedEvent.raw && (
                 <Suspense fallback={<div className="pt-4 text-xs text-slate-500">Loading interest options…</div>}>
@@ -508,20 +510,20 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
             </div>
 
             <div className="px-6 py-3 border-t border-slate-200 bg-white flex flex-wrap justify-end gap-2 shrink-0">
-              <button
+              <CneButton
                 type="button"
                 onClick={handleViewFullDetails}
                 disabled={!selectedEvent.raw?.cneId}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-xl text-xs font-semibold hover:bg-teal-700 disabled:opacity-50"
               >
                 <ExternalLink className="w-4 h-4" /> View Full CNE Details
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 onClick={() => setSelectedEvent(null)}
                 className="px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs"
               >
                 Close
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>

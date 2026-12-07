@@ -1,3 +1,4 @@
+import { CneButton, CneCard, CneInput, CneModalShell, CneSelect, CneSpinner } from '../common/CneUi';
 import React, { useState, useRef, useMemo } from 'react';
 import { Plus, Trash2, Loader2, X, PlusCircle } from 'lucide-react';
 import { WardLevelScheduleRow, Employee, SessionUser } from '../../types';
@@ -531,7 +532,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+      <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/70">
           <div className="flex items-center gap-3">
@@ -594,21 +595,21 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           Ward-Level Session #{idx + 1}
                         </span>
                       </div>
-                      <button
+                      <CneButton
                         type="button"
                         onClick={() => handleRemoveRow(idx)}
                         className="text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg text-xs flex items-center gap-1 font-semibold cursor-pointer transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Remove Item</span>
-                      </button>
+                      </CneButton>
                     </div>
                   )}
 
                   {/* 3-Column Coordinated Cards: CNE Details | Date & Duration | Resource Persons */}
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                     {/* Column 1: CNE Details */}
-                    <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
+                    <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-purple-900 border-b border-purple-100 pb-2 flex items-center gap-1.5">
                         <span>1. CNE Details</span>
                       </h4>
@@ -662,7 +663,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                           Teaching Mode <span className="text-red-600">*</span>
                         </label>
-                        <select
+                        <CneSelect
                           required
                           value={row.modeOfTeaching}
                           onChange={(e) => handleFieldChange(idx, 'modeOfTeaching', e.target.value)}
@@ -674,7 +675,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           {teachingModes.map((mode) => (
                             <option key={`dept-teaching-mode-${mode}`} value={mode}>{mode}</option>
                           ))}
-                        </select>
+                        </CneSelect>
                       </div>
 
                       {/* 4. Description / Objectives */}
@@ -690,10 +691,10 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-purple-500 focus:outline-none resize-none flex-1 min-h-[72px]"
                         />
                       </div>
-                    </div>
+                    </CneCard>
 
                     {/* Column 2: Date & Duration */}
-                    <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
+                    <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 border-b border-indigo-100 pb-2 flex items-center gap-1.5">
                         <span>2. Date &amp; Duration</span>
                       </h4>
@@ -731,7 +732,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                             </label>
                             <span className="text-[10px] text-indigo-600 font-semibold">Auto-calculated • Editable</span>
                           </div>
-                          <input
+                          <CneInput
                             type="text"
                             required
                             placeholder="00:00:00"
@@ -744,10 +745,10 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           </p>
                         </div>
                       </div>
-                    </div>
+                    </CneCard>
 
                     {/* Column 3: Resource Persons */}
-                    <div className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
+                    <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200 flex flex-col">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-teal-900 border-b border-teal-100 pb-2 flex items-center justify-between">
                         <span>3. Resource Persons <span className="text-red-600">*</span></span>
                         <span className="text-[10px] text-slate-500 font-semibold lowercase">
@@ -790,7 +791,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
 
                         {/* Search / Filter input */}
                         <div className="relative">
-                          <input
+                          <CneInput
                             type="text"
                             placeholder={isResourcePersonsLoading ? "Loading Resource Persons..." : "Filter officers by name or ID..."}
                             disabled={isResourcePersonsLoading}
@@ -807,7 +808,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                         <div className="max-h-28 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100 flex-1">
                           {isResourcePersonsLoading ? (
                             <div className="p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
-                              <Loader2 className="w-3.5 h-3.5 text-teal-600 animate-spin" />
+                              <CneSpinner className="w-3.5 h-3.5 text-teal-600 animate-spin" />
                               <span>Loading Resource Persons...</span>
                             </div>
                           ) : resourcePersonsError ? (
@@ -843,7 +844,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           </label>
                         </div>
                         <div className="flex gap-2">
-                          <input
+                          <CneInput
                             type="text"
                             placeholder="e.g. Dr. A. Sen (Visiting Faculty)..."
                             value={extRpInputMap[row.id] || ''}
@@ -858,13 +859,13 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                             }}
                             className="flex-1 p-2 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-teal-500 focus:outline-none"
                           />
-                          <button
+                          <CneButton
                             type="button"
                             onClick={() => handleAddExternalRp(row.id, idx)}
                             className="px-3 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-900 font-semibold rounded-lg text-xs cursor-pointer transition-colors shrink-0"
                           >
                             + Add
-                          </button>
+                          </CneButton>
                         </div>
                         {row.externalResourcePersons && row.externalResourcePersons.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
@@ -886,7 +887,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           </div>
                         )}
                       </div>
-                    </div>
+                    </CneCard>
                   </div>
                 </div>
               );
@@ -894,7 +895,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
 
             {/* Add Row Button */}
             <div className="flex justify-start pt-1">
-              <button
+              <CneButton
                 id="btn-add-ward-level-row"
                 type="button"
                 onClick={handleAddRow}
@@ -902,13 +903,13 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
               >
                 <Plus className="w-4 h-4 text-purple-600" />
                 <span>Add Another Schedule</span>
-              </button>
+              </CneButton>
             </div>
           </div>
 
           {/* Sticky Footer */}
           <div className="px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
-            <button
+            <CneButton
               id="btn-submit-ward-level-schedule"
               type="submit"
               disabled={isSubmitting}
@@ -916,16 +917,16 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-300" />
+                  <CneSpinner className="w-3.5 h-3.5 animate-spin text-purple-300" />
                   <span>Publishing Schedule...</span>
                 </>
               ) : (
                 <span>Publish Schedule</span>
               )}
-            </button>
+            </CneButton>
           </div>
         </form>
-      </div>
+      </CneModalShell>
     </div>
   );
 };

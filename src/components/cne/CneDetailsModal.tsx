@@ -1,3 +1,4 @@
+import { CneButton, CneModalShell, CneSpinner, CneStatusBadge, CneToolbar } from '../common/CneUi';
 import { displayKayakalp } from '../../services/kayakalp';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
@@ -220,7 +221,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
   return (
     <>
       <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-        <div className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1120px] sm:w-[94vw] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1120px] sm:w-[94vw] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Compact Header: CNE ID • CNE TYPE • STATUS */}
           <div className="px-3 pr-16 sm:pl-6 sm:pr-16 py-3 sm:py-4 border-b border-slate-100 relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 bg-slate-50/80">
               <button
@@ -232,14 +233,14 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
-            <div className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-bold text-slate-900">
+            <CneToolbar className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-bold text-slate-900">
               <span className="font-mono text-slate-800">{cne.cneId}</span>
               <span className="text-slate-400 font-sans">•</span>
               <span className="text-slate-700">
                 {getCneTypeLabel(cne.cneType)}
               </span>
               <span className="text-slate-400 font-sans">•</span>
-              <span
+              <CneStatusBadge
                 className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
                   isCompleted
                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
@@ -249,24 +250,24 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                 }`}
               >
                 {isCanceled ? 'Canceled' : cne.status || 'Scheduled'}
-              </span>
+              </CneStatusBadge>
               {cne.isLocked && (
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 inline-flex items-center gap-1">
+                <CneStatusBadge className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 inline-flex items-center gap-1">
                   <Lock className="w-3 h-3" /> Questions Locked
-                </span>
+                </CneStatusBadge>
               )}
-            </div>
+            </CneToolbar>
 
-            <div className="w-full sm:w-auto overflow-visible flex flex-wrap items-center gap-2 justify-start sm:justify-end">
+            <CneToolbar className="w-full sm:w-auto overflow-visible flex flex-wrap items-center gap-2 justify-start sm:justify-end">
               {onBackToCalendar && (
-                <button type="button" onClick={onBackToCalendar}
+                <CneButton type="button" onClick={onBackToCalendar}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-50">
                   <ArrowLeft className="w-3.5 h-3.5" /> Back to Calendar
-                </button>
+                </CneButton>
               )}
               {/* Organizer View: Interested Staff */}
               {canOperate && (
-                <button
+                <CneButton
                   type="button"
                   onClick={() => setShowInterestedStaffModal(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs"
@@ -274,11 +275,11 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                 >
                   <Users className="w-3.5 h-3.5 text-indigo-600" />
                   <span>View Interested Staff</span>
-                </button>
+                </CneButton>
               )}
 
               {canOperate && isCompleted && (
-                <button
+                <CneButton
                   type="button"
                   onClick={() => onDownloadSessionReport(cne)}
                   disabled={isDownloadingReport}
@@ -286,12 +287,12 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                   title={isCompleted ? "Download finalized CNE session report" : "Available after finalization"}
                 >
                   {isDownloadingReport ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <FileDown className="w-3.5 h-3.5" />
                   )}
                   <span>Download Session Report</span>
-                </button>
+                </CneButton>
               )}
 
               {showManageMenu && (
@@ -315,34 +316,34 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                       className="absolute right-0 top-full mt-1.5 z-40 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl"
                     >
                       {canEditCne && (
-                        <button
+                        <CneButton
                             type="button" role="menuitem"
                             onClick={() => { setIsManageMenuOpen(false); onEdit(cne); }}
                             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:bg-slate-100"
                           >
                             <Edit3 className="h-3.5 w-3.5" /> Edit CNE
-                          </button>
+                          </CneButton>
                       )}
                       {canCancelCne && (
-                          <button
+                          <CneButton
                             type="button" role="menuitem"
                             onClick={() => { setIsManageMenuOpen(false); onCancel(cne); }}
                             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50 focus-visible:bg-amber-50"
                           >
                             <AlertTriangle className="h-3.5 w-3.5" /> Cancel CNE
-                          </button>
+                          </CneButton>
                       )}
                       {showDeleteButton && onDelete && (
                         <>
                           {(canEditCne || canCancelCne) && <div className="my-1 border-t border-slate-200" />}
-                          <button
+                          <CneButton
                             type="button" role="menuitem"
                             onClick={() => { setIsManageMenuOpen(false); onDelete(cne); }}
                             className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50 focus-visible:bg-rose-50"
                             title="Admin only — requires confirmation and archival"
                           >
                             <Trash2 className="h-3.5 w-3.5" /> Delete CNE
-                          </button>
+                          </CneButton>
                         </>
                       )}
                     </div>
@@ -351,18 +352,18 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
               )}
 
 
-            </div>
+            </CneToolbar>
           </div>
 
           {/* Scrollable Content Body (Wide Horizontal Landscape Layout) */}
           <div className="cne-modal-body p-3 sm:p-5 overflow-y-auto min-h-0 flex-1 space-y-4 text-xs">
             {/* Schedule Date & Time Display */}
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-4 text-xs">
+            <CneToolbar className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-4 text-xs">
               <div className="flex items-center gap-2 text-slate-700 font-bold">
                 <Calendar className="w-4 h-4 text-emerald-600" />
                 <span className="text-[11px] uppercase tracking-wider text-slate-500">Schedule:</span>
               </div>
-              <div className="flex flex-wrap items-center gap-3 font-semibold text-slate-800">
+              <CneToolbar className="flex flex-wrap items-center gap-3 font-semibold text-slate-800">
                 <span>{formatCneDateTimeDisplay(cne.date)}</span>
                 {cne.toDate && cne.toDate !== cne.date && (
                   <>
@@ -370,8 +371,8 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                     <span>{formatCneDateTimeDisplay(cne.toDate)}</span>
                   </>
                 )}
-              </div>
-            </div>
+              </CneToolbar>
+            </CneToolbar>
 
             {/* 2-Column Landscape Split: Left = Topic, Interest & Faculty, Right = CNE Progress */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -389,7 +390,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                     </h3>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <CneToolbar className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="px-2 py-0.5 rounded-md text-xs font-semibold bg-white text-teal-800 border border-teal-200 flex items-center gap-1">
                       <MapPin className="w-3 h-3 text-teal-600" />
                       <span>{cne.area}</span>
@@ -399,12 +400,12 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                       <FileText className="w-3 h-3 text-slate-500" />
                       <span>{cne.modeOfTeaching || 'Lecture Cum Discussion'}</span>
                     </span>
-                    {cne.cneType !== 'WARD_LEVEL' && cne.kayakalpModule && (
+                    {(cne.cneType !== 'WARD_LEVEL' || isCompleted) && cne.kayakalpModule && (
                       <span className="rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-semibold text-purple-800">
                         Kayakalp: {displayKayakalp(cne.kayakalpModule)}
                       </span>
                     )}
-                  </div>
+                  </CneToolbar>
 
                   {/* Full detail view: show every ward, unlike the compact calendar preview. */}
                   {participatingWards.length > 1 && (
@@ -432,7 +433,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                         Expression of Interest
                       </span>
                     </div>
-                    {isCheckingInterest && <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />}
+                    {isCheckingInterest && <CneSpinner className="w-3.5 h-3.5 animate-spin text-teal-600" />}
                   </div>
 
                   <div className="text-xs text-slate-600 leading-relaxed">
@@ -461,15 +462,15 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                         </span>
                       </div>
                     ) : interestStatus === 'INTERESTED' ? (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
+                      <CneToolbar className="flex flex-wrap items-center gap-3">
+                        <CneButton
                           type="button"
                           disabled
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold shadow-2xs cursor-default"
                         >
                           <Check className="w-4 h-4 stroke-[3]" />
                           <span>Interested</span>
-                        </button>
+                        </CneButton>
 
                         <button
                           type="button"
@@ -479,29 +480,29 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
                         >
                           {isSubmittingInterest ? (
                             <>
-                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <CneSpinner className="w-3 h-3 animate-spin" />
                               <span>Withdrawing...</span>
                             </>
                           ) : (
                             <span>Withdraw Interest</span>
                           )}
                         </button>
-                      </div>
+                      </CneToolbar>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <button
+                        <CneButton
                           type="button"
                           onClick={handleRegisterInterest}
                           disabled={isSubmittingInterest}
                           className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {isSubmittingInterest ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <CneSpinner className="w-4 h-4 animate-spin" />
                           ) : (
                             <UserCheck className="w-4 h-4" />
                           )}
                           <span>I'm Interested</span>
-                        </button>
+                        </CneButton>
                         {interestStatus === 'WITHDRAWN' && (
                           <span className="text-[11px] text-slate-500 italic">
                             (Previously withdrawn — click to register again)
@@ -574,7 +575,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </CneModalShell>
       </div>
 
       {/* Organizer Modal: Interested Staff */}

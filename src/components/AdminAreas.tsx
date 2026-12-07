@@ -1,3 +1,4 @@
+import { CneButton, CneCard, CneInput, CneSpinner, CneStatusBadge, CneTableShell } from './common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   PlusCircle,
@@ -166,13 +167,13 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
   return (
     <div className="space-y-6 pb-12">
       {/* Header */}
-      <div className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 cne-page-heading">
+      <CneCard className="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 cne-page-heading">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-bold text-slate-900">Ward List</h1>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-purple-100 text-purple-800">
+            <CneStatusBadge className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-purple-100 text-purple-800">
               Total Areas: {areas.length}
-            </span>
+            </CneStatusBadge>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Manage hospital departments, wards, OT complexes, ICUs, and outpatient training areas.
@@ -181,22 +182,22 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
 
         <div className="flex items-center gap-2">
           
-          <button
+          <CneButton
             id="btn-admin-add-area"
             onClick={() => setIsAddOpen(true)}
             className="flex items-center gap-1.5 px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
           >
             <PlusCircle className="w-4 h-4 text-emerald-400" />
             <span>Ward/Area</span>
-          </button>
+          </CneButton>
         </div>
-      </div>
+      </CneCard>
 
       {/* Filters */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 items-center justify-between">
+      <CneCard className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 items-center justify-between">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-          <input
+          <CneInput
             type="text"
             placeholder="Search ward or clinical area..."
             value={searchTerm}
@@ -232,17 +233,17 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
             Inactive
           </button>
         </div>
-      </div>
+      </CneCard>
 
       {/* Areas Table - Redesigned to contain only Ward / Area Name and Status */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-            <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+            <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
             <span className="text-xs font-medium">Loading data</span>
           </div>
         ) : (
-          <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain" role="region" aria-label="Wards and areas" tabIndex={0}>
+          <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain" role="region" aria-label="Wards and areas" tabIndex={0}>
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px]">
@@ -271,7 +272,7 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                         <td className="py-3.5 px-4">
                           {isEditing ? (
                             <div className="flex flex-col sm:flex-row sm:items-center gap-2 max-w-lg">
-                              <input
+                              <CneInput
                                 type="text"
                                 value={editName}
                                 onChange={(e) => setEditName(e.target.value)}
@@ -291,7 +292,7 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                                 autoFocus
                               />
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <button
+                                <CneButton
                                   type="button"
                                   onClick={() => handleSaveEdit(area)}
                                   disabled={savingEditId === area.id}
@@ -299,13 +300,13 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                                   title="Save changes"
                                 >
                                   {savingEditId === area.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                                   ) : (
                                     <Check className="w-3.5 h-3.5" />
                                   )}
                                   <span>Save</span>
-                                </button>
-                                <button
+                                </CneButton>
+                                <CneButton
                                   type="button"
                                   onClick={() => {
                                     setEditingId(null);
@@ -317,7 +318,7 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                                 >
                                   <X className="w-3.5 h-3.5" />
                                   <span>Cancel</span>
-                                </button>
+                                </CneButton>
                               </div>
                             </div>
                           ) : (
@@ -360,7 +361,7 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                             }`}
                           >
                             {togglingId === area.id && (
-                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <CneSpinner className="w-3 h-3 animate-spin" />
                             )}
                             <span className="text-[9px]">{area.status === 'ACTIVE' ? '🟢' : '⚪'}</span>
                             <span>{area.status}</span>
@@ -372,9 +373,9 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                 )}
               </tbody>
             </table>
-          </div>
+          </CneTableShell>
         )}
-      </div>
+      </CneCard>
 
       {/* Deactivation Confirmation Modal */}
       {deactivatingArea && (
@@ -399,15 +400,15 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
             </p>
 
             <div className="flex items-center justify-end gap-2.5">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setDeactivatingArea(null)}
                 disabled={Boolean(togglingId)}
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={async () => {
                   const target = deactivatingArea;
@@ -418,10 +419,10 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                 className="flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
               >
                 {togglingId === deactivatingArea.id && (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                 )}
                 <span>Deactivate</span>
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>
@@ -454,7 +455,7 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Area / Ward Name *
                 </label>
-                <input
+                <CneInput
                   type="text"
                   required
                   placeholder="e.g. 248A(IPD)-(Vascular Surgery)"
@@ -465,20 +466,20 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
               </div>
 
               <div className="flex items-center justify-end pt-2">
-                <button
+                <CneButton
                   type="submit"
                   disabled={isSubmitting}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                       <span>Adding Area...</span>
                     </>
                   ) : (
                     <span>Save Area</span>
                   )}
-                </button>
+                </CneButton>
               </div>
             </form>
           </div>

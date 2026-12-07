@@ -1,3 +1,4 @@
+import { CneButton, CneEmptyState, CneInput, CneSpinner, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { Images as PageImagesIcon } from 'lucide-react';
 import { getIndiaTodayIsoDate, formatCneDateDisplay } from '../utils';
@@ -137,31 +138,31 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
       <div className="space-y-2">
         <PageHeader title="Class Photos" icon={<PageImagesIcon className="h-3.5 w-3.5"/>} endIcon={<PageImagesIcon className="h-5 w-5"/>} subtitle="Photo gallery documenting simulation workshops, clinical skills stations, and academic forums."/>
         {isAdmin && (
-          <button
+          <CneButton
             id="btn-upload-gallery-image"
             onClick={() => setIsUploadOpen(true)}
             className="flex items-center gap-1.5 px-4 py-2.5 bg-teal-700 text-white rounded-xl text-xs font-bold hover:bg-teal-800 transition-colors cursor-pointer"
           >
             <PlusCircle className="w-4 h-4 text-emerald-400" />
             <span>Upload Activity Photo</span>
-          </button>
+          </CneButton>
         )}
       </div>
 
       {/* Grid */}
       {loading ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-          <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+          <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
           <span className="text-xs font-medium">Loading data</span>
         </div>
       ) : items.length === 0 ? (
-        <div className="py-16 text-center bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
+        <CneEmptyState className="py-16 text-center bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
           <Images className="w-8 h-8 text-slate-400 mx-auto" />
           <h3 className="text-sm font-bold text-slate-800">No activity photos yet</h3>
           <p className="text-xs text-slate-500">
             {isAdmin ? 'Click "Upload Activity Photo" to publish workshop pictures.' : 'Photos will appear here once uploaded by the CNE In-charge.'}
           </p>
-        </div>
+        </CneEmptyState>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
           {items.map((item) => (
@@ -317,7 +318,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Photo Title / Activity Name *
                 </label>
-                <input
+                <CneInput
                   type="text"
                   required
                   placeholder="e.g. PICU Resuscitation Skills Station"
@@ -331,7 +332,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Activity Date *
                 </label>
-                <input
+                <CneInput
                   type="date"
                   required
                   value={newDate}
@@ -354,22 +355,22 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               </div>
 
               </div>
-              <div className="shrink-0 bg-white flex flex-wrap items-center justify-end gap-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200">
-                <button
+              <CneToolbar className="shrink-0 bg-white flex flex-wrap items-center justify-end gap-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200">
+                <CneButton
                   type="submit"
                   disabled={isSubmitting || !previewImage}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                       <span>Uploading to Drive...</span>
                     </>
                   ) : (
                     <span>Save & Publish</span>
                   )}
-                </button>
-              </div>
+                </CneButton>
+              </CneToolbar>
             </form>
           </div>
         </div>
@@ -389,15 +390,15 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setDeletingPhotoId(null)}
                 disabled={isDeleting}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={() => handleDeletePhoto(deletingPhotoId)}
                 disabled={isDeleting}
@@ -405,13 +406,13 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               >
                 {isDeleting ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
                   <span>Delete Photo</span>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>

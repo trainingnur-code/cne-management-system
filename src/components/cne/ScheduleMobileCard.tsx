@@ -1,3 +1,4 @@
+import { CneStatusBadge, CneToolbar } from '../common/CneUi';
 import React from 'react';
 import { Lock, MapPin, Calendar, Users } from 'lucide-react';
 import { CNERecord, SessionUser } from '../../types';
@@ -48,7 +49,7 @@ export const ScheduleMobileCard: React.FC<ScheduleMobileCardProps> = React.memo(
       className="cne-mobile-schedule-card min-w-0 p-3 border rounded-xl cursor-pointer space-y-2.5"
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <CneToolbar className="flex min-w-0 flex-wrap items-center gap-1.5">
           <span
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider inline-flex items-center gap-1 ${getCneTypeBadgeClass(item.cneType)}`}
           >
@@ -59,8 +60,8 @@ export const ScheduleMobileCard: React.FC<ScheduleMobileCardProps> = React.memo(
               #{item.cneId}
             </span>
           )}
-        </div>
-        <span
+        </CneToolbar>
+        <CneStatusBadge
           className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
             isCompleted
               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -70,7 +71,7 @@ export const ScheduleMobileCard: React.FC<ScheduleMobileCardProps> = React.memo(
           }`}
         >
           {isCompleted ? 'Completed' : isCanceled ? 'Canceled' : 'Scheduled'}
-        </span>
+        </CneStatusBadge>
       </div>
 
       <div>
@@ -85,7 +86,7 @@ export const ScheduleMobileCard: React.FC<ScheduleMobileCardProps> = React.memo(
       </div>
 
       <div className="cne-mobile-schedule-meta space-y-1.5 text-xs text-slate-600 pt-2 border-t">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <CneToolbar className="flex min-w-0 flex-wrap items-center gap-1.5">
           <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-slate-800">{item.area || '—'}</span>
           {isAreaIncharge && isCneAuthorized(user, item.area, item.cneType) && (
@@ -93,23 +94,23 @@ export const ScheduleMobileCard: React.FC<ScheduleMobileCardProps> = React.memo(
               Your Ward
             </span>
           )}
-        </div>
+        </CneToolbar>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <CneToolbar className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="min-w-0 break-words [overflow-wrap:anywhere] font-medium text-slate-800">{formatCneDateTimeDisplay(item.date, item.toDate)}</span>
-        </div>
+        </CneToolbar>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <CneToolbar className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Users className="w-3.5 h-3.5 text-teal-600 shrink-0" />
           <span className="font-semibold text-teal-800">{item.participantCount ?? 0} confirmed participants</span>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        </CneToolbar>
+        <CneToolbar className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <span className="min-w-0 break-words [overflow-wrap:anywhere]" title={rpDisplay}>
             <strong className="text-slate-700 font-semibold">RP:</strong> {rpDisplay}
           </span>
-        </div>
+        </CneToolbar>
       </div>
     </div>
   );

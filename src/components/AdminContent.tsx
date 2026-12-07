@@ -1,3 +1,4 @@
+import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneTableShell, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { FileText as PageContentIcon } from 'lucide-react';
 import { getIndiaTodayIsoDate, newestNewsFirst, formatCneDateDisplay } from '../utils';
@@ -546,7 +547,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
       {/* Header */}
       <div className="space-y-2">
         <PageHeader title="Admin Content" icon={<PageContentIcon className="h-3.5 w-3.5"/>} endIcon={<PageContentIcon className="h-5 w-5"/>} subtitle="Institutional Portal CMS · Manage homepage content, circulars, links and workshop photos."/>
-        <div className="flex flex-wrap items-center gap-3">
+        <CneToolbar className="flex flex-wrap items-center gap-3">
           {/* Verify / Initialize CNE Sheets (Admin Only) */}
           <VerifySheetsButton user={user} />
 
@@ -630,7 +631,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
           <button type="button" onClick={() => setActiveTab('kayakalp')} role="tab" aria-selected={activeTab === 'kayakalp'} aria-controls="admin-section-kayakalp"
             className={`px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap rounded-lg transition-colors ${activeTab === 'kayakalp' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}>Kayakalp Modules</button>
         </div>
-      </div>
+      </CneToolbar>
       </div>
 
       {/* ========================================================= */}
@@ -642,10 +643,10 @@ export const AdminContent: React.FC<AdminContentProps> = ({
       {activeTab === 'kayakalp' && <section id="admin-section-kayakalp" role="tabpanel"><Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Loading Kayakalp module editor…</p>}><AdminKayakalpModules user={user} /></Suspense></section>}
       {activeTab === 'news' && (
         <div id="admin-section-news" role="tabpanel" className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <CneCard className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
+              <CneInput
                 type="text"
                 placeholder="Search circulars by title or category..."
                 value={newsSearch}
@@ -656,28 +657,28 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
             <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
               
-              <button
+              <CneButton
                 type="button"
                 onClick={openAddNews}
                 className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs"
               >
                 <PlusCircle className="w-4 h-4 text-emerald-400" />
                 <span>Publish New Circular</span>
-              </button>
+              </CneButton>
             </div>
-          </div>
+          </CneCard>
 
           {/* News Table */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             {newsLoading ? (
               <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-                <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+                <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
                 <span className="text-xs font-medium">Loading data</span>
               </div>
             ) : filteredNews.length === 0 ? (
               <div className="py-16 text-center text-xs text-slate-400">No circulars posted yet.</div>
             ) : (
-              <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain" role="region" tabIndex={0} aria-label="Admin content records">
+              <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain" role="region" tabIndex={0} aria-label="Admin content records">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px]">
@@ -739,9 +740,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </CneTableShell>
             )}
-          </div>
+          </CneCard>
         </div>
       )}
 
@@ -760,25 +761,25 @@ export const AdminContent: React.FC<AdminContentProps> = ({
           <form onSubmit={handleSaveDesk} className="space-y-5 text-xs">
             {(['coordinatorPeople', 'members'] as const).map((section) => (
               <div key={section} className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <CneToolbar className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wide text-slate-800">
                       {section === 'coordinatorPeople' ? 'CNE Coordinators' : 'CNE Members'}
                     </h3>
                     <p className="text-[11px] text-slate-500">Each person has an editable name and designation.</p>
                   </div>
-                  <button type="button" disabled={deskSaving || deskForm[section].length >= (section === 'coordinatorPeople' ? 20 : 100)}
+                  <CneButton type="button" disabled={deskSaving || deskForm[section].length >= (section === 'coordinatorPeople' ? 20 : 100)}
                     onClick={() => setDeskForm(prev => ({ ...prev, [section]: [...prev[section], { name: '', designation: '' }] }))}
                     className="inline-flex items-center gap-1 px-3 py-2 bg-teal-50 text-teal-800 border border-teal-200 rounded-lg font-semibold disabled:opacity-50">
                     <PlusCircle className="w-3.5 h-3.5" /> Add {section === 'coordinatorPeople' ? 'Coordinator' : 'Member'}
-                  </button>
-                </div>
+                  </CneButton>
+                </CneToolbar>
                 <div className="space-y-2">
                   {deskForm[section].map((person, index) => (
                     <div key={`${section}-${index}`} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-end rounded-xl border border-slate-200 p-2.5 bg-slate-50">
                       <label className="min-w-0 font-semibold text-slate-700">
                         Name
-                        <input required maxLength={120} type="text" value={person.name} placeholder="Full name"
+                        <CneInput required maxLength={120} type="text" value={person.name} placeholder="Full name"
                           onChange={e => setDeskForm(prev => ({ ...prev,
                             [section]: prev[section].map((p, i) => i === index ? { ...p, name: e.target.value } : p)
                           }))}
@@ -786,7 +787,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                       </label>
                       <label className="min-w-0 font-semibold text-slate-700">
                         Designation
-                        <input required maxLength={150} type="text" value={person.designation} placeholder="Designation"
+                        <CneInput required maxLength={150} type="text" value={person.designation} placeholder="Designation"
                           onChange={e => setDeskForm(prev => ({ ...prev,
                             [section]: prev[section].map((p, i) => i === index ? { ...p, designation: e.target.value } : p)
                           }))}
@@ -807,17 +808,17 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">Coordinator Email *</label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input type="email" required maxLength={200} value={deskForm.email}
+                <CneInput type="email" required maxLength={200} value={deskForm.email}
                   onChange={e => setDeskForm(prev => ({ ...prev, email: e.target.value }))}
                   placeholder="training.nur@aiimsrishikesh.edu.in"
                   className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs" />
               </div>
             </div>
             <div className="pt-2 flex justify-end border-t border-slate-100">
-              <button type="submit" disabled={deskSaving || deskLoading || deskForm.coordinatorPeople.length === 0}
+              <CneButton type="submit" disabled={deskSaving || deskLoading || deskForm.coordinatorPeople.length === 0}
                 className="flex items-center gap-1.5 px-5 py-2.5 bg-slate-900 text-white rounded-xl font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer shadow-xs">
-                {deskSaving ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving CNE Desk...</> : <><Check className="w-4 h-4 text-emerald-400" /> Save CNE Desk</>}
-              </button>
+                {deskSaving ? <><CneSpinner className="w-3.5 h-3.5 animate-spin" /> Saving CNE Desk...</> : <><Check className="w-4 h-4 text-emerald-400" /> Save CNE Desk</>}
+              </CneButton>
             </div>
           </form>
         </div>
@@ -828,7 +829,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
       {/* ========================================================= */}
       {activeTab === 'links' && (
         <div id="admin-section-links" role="tabpanel" className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3">
+          <CneCard className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Institutional Quick Links</h2>
               <p className="text-xs text-slate-500">Configure portal links and external guidelines</p>
@@ -836,27 +837,27 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
             <div className="flex items-center gap-2">
               
-              <button
+              <CneButton
                 type="button"
                 onClick={openAddLink}
                 className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs"
               >
                 <PlusCircle className="w-4 h-4 text-emerald-400" />
                 <span>Add Quick Link</span>
-              </button>
+              </CneButton>
             </div>
-          </div>
+          </CneCard>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
             {linksLoading ? (
               <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-                <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+                <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
                 <span className="text-xs font-medium">Loading data</span>
               </div>
             ) : linksList.length === 0 ? (
               <div className="py-16 text-center text-xs text-slate-400">No quick links configured.</div>
             ) : (
-              <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain" role="region" tabIndex={0} aria-label="Admin content records">
+              <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain" role="region" tabIndex={0} aria-label="Admin content records">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[11px]">
@@ -914,9 +915,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </CneTableShell>
             )}
-          </div>
+          </CneCard>
         </div>
       )}
 
@@ -925,7 +926,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
       {/* ========================================================= */}
       {activeTab === 'moments' && (
         <div id="admin-section-moments" role="tabpanel" className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3">
+          <CneCard className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Training Moments & Class Photos</h2>
               <p className="text-xs text-slate-500">Document clinical simulation drills and workshops</p>
@@ -933,21 +934,21 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
             <div className="flex items-center gap-2">
               
-              <button
+              <CneButton
                 type="button"
                 onClick={openUploadPhoto}
                 className="flex items-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer shadow-xs"
               >
                 <PlusCircle className="w-4 h-4 text-emerald-400" />
                 <span>Upload Activity Photo</span>
-              </button>
+              </CneButton>
             </div>
-          </div>
+          </CneCard>
 
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden p-4">
+          <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden p-4">
             {galleryLoading ? (
               <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-                <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+                <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
                 <span className="text-xs font-medium">Loading data</span>
               </div>
             ) : galleryList.length === 0 ? (
@@ -1006,7 +1007,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 ))}
               </div>
             )}
-          </div>
+          </CneCard>
         </div>
       )}
 
@@ -1045,7 +1046,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Circular Title *
                 </label>
-                <input
+                <CneInput
                   type="text"
                   required
                   placeholder="e.g. Schedule for Basic Life Support Simulation Workshop"
@@ -1060,7 +1061,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Date *
                   </label>
-                  <input
+                  <CneInput
                     type="date"
                     required
                     value={newsForm.date}
@@ -1073,7 +1074,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Category *
                   </label>
-                  <select
+                  <CneSelect
                     value={newsForm.category}
                     onChange={(e) => setNewsForm({ ...newsForm, category: e.target.value as any })}
                     className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
@@ -1084,7 +1085,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                     <option value="Training">Training</option>
                     <option value="Conference">Conference</option>
                     <option value="Update">Update</option>
-                  </select>
+                  </CneSelect>
                 </div>
               </div>
 
@@ -1119,7 +1120,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Venue (Optional)
                   </label>
-                  <input
+                  <CneInput
                     type="text"
                     placeholder="e.g. Auditorium Hall / Skills Lab"
                     value={newsForm.venue}
@@ -1132,7 +1133,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Speaker / Faculty (Optional)
                   </label>
-                  <input
+                  <CneInput
                     type="text"
                     placeholder="e.g. Dr. A. Sharma"
                     value={newsForm.speaker}
@@ -1156,22 +1157,22 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </div>
 
               </div>
-              <div className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
-                <button
+              <CneToolbar className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
+                <CneButton
                   type="submit"
                   disabled={newsSubmitting}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {newsSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                       <span>{editingNews ? 'Updating...' : 'Publishing...'}</span>
                     </>
                   ) : (
                     <span>{editingNews ? 'Save Changes' : 'Publish Circular'}</span>
                   )}
-                </button>
-              </div>
+                </CneButton>
+              </CneToolbar>
             </form>
           </div>
         </div>
@@ -1191,15 +1192,15 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setDeletingNewsId(null)}
                 disabled={newsSubmitting}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={() => handleDeleteNews(deletingNewsId)}
                 disabled={newsSubmitting}
@@ -1207,13 +1208,13 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               >
                 {newsSubmitting ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
                   <span>Delete Circular</span>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>
@@ -1250,7 +1251,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Link Title *
                 </label>
-                <input
+                <CneInput
                   type="text"
                   required
                   placeholder="e.g. AIIMS Rishikesh Nursing Manual"
@@ -1264,7 +1265,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Short Description
                 </label>
-                <input
+                <CneInput
                   type="text"
                   placeholder="e.g. Official clinical guidelines & standard protocols"
                   value={linkForm.description}
@@ -1278,7 +1279,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Icon
                   </label>
-                  <select
+                  <CneSelect
                     value={linkForm.iconName}
                     onChange={(e) => setLinkForm({ ...linkForm, iconName: e.target.value })}
                     className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs"
@@ -1292,14 +1293,14 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                     <option value="FileDown">FileDown</option>
                     <option value="Info">Info</option>
                     <option value="GraduationCap">GraduationCap</option>
-                  </select>
+                  </CneSelect>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Badge Tag (Optional)
                   </label>
-                  <input
+                  <CneInput
                     type="text"
                     placeholder="e.g. PDF / Portal / External"
                     value={linkForm.badge}
@@ -1313,7 +1314,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Target Destination URL or Navigation View *
                 </label>
-                <input
+                <CneInput
                   type="text"
                   required
                   placeholder="e.g. https://aiimsrishikesh.edu.in or calendar"
@@ -1324,22 +1325,22 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </div>
 
               </div>
-              <div className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
-                <button
+              <CneToolbar className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
+                <CneButton
                   type="submit"
                   disabled={linkSubmitting}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {linkSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                       <span>Saving...</span>
                     </>
                   ) : (
                     <span>{editingLink ? 'Save Changes' : 'Add Link'}</span>
                   )}
-                </button>
-              </div>
+                </CneButton>
+              </CneToolbar>
             </form>
           </div>
         </div>
@@ -1359,15 +1360,15 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setDeletingLinkId(null)}
                 disabled={linkSubmitting}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={() => handleDeleteLink(deletingLinkId)}
                 disabled={linkSubmitting}
@@ -1375,13 +1376,13 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               >
                 {linkSubmitting ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
                   <span>Delete Link</span>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>
@@ -1444,7 +1445,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Activity Title / Workshop Station *
                 </label>
-                <input
+                <CneInput
                   type="text"
                   required
                   placeholder="e.g. ICU Mechanical Ventilation Skills Station"
@@ -1458,7 +1459,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Activity Date *
                 </label>
-                <input
+                <CneInput
                   type="date"
                   required
                   value={photoForm.date}
@@ -1481,22 +1482,22 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </div>
 
               </div>
-              <div className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
-                <button
+              <CneToolbar className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
+                <CneButton
                   type="submit"
                   disabled={photoSubmitting || (!editingPhoto && !previewImage)}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {photoSubmitting ? (
                     <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      <CneSpinner className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                       <span>{editingPhoto ? 'Saving...' : 'Uploading...'}</span>
                     </>
                   ) : (
                     <span>{editingPhoto ? 'Save Changes' : 'Save & Publish'}</span>
                   )}
-                </button>
-              </div>
+                </CneButton>
+              </CneToolbar>
             </form>
           </div>
         </div>
@@ -1516,15 +1517,15 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setDeletingPhotoId(null)}
                 disabled={photoSubmitting}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={() => handleDeletePhoto(deletingPhotoId)}
                 disabled={photoSubmitting}
@@ -1532,13 +1533,13 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               >
                 {photoSubmitting ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
                   <span>Delete Photo</span>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>

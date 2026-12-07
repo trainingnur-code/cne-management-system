@@ -261,13 +261,19 @@ export interface WardLevelCneOutcomeRow {
 
 export interface CNEActivityProgress {
   cneId: string;
-  materialStatus: 'Added' | 'Not Added';
-  questionsStatus: 'Generated' | 'Not Generated';
-  finalizedQuestionsCount?: number;
+  progressVersion?: 2;
+  checkedAt?: string;
+  lifecycleStatus?: 'Scheduled' | 'Completed' | 'Canceled';
+  materialStatus: 'Added' | 'Not Added' | 'Unavailable';
+  questionsStatus: 'Generated' | 'Not Generated' | 'Correction Required' | 'Unavailable';
+  finalizedQuestionsCount?: number | null;
   requiredQuestionsCount?: number;
-  qrStatus: 'Generated' | 'Not Generated';
+  maximumQuestionsCount?: number;
+  qrStatus: 'Generated' | 'Not Generated' | 'Unavailable';
   participantsCount: number;
-  postTestStatus: 'Available' | 'Not Available' | 'Completed';
+  postTestCompletedCount?: number;
+  postTestEligibleCount?: number | null;
+  postTestStatus: 'Available' | 'Not Available' | 'Completed' | 'Closed' | 'Not Recorded' | 'Unavailable';
   finalizationStatus: 'Finalized' | 'Not Finalized';
 }
 

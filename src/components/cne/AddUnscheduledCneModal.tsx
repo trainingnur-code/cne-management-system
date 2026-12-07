@@ -1,3 +1,4 @@
+import { CneButton, CneInput, CneModalShell, CneSelect, CneSpinner, CneStatusBadge } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
@@ -386,7 +387,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+      <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-amber-50/60">
           <div className="flex items-center gap-3">
@@ -398,9 +399,9 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                 <h3 className="text-base font-bold text-slate-900">
                   Record Unscheduled CNE
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300">
+                <CneStatusBadge className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300">
                   Completed / Ad-Hoc
-                </span>
+                </CneStatusBadge>
               </div>
               <p className="text-xs text-slate-600">
                 Log a completed skills session, unscheduled emergency drill, or past workshop with full attendance directly into CNE Schedule
@@ -436,7 +437,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   <label htmlFor="unscheduled-cne-type" className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     CNE Type *
                   </label>
-                  <select
+                  <CneSelect
                     required
                     id="unscheduled-cne-type"
                     value={cneType}
@@ -446,7 +447,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     {RETROSPECTIVE_CNE_TYPES.map((type) => (
                       <option key={type} value={type}>{CNE_TYPE_CONFIG[type].label}</option>
                     ))}
-                  </select>
+                  </CneSelect>
                 </div>
 
                 {/* Topic */}
@@ -487,7 +488,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Mode of Teaching <span className="text-red-600">*</span>
                   </label>
-                  <select
+                  <CneSelect
                     required
                     value={modeOfTeaching}
                     onChange={(e) => setModeOfTeaching(e.target.value)}
@@ -499,7 +500,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     {teachingModes.map((mode) => (
                       <option key={`unscheduled-teaching-mode-${mode}`} value={mode}>{mode}</option>
                     ))}
-                  </select>
+                  </CneSelect>
                 </div>
 
                 <KayakalpModuleField id="unscheduled-kayakalp" modules={kayakalpModules}
@@ -560,7 +561,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                       </label>
                       <span className="text-[10px] text-indigo-600 font-semibold">Auto-calculated • Editable</span>
                     </div>
-                    <input
+                    <CneInput
                       type="text"
                       placeholder="01:00:00"
                       value={duration}
@@ -611,7 +612,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   <div className="flex justify-end">
                     <DropdownRetry error={resourcePersonsError} loading={isOfficersLoading} onRetry={() => { void retryResourcePersons(); }} label="Resource Persons" />
                   </div>
-                  <input
+                  <CneInput
                     type="text"
                     placeholder="Search instructor by name or ID..."
                     value={rpSearchQuery}
@@ -622,7 +623,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   {/* Filtered suggestions list */}
                   <div className="max-h-28 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100">
                     {isOfficersLoading ? (
-                      <div className="p-3 text-center text-slate-500 flex items-center justify-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" />Loading Resource Persons...</div>
+                      <div className="p-3 text-center text-slate-500 flex items-center justify-center gap-2"><CneSpinner className="w-3.5 h-3.5 animate-spin" />Loading Resource Persons...</div>
                     ) : resourcePersonsError ? (
                       <span className="p-2 text-xs text-slate-500">Internal faculty unavailable; external entry remains available.</span>
                     ) : filteredRpOfficers.length === 0 ? (
@@ -652,20 +653,20 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                       External Resource Person (Outside Hospital)
                     </label>
                     <div className="flex gap-2">
-                      <input
+                      <CneInput
                         type="text"
                         placeholder="Guest speaker name..."
                         value={externalRpInput}
                         onChange={(e) => setExternalRpInput(e.target.value)}
                         className="flex-1 p-2 bg-white border border-slate-300 rounded-lg text-xs"
                       />
-                      <button
+                      <CneButton
                         type="button"
                         onClick={handleAddExternalRp}
                         className="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-semibold hover:bg-slate-700"
                       >
                         + Add
-                      </button>
+                      </CneButton>
                     </div>
                     {externalRpList.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5">
@@ -697,9 +698,9 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     <Users className="w-3.5 h-3.5 text-emerald-600" />
                     <span>3. Attended Participants <span className="text-red-600">*</span></span>
                   </h4>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                  <CneStatusBadge className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
                     {selectedStaffIds.length + externalStaffList.length} Attendees
-                  </span>
+                  </CneStatusBadge>
                 </div>
 
                 <p className="text-[11px] text-slate-500">
@@ -731,7 +732,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                 )}
 
                 {/* Search internal staff */}
-                <input
+                <CneInput
                   type="text"
                   placeholder="Search staff to add as attendees..."
                   value={staffSearchQuery}
@@ -771,20 +772,20 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     External / Visiting Attendees
                   </label>
                   <div className="flex gap-2">
-                    <input
+                    <CneInput
                       type="text"
                       placeholder="External attendee name..."
                       value={externalStaffInput}
                       onChange={(e) => setExternalStaffInput(e.target.value)}
                       className="flex-1 p-2 bg-white border border-slate-300 rounded-lg text-xs"
                     />
-                    <button
+                    <CneButton
                       type="button"
                       onClick={handleAddExternalStaff}
                       className="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-semibold hover:bg-slate-700"
                     >
                       + Add
-                    </button>
+                    </CneButton>
                   </div>
                   {externalStaffList.length > 0 && (
                     <div className="flex flex-wrap gap-1 mt-1.5">
@@ -818,16 +819,16 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
             </div>
 
             <div className="flex items-center gap-3">
-              <button
+              <CneButton
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
               >
                 Cancel
-              </button>
+              </CneButton>
 
-              <button
+              <CneButton
                 type="submit"
                 id="btn-submit-unscheduled-cne"
                 disabled={isSubmitting}
@@ -835,7 +836,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <CneSpinner className="w-4 h-4 animate-spin" />
                     <span>Recording CNE...</span>
                   </>
                 ) : (
@@ -844,11 +845,11 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     <span>Record &amp; Finalize CNE</span>
                   </>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </form>
-      </div>
+      </CneModalShell>
     </div>
   );
 };

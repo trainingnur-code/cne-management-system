@@ -28,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { readAppsScriptSource } from './apps-script-source.cjs';
+import { readUiStyleSource } from './ui-style-source.cjs';
 const reportUiSources=(root)=>['src/components/AdminReports.tsx',...['reportShared.tsx','chartModel.ts','MultiSelect.tsx','ReportDetailModal.tsx','ReportsOverview.tsx','ExplorerChart.tsx','ExplorerTable.tsx','ReportExplorer.tsx','presentationPrivacy.ts'].map(f=>'src/components/reports/'+f)].map(f=>readFileSync(join(root,f),'utf8')).join('\n');
 
 
@@ -1005,11 +1006,12 @@ check('CNE edit preserves and displays saved internal Resource Persons', () => {
 });
 check('CNE progress has six independent cards including Finalize CNE', () => {
   const progress = get('src/components/cne/ProgressPanel.tsx');
-  assert.match(progress, /\{readyCount\} of 6 Ready/);
-  assert.match(progress, /readyCount \/ 6/);
-  assert.match(progress, /Stage 2: Post Test, Attendance and independent Finalization/);
-  assert.match(progress, /6\. Finalize CNE: independent lifecycle stage/);
-  assert.match(progress, /disabled=\{!canLifecycle \|\| isClosed \|\| !isParticipantsReady\}/);
+  for(const name of ['Material','Questions','QR Code','Post-Test','Attendance','Finalize CNE']) assert.ok(progress.includes("label:'"+name+"'"));
+  assert.match(progress, /cards.map\(card=><CneProgressCard/);
+  assert.match(progress, /Preparation is separate from finalization eligibility/);
+  assert.match(progress, /canFinalize=verified&&isScheduled&&!isClosed&&canLifecycle&&attendanceKnown&&attendance!>0/);
+  assert.match(progress, /grid-cols-2 sm:grid-cols-3/);
+  assert.ok(!progress.includes('of 6 Ready')&&!progress.includes('animate-pulse'));
 });
 check('Initial AI material failure retries only material check, not Gemini generation', () => {
   assert.match(ai,/retryAction: 'material-check'/);
@@ -2844,7 +2846,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-workflows.js",
     mode: "module",
     expectedChecks: 76,
-    sha256: "6a63a17a198ce7c27acb4c4e4e18220c39ed02305bc8b3f06c9ddd8204aacab4",
+    sha256: "13fb107ffb06b99dc621807a8f96a1df45ce0d59bfd8ff119af179ceb64d7163",
     source: `/**
  * CNE Business Workflows & Schema Verification Suite
  *
@@ -3201,7 +3203,7 @@ runTest('Unified CNE_Participants register merges attendance and post-test resul
   const helperStart=codeGs.indexOf('function cneParticipantHasConfirmedAttendance_(');
   const identityStart=codeGs.indexOf('function cneParticipantIdentity_(');
   assert.ok(helperStart>=0 && identityStart>=0, 'Unified attendance and identity helpers must exist');
-  vm.runInNewContext(codeGs.slice(helperStart,codeGs.indexOf('/** Attendance-only CNE progress lookup',helperStart)),context);
+  vm.runInNewContext(codeGs.slice(helperStart,codeGs.indexOf('/** Attendance and assessment-status CNE progress lookup',helperStart)),context);
   vm.runInNewContext(codeGs.slice(identityStart,codeGs.indexOf('function cneParticipantRows_(',identityStart)),context);
   vm.runInNewContext(source, context);
   const result = context.handleGetCNEParticipants({cneId:'CNE-X'}, {role:'ADMIN'});
@@ -4837,7 +4839,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "bd1d1d230ae3991618372ee2bc8e5d6a60c5cffda4767a3b5336c7e14f9919f1",
+    sha256: "2c12d98d208e5d1cbe62872dc5bfba68238cb2615d24b71d3099dd6def125ee6",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -6268,7 +6270,7 @@ runTest('Stage 4 frontend highlights circulars with accessible red NEW styling',
   const widget = fs.readFileSync('src/components/home/NewsCircularsWidget.tsx', 'utf8');
   const admin = fs.readFileSync('src/components/AdminContent.tsx', 'utf8');
   const desk = fs.readFileSync('src/components/home/CoordinatorDeskCard.tsx', 'utf8');
-  const css = fs.readFileSync('src/index.css', 'utf8');
+  const css = readUiStyleSource(process.cwd());
   // The old Sheet flag persists for compatibility; the user-facing label is NEW.
   assert.ok(widget.includes('news.blinkAttention') && !widget.includes('news.isImportant'));
   assert.ok(widget.includes('cne-news-new-badge') && widget.includes('>NEW</span>'));
@@ -9256,7 +9258,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
     expectedChecks: 40,
-    sha256: "6fb96ffe844c82c0f51bc56a623586b2bff09a11ceea586c61b51d5eb602a0dc",
+    sha256: "32d4976f46f97454cc3fad4fe338b5b6c2ba41b3b117d1ac370ae78b83e42304",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -9548,6 +9550,7 @@ function createFreshTestEnvironment() {
   // The two image/type columns were absent from the older 15-column fixture.
   cneSpreadsheet.getSheetByName('Post_Test_Questions').grid[0].push(
     'Question_Type','Image_Drive_File_ID');
+  cneSpreadsheet.getSheetByName('Post_Test_Questions').grid.slice(1).forEach(row=>row.push('TEXT',''));
 
   // 3. CNE Reference
   cneSpreadsheet.addSheet('Material_List', [
@@ -9937,8 +9940,82 @@ runTest('CNE Activity Progress counts, statuses, and calculations remain accurat
     adminSession
   );
   assert.strictEqual(res2.success, true);
-  assert.strictEqual(res2.data.postTestStatus, 'Completed', 'Post-test must be "Completed" for completed CNE');
+  assert.strictEqual(res2.data.postTestStatus, 'Not Recorded', 'Completed session is not evidence of a Post-Test');
+  assert.strictEqual(res2.data.postTestCompletedCount,0);
+  assert.strictEqual(res2.data.postTestEligibleCount,null);
+  assert.strictEqual(data1.postTestCompletedCount,2);
+  assert.strictEqual(data1.postTestEligibleCount,3);
   assert.strictEqual(res2.data.finalizationStatus, 'Finalized', 'Finalization must be "Finalized" for completed CNE');
+});
+
+runTest('ZIP31 progress lifecycle, evidence, read cost and error states', () => {
+  const env=createFreshTestEnvironment(), gas=env.sandbox;
+  const admin={employeeId:'EMP-ADM-001',role:'ADMIN'};
+  const staff={employeeId:'EMP-STF-001',role:'STAFF'};
+  const id='CNE-2026-PERF1';
+  const read=(fresh=true,user=admin)=>gas.handleGetCNEActivityProgress({cneId:id,forceFresh:fresh},user);
+  const baselineRecord=gas.getCNEScheduleRecord(id);
+  const allSheets=Object.values(env.cneSpreadsheet.sheets);
+  const reset=()=>allSheets.forEach(sh=>sh.resetReadOps());
+  const calls=()=>Object.fromEntries(allSheets.map(sh=>[sh.name,sh.readOps.length]));
+  reset();const first=read();assert.strictEqual(first.success,true);const cold=calls();
+  assert.strictEqual(first.data.postTestCompletedCount,2);assert.strictEqual(first.data.postTestEligibleCount,3);
+  assert.strictEqual(first.data.lifecycleStatus,'Scheduled');assert.ok(Date.parse(first.data.checkedAt)>0);
+  assert.ok(!JSON.stringify(first.data).includes('John Doe')&&!JSON.stringify(first.data).includes('QR-TOKEN'));
+  reset();const hit=read(false,staff);assert.strictEqual(hit._cached,true);assert.strictEqual(hit.data.checkedAt,first.data.checkedAt);const warm=calls();
+  assert.strictEqual(warm.CNE_Participants,0);assert.strictEqual(warm.Post_Test_Questions,0);
+  reset();assert.strictEqual(read().success,true);const forced=calls();
+  assert.deepStrictEqual(forced,cold);
+  const part=env.participantsSheet, names=part.grid[0];
+  assert.ok(part.readOps.some(op=>op.row>=2&&op.col<=names.indexOf('Post_Test_Status')+1&&op.col+op.numCols>names.indexOf('Post_Test_Status')+1));
+  for(const name of ['Post_Test_Answers_JSON','Post_Test_Questions_JSON','Post_Test_Score','Post_Test_Total','Post_Test_Percentage']) {
+    const col=names.indexOf(name)+1;
+    assert.ok(!part.readOps.some(op=>op.row>=2&&op.col<=col&&op.col+op.numCols>col),name+' must not be read');
+  }
+  assert.strictEqual(part.getDataRangeCount,0);
+  const ordered=part.grid.map(row=>row.slice());
+  const order=names.map((_,i)=>i).filter(i=>i!==names.indexOf('Post_Test_Status'));
+  order.push(names.indexOf('Post_Test_Status'));
+  part.grid=ordered.map(row=>order.map(i=>row[i]));reset();
+  const shuffled=read();assert.strictEqual(shuffled.data.participantsCount,3);assert.strictEqual(shuffled.data.postTestCompletedCount,2);
+  const shuffledReads=calls().CNE_Participants;
+  const shuffledNames=part.grid[0];
+  assert.ok(!part.readOps.some(op=>op.row>=2&&['Post_Test_Answers_JSON','Post_Test_Questions_JSON'].some(name=>op.col<=shuffledNames.indexOf(name)+1&&op.col+op.numCols>shuffledNames.indexOf(name)+1)));
+  part.grid=ordered;
+  gas.putToScriptCache('cne_activity_'+id,{postTestStatus:'Completed'},10);
+  const legacy=read(false);assert.strictEqual(legacy.data.progressVersion,2);assert.notEqual(legacy._cached,true);
+  gas.getCNEScheduleRecord=()=>({...baselineRecord,status:'Completed'});
+  const closedFresh=read(false);assert.strictEqual(closedFresh.data.lifecycleStatus,'Completed');assert.notEqual(closedFresh._cached,true);
+  gas.getCNEScheduleRecord=()=>baselineRecord;
+  const manual=part.grid[3].slice();manual[0]='DUP';manual[2]=part.grid[1][2];manual[8]='NOT_TAKEN';part.appendRow(manual);
+  const registration=manual.slice();registration[0]='REG';registration[2]='REGISTERED-ONLY';registration[6]='REGISTERED';registration[8]='COMPLETED';part.appendRow(registration);
+  assert.strictEqual(read().data.participantsCount,3);assert.strictEqual(read().data.postTestCompletedCount,2);
+  let cases=0;
+  for(const cneType of Object.keys(gas.CNE_TYPE_CONFIG)) for(const status of ['Scheduled','Completed','Canceled']) {
+    gas.getCNEScheduleRecord=()=>({...baselineRecord,cneType,status});
+    const result=read(true,staff);assert.strictEqual(result.success,true);assert.strictEqual(result.data.lifecycleStatus,status);
+    assert.strictEqual(result.data.finalizationStatus,status==='Completed'?'Finalized':'Not Finalized');
+    assert.strictEqual(result.data.postTestCompletedCount,2);
+    assert.strictEqual(result.data.postTestStatus,status==='Scheduled'?'Available':'Closed');
+    assert.strictEqual(result.data.postTestEligibleCount,status==='Canceled'?null:3);cases++;
+  }
+  gas.getCNEScheduleRecord=()=>({...baselineRecord,status:'Scheduled'});
+  const questions=env.questionsSheet, original=questions.grid.map(row=>row.slice());
+  const q=original[1].slice();
+  for(let i=0;i<6;i++){const row=q.slice();row[1]='MORE-'+i;questions.appendRow(row);}
+  let res=read().data;assert.strictEqual(res.finalizedQuestionsCount,11);assert.strictEqual(res.questionsStatus,'Correction Required');assert.strictEqual(res.postTestEligibleCount,null);
+  questions.grid=original.map(row=>row.slice());questions.appendRow(q);
+  assert.strictEqual(read().data.questionsStatus,'Correction Required','duplicate finalized question');
+  questions.grid=original.map(row=>row.slice());questions.grid[1][7]='INVALID';
+  assert.strictEqual(read().data.questionsStatus,'Correction Required');
+  questions.grid=original.map(row=>row.slice());questions.grid[1][9]='NO';
+  res=read().data;assert.strictEqual(res.finalizedQuestionsCount,4);assert.strictEqual(res.questionsStatus,'Not Generated');
+  questions.grid=original;
+  gas.getQuestionsSheet=()=>{throw Error('fixture question failure');};gas.findActiveQrTokenForCne_=()=>{throw Error('fixture QR failure');};
+  const getSheet=gas.getOrCreateSheet;gas.getOrCreateSheet=(name)=>{if(name==='Material_List')throw Error('fixture material failure');return getSheet(name);};
+  res=read().data;assert.strictEqual(res.materialStatus,'Unavailable');assert.strictEqual(res.questionsStatus,'Unavailable');assert.strictEqual(res.finalizedQuestionsCount,null);assert.strictEqual(res.qrStatus,'Unavailable');assert.strictEqual(res.postTestCompletedCount,2);assert.strictEqual(res.postTestEligibleCount,null);
+  gas.cneParticipantAttendanceRows_=()=>{throw Error('fixture participant failure');};assert.strictEqual(read().errorCode,'PARTICIPANT_REGISTER_ERROR');
+  console.log('ZIP31_PROGRESS '+JSON.stringify({lifecycleCases:cases,confirmed:3,submissions:2,coldReads:cold,warmReads:warm,forcedReads:forced,shuffledReads,answerReads:0,oldShapeRejected:true,staleLifecycleRejected:true,partialFailuresExplicit:true}));
 });
 
 // -----------------------------------------------------------------------------
@@ -10934,6 +11011,7 @@ function runSuite(suite) {
   // fileURLToPath(import.meta.url) still resolves to this project's root.
   const source = suite.mode === 'module'
     ? `import __cneBackendSource from ${JSON.stringify(pathToFileURL(join(SCRIPT_DIR, 'apps-script-source.cjs')).href)};\nconst { readAppsScriptSource } = __cneBackendSource;\n` +
+      `import __cneUiStyleSource from ${JSON.stringify(pathToFileURL(join(SCRIPT_DIR, 'ui-style-source.cjs')).href)};\nconst { readUiStyleSource } = __cneUiStyleSource;\n` +
       `const __CNE_SUITE_IMPORT_META_URL = ${JSON.stringify(SCRIPT_URL)};\n` +
       suite.source.replaceAll('import.meta.url', '__CNE_SUITE_IMPORT_META_URL')
     : `const { readAppsScriptSource } = require(${JSON.stringify(join(SCRIPT_DIR, 'apps-script-source.cjs'))});\n` +
@@ -12618,7 +12696,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   check('Reports: compact filter controls retain dates, search, generate and print', () => {
     for (const token of ['<FilterBarShell title="Reports & Statistics"', 'id="cne-report-from"', 'id="cne-report-to"',
       'value={draft.fromDate}', 'value={draft.toDate}',
-      'onClick={validateAndApply}', 'Retrieve Data']) {
+      'onClick={validateAndApply}', 'Load Report']) {
       if (!reports.includes(token)) throw Error('Report filter control missing: '+token);
     }
     const printSource=readFileSync(join(ROOT_DIR,'src/services/reportExports.ts'),'utf8');
@@ -13979,7 +14057,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   verifySchedule('Page-level retry is shown below an error and uses the fresh authenticated API', () => {
     assert(scheduleSource.includes('loadError ? ('));
     assert(scheduleSource.includes('onClick={() => void loadData(true)} disabled={loading}'));
-    assert(scheduleSource.includes('Retry</button>'));
+    assert(scheduleSource.includes('Retry</CneButton>'));
     assert(scheduleSource.includes("setLoadError(e?.message || 'Unable to load CNE Schedule.')"));
   });
   verifySchedule('Local Schedule status/date/search filters preserve former descending order before pagination', () => {
@@ -14473,13 +14551,13 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const handler = gas.slice(start, end);
   const schedule = readFileSync(join(ROOT_DIR, 'src/components/CNESchedule.tsx'), 'utf8');
   const details = readFileSync(join(ROOT_DIR, 'src/components/cne/CneDetailsModal.tsx'), 'utf8');
-  function buildCompletedHarness(status='Completed', freshRole='ADMIN') {
+  function buildCompletedHarness(status='Completed', freshRole='ADMIN', type='CENTRAL', moduleName='') {
     const headers = ['CNE_ID','Topic','Area','From_Date','To_Date','Duration',
       'Internal_Resource_Person_IDs','Mode_of_Teaching','Description','Admin_Remarks','Status','CNE_Type',
-      'Internal_Participants','Participating_Wards'];
+      'Internal_Participants','Participating_Wards','Kayakalp_Module'];
     const record = ['CNE-COMP-001','Original Topic','ICU','2026-05-05T09:00','2026-05-05T10:30',
-      '01:30:00','RP001','Lecture','Original objectives','Original remarks',status,'CENTRAL',
-      'EMP001','["ICU"]'];
+      '01:30:00','RP001','Lecture','Original objectives','Original remarks',status,type,
+      'EMP001','["ICU"]',moduleName];
     const rows = [headers, record];
     const events = {writes:0,audit:[],locks:0,validation:0};
     const sheet = {
@@ -14491,14 +14569,14 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       normalizeCNEStatus:v=>v,
       normalizeCNEType:v=>v,
       getCNEScheduleRecord:()=>({cneId:record[0],area:rows[1][2],status:rows[1][10],
-        cneType:'CENTRAL',participatingWards:['ICU'],internalAttendanceCount:1}),
-      checkCNEAuthorized:()=>null,
+        cneType:rows[1][11],participatingWards:['ICU'],internalAttendanceCount:1}),
+      readKayakalpModules_:()=>[{name:'Module A',status:'ACTIVE'},{name:'Module B',status:'ACTIVE'},{name:'Inactive',status:'INACTIVE'}],
       getSpreadsheet:()=>({getSheetByName:name=>name==='CNE_Schedule'?sheet:null}),
       getHeaderMap:()=>Object.fromEntries(headers.map((x,i)=>[x.toLowerCase().replace(/[^a-z0-9]/g,''),i])),
       cneRequireMutationHeaders_:()=>true,
       cneRequireMappedColumn_:(map,field)=>{const key=String(field).toLowerCase().replace(/[^a-z0-9]/g,'');if(!Object.hasOwn(map,key))throw Error('MISSING_HEADER: '+field);return map[key];},
       LockService:{getScriptLock:()=>({waitLock:()=>{events.locks++;},releaseLock:()=>{}})},
-      refreshMutationSession:()=>({success:true,session:{employeeId:'STAFF001',role:freshRole}}),
+      refreshMutationSession:()=>({success:true,session:{employeeId:'STAFF001',role:freshRole,assignedAreas:['ICU']}}),
       parseCneStartTimestamp_:v=>Date.parse(String(v)),
       getCNECanonicalDay:v=>String(v).slice(0,10),
       getIndiaTodayString:()=> '2026-10-30',
@@ -14512,9 +14590,32 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     };
     vm.createContext(context);
     vm.runInContext(handler,context,{timeout:3000});
-    return {update:(patch,role='ADMIN')=>context.handleUpdateCNE({cneId:'CNE-COMP-001',...patch},{employeeId:'STAFF001',role}),events,rows};
+    vm.runInContext(gas.slice(gas.indexOf('function resolveKayakalpModule_('),gas.indexOf('function handleAddKayakalpModule(')),context);
+    vm.runInContext(gas.slice(gas.indexOf('function checkCNEAuthorized('),gas.indexOf('\nfunction ',gas.indexOf('function checkCNEAuthorized(')+9)),context);
+    const actualAuth=context.checkCNEAuthorized;
+    return {update:(patch,role='ADMIN',realAuth=false)=>{context.checkCNEAuthorized=realAuth?actualAuth:()=>null;return context.handleUpdateCNE({cneId:'CNE-COMP-001',...patch},{employeeId:'STAFF001',role,assignedAreas:['ICU']});},events,rows};
   }
   const checks = [
+    ['ZIP29: actual locked handler permits all seven completed types, preserves historical modules and rejects unauthorized corrections',()=>{
+      const types=['CENTRAL','WARD_LEVEL','UNSCHEDULED_CENTRAL','UNSCHEDULED_WARD_LEVEL','DEPARTMENTAL','EXTERNAL_ONSITE','EXTERNAL_OFFSITE'];
+      let permitted=0,denied=0;
+      for(const type of types){
+        const h=buildCompletedHarness('Completed','ADMIN',type,'Historical');
+        const save=h.update({kayakalpModule:JSON.stringify(['Historical','Module A','Module B'])},'ADMIN',true);
+        assert(save.success,save.message);assert.equal(h.rows[1][14],'["Historical","Module A","Module B"]');
+        assert(h.events.audit.some(x=>x[0]==='ADMIN_CORRECT_COMPLETED_CNE'&&x[2].includes('Kayakalp_Module')));
+        assert(h.update({topic:'Corrected'},'ADMIN',true).success);assert.equal(h.rows[1][14],'["Historical","Module A","Module B"]');
+        assert(h.update({kayakalpModule:'Module B'},'ADMIN',true).success);assert.equal(h.rows[1][14],'Module B');
+        assert(h.update({kayakalpModule:''},'ADMIN',true).success);assert.equal(h.rows[1][14],'');assert.equal(h.rows[1][10],'Completed');assert.equal(h.rows[1][12],'EMP001');permitted++;
+        for(const role of ['AREA_INCHARGE','RESOURCE_PERSON','EMPLOYEE']){const blocked=buildCompletedHarness('Completed',role,type);assert(!blocked.update({kayakalpModule:'Module A'},role,true).success);assert.equal(blocked.events.writes,0);denied++;}
+      }
+      for(const status of ['Scheduled','Canceled']){const h=buildCompletedHarness(status,'ADMIN','WARD_LEVEL');assert(h.update({kayakalpModule:'Module A'},'ADMIN',true).success);assert.equal(h.rows[1][14],'');}
+      const own=buildCompletedHarness('Scheduled','AREA_INCHARGE','WARD_LEVEL');assert(own.update({kayakalpModule:'Module A'},'AREA_INCHARGE',true).success);assert.equal(own.rows[1][14],'');
+      const revoked=buildCompletedHarness('Completed','AREA_INCHARGE','WARD_LEVEL');assert(!revoked.update({kayakalpModule:'Module A'},'ADMIN',true).success);assert.equal(revoked.events.writes,0);assert(revoked.events.locks>0);
+      const invalid=buildCompletedHarness('Completed','ADMIN','WARD_LEVEL','Historical');for(const value of ['Unknown','Inactive','["Module A","Module A"]']){assert(!invalid.update({kayakalpModule:value},'ADMIN',true).success);assert.equal(invalid.events.writes,0);assert.equal(invalid.rows[1][14],'Historical');}
+      const changedType=buildCompletedHarness('Completed','ADMIN','CENTRAL','Historical');assert(changedType.update({cneType:'WARD_LEVEL',kayakalpModule:'Historical'},'ADMIN',true).success);assert.equal(changedType.rows[1][14],'Historical');
+      console.log('ZIP29_ELIGIBILITY '+JSON.stringify({completedTypes:permitted,nonAdminDenials:denied,scheduledWardBlank:true,canceledWardBlank:true,revokedAdminDenied:true,historicalPreserved:true}));
+    }],
     ['Completed CNE admin may correct topic and remarks without altering status or attendance',()=>{
       const h=buildCompletedHarness();
       const r=h.update({topic:'Corrected Topic',adminRemarks:'Verified update'});
@@ -15432,7 +15533,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const appLayout = readFileSync(join(ROOT_DIR, 'src/App.tsx'), 'utf8');
   const navbarLayout = readFileSync(join(ROOT_DIR, 'src/components/Navbar.tsx'), 'utf8');
   const sidebarLayout = readFileSync(join(ROOT_DIR, 'src/components/DesktopSidebar.tsx'), 'utf8');
-  const cssLayout = readFileSync(join(ROOT_DIR, 'src/index.css'), 'utf8');
+  const cssLayout = readUiStyleSource(ROOT_DIR);
   const quizLayout = readFileSync(join(ROOT_DIR, 'src/components/QuizPage.tsx'), 'utf8');
   const resourcesLayout = readFileSync(join(ROOT_DIR, 'src/components/cne/LearningResourcesPage.tsx'), 'utf8');
   const wardLevelReportLayout = readFileSync(join(ROOT_DIR, 'src/components/AdminWardLevelCneOutcome.tsx'), 'utf8');
@@ -16410,7 +16511,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const admin = source('src/components/AdminContent.tsx');
   const questions = source('src/components/cne/CNEQuestionsModal.tsx');
   const dialog = source('src/components/common/useAccessibleDialog.ts');
-  const css = source('src/index.css');
+  const css = readUiStyleSource(ROOT_DIR);
   const checks = [
     ['Browser Back/Forward route names preserve postTest query', () => {
       assert(routes.includes('window.history.pushState') && routes.includes('window.location.search') && routes.includes('readViewFromUrl'));
@@ -16542,15 +16643,13 @@ if (selected.length === passed) {
     ['Calendar top bar and compact legend display before initial data arrives', () => {
       const i=files.calendar.indexOf('if (!hasLoaded)');
       assert(files.calendar.indexOf('const calendarHeader') < i);
-      assert(files.calendar.indexOf('const calendarLegend') < i);
+      const header=files.calendar.slice(files.calendar.indexOf('const calendarHeader'),i);
+      assert(header.includes('cne-compact-toolbar') && header.includes('btn-calendar-prev-month') && header.includes('aria-label="CNE Calendar legend"'));
       const early=files.calendar.slice(i,files.calendar.indexOf('return (',i+10)+900);
-      assert(early.includes('{calendarHeader}') && early.includes('{calendarLegend}'));
-      assert(files.calendar.includes('>Completed</span>') && files.calendar.includes('>Upcoming</span>') && files.calendar.includes('>Canceled</span>'));
+      assert(early.includes('{calendarHeader}') && !early.includes('{calendarLegend}'));
+      assert(header.includes('>Completed</span>') && header.includes('>Upcoming</span>') && header.includes('>Canceled</span>'));
       assert(!files.calendar.includes('Upcoming Scheduled Classes'));
-      assert(files.calendar.includes('overflow-x-auto whitespace-nowrap'),
-        'Calendar legend must remain a compact nonwrapping single row');
-      assert(!files.calendar.includes('flex flex-wrap items-center gap-x-4'),
-        'Calendar legend must not grow into multiple rows on small screens');
+      assert(header.includes('flex-wrap') && !header.includes('overflow-x-auto whitespace-nowrap'),'Calendar toolbar may wrap on narrow screens');
     }],
     ['Roles search is inside title header, and column headers stay fixed when scrolling', () => {
       const title = files.roles.indexOf('<PageHeader title="Roles & Permissions"');
@@ -18336,7 +18435,7 @@ const approvedUiCases = [
   const app = loadUi('src/App.tsx');
   const nav = loadUi('src/components/DesktopSidebar.tsx');
   const mobile = loadUi('src/components/MobileBottomNav.tsx');
-  const css = loadUi('src/index.css');
+  const css = readUiStyleSource(ROOT_DIR);
   const schedule = loadUi('src/components/CNESchedule.tsx');
   const ward = loadUi('src/components/cne/WardLevelScheduleModal.tsx');
   const details = loadUi('src/components/cne/CneDetailsModal.tsx');
@@ -18427,7 +18526,7 @@ const approvedUiCases = [
       assert(code.includes('return checkCNEActionAuthorized(session,record)'));
       assert(participants.includes("normalizedStatus === 'completed' && isAdmin"));
     }],
-    ['Participant policy: manual-only deletion is permanent, unique, and never erases Post-Test evidence', () => {
+    ['Participant policy: manual or Admin retrospective deletion is permanent, unique, and never erases Post-Test evidence', () => {
       const code=readAppsScriptSource();
       const start=code.indexOf('function handleRemoveManualParticipant(');
       const end=code.indexOf('function handleAddManualParticipants(',start);
@@ -18436,7 +18535,7 @@ const approvedUiCases = [
       assert(remove.includes('sheet.deleteRow(targetRow)'));
       assert(remove.includes("errorCode:'PROTECTED_POST_TEST'"));
       assert(remove.includes("errorCode:'AMBIGUOUS_PARTICIPANT'"));
-      assert(remove.includes("String(target[7]||'').trim().toUpperCase()!=='MANUAL'"));
+      assert(remove.includes("source!=='MANUAL' && source!=='RETROSPECTIVE'") && remove.includes("source==='RETROSPECTIVE' && requireAdmin(session)"));
       assert(remove.includes('postTestState'));
       assert(!remove.includes('Deleted_Archive'));
       assert(participants.includes('ApiService.removeManualParticipant('));
@@ -18785,7 +18884,7 @@ function runCneClinicalDashboardVisualChecks() {
   const read = path => readFileSync(join(ROOT_DIR, path), 'utf8');
   const quiz = read('src/components/QuizPage.tsx');
   const filters = read('src/components/common/FilterBarShell.tsx');
-  const css = read('src/index.css');
+  const css = readUiStyleSource(ROOT_DIR);
   const navbar = read('src/components/Navbar.tsx');
   const app = read('src/App.tsx');
   const sidebar = read('src/components/DesktopSidebar.tsx');
@@ -18861,7 +18960,7 @@ runCneClinicalDashboardVisualChecks();
 // touch behavior must also be checked in the built application on real devices.
 {
   const read = path => readFileSync(join(ROOT_DIR, path), 'utf8');
-  const css = read('src/index.css');
+  const css = readUiStyleSource(ROOT_DIR);
   const mobile = read('src/components/MobileBottomNav.tsx');
   const app = read('src/App.tsx');
   const navbar = read('src/components/Navbar.tsx');
@@ -19013,33 +19112,35 @@ function runKayakalpModuleFeatureChecks() {
       assert(admin.includes("disabled={editor.id === 'KAYA_011'}"));
       assert(!/function handleDeleteKayakalpModule\(/.test(backend),'Master rows should be deactivated, not removed');
     }],
-    ['Kayakalp: save name only and enforce blank Ward-Level CNE server-side', () => {
+    ['Kayakalp: save name only, restrict Ward-Level scheduling and allow completed Admin correction', () => {
       for (const fragment of [
         "var preKayakalp = cneType === 'WARD_LEVEL' ? {success:true,name:''}",
         "var liveKayakalp = cneType === 'WARD_LEVEL' ? {success:true,name:''}",
         "setCell('kayakalpmodule', -1, liveKayakalp.name)",
-        "if (liveTargetType === 'WARD_LEVEL')",
+        "if (liveTargetType === 'WARD_LEVEL' && !(liveUpdateStatus === 'Completed' && session.role === 'ADMIN'))",
         "setColVal('kayakalpmodule', -1, '')",
         "setColVal('kayakalpmodule', -1, updateKayakalp.name)",
-        "setCell('kayakalpmodule', -1, ''); // Ward-Level CNEs are never classified",
+        "setCell('kayakalpmodule', -1, ''); // New Ward-Level schedules remain unclassified",
         "kayakalpModule:get('Kayakalp_Module')"
       ]) assert(backend.includes(fragment),'Missing backend name-only or ward enforcement: '+fragment);
       assert(!backend.includes("setCell('kayakalpmoduleid'") && !backend.includes("setColVal('kayakalpotherdetail'"));
     }],
-    ['Kayakalp: one-field dropdown on Central/Unscheduled/Edit, hidden in Ward-Level', () => {
+    ['Kayakalp: one-field dropdown on Central/Unscheduled/Edit, hidden for Ward-Level scheduling', () => {
       assert(field.includes('Kayakalp Training Module') && field.includes('Not applicable / No module selected'));
       assert(!field.includes('Specify Other Module') && field.includes('draft.includes(m.name)') && field.includes('encodeKayakalpNames(draft)'));
       assert(schedule.includes('central-kayakalp') && schedule.includes('edit-kayakalp'));
-      assert(schedule.includes('kayakalpModule: newKayakalpName') && schedule.includes("editCneType === 'WARD_LEVEL' ? '' : editKayakalpName"));
-      assert(schedule.includes("editCneType !== 'WARD_LEVEL'"));
+      assert(schedule.includes('kayakalpModule: newKayakalpName') && schedule.includes("canEditKayakalp ? editKayakalpName : ''"));
+      assert(schedule.includes("const canEditKayakalp = editCneType !== 'WARD_LEVEL' || (isAdmin && isCneCompleted(editingCne));"));
+      assert(schedule.includes("{canEditKayakalp && ("));
+      assert(details.includes("(cne.cneType !== 'WARD_LEVEL' || isCompleted) && cne.kayakalpModule"));
       assert(!ward.includes('KayakalpModuleField') && !ward.includes('kayakalpModule:'));
       assert(unscheduled.includes('unscheduled-kayakalp') && unscheduled.includes('kayakalpModule,'));
       assert(details.includes('cne.kayakalpModule'));
       assert(types.includes('export interface KayakalpModule'));
       assert(!/kayakalpModuleId|kayakalpOtherDetail/.test(types), 'CNE TypeScript schema must have name only');
     }],
-    ['ZIP25: all 13 active pages share the Quiz masthead and fixed modal close target',()=>{
-      const direct=['CneHomePage','CNECalendar','QuizPage','Gallery','AdminContent','AdminRoles','AdminDeletedCNEArchive','AdminSystemHealth'];
+    ['ZIP27: all 12 non-Home pages share the Quiz masthead and fixed modal close target',()=>{
+      const direct=['CNECalendar','QuizPage','Gallery','AdminContent','AdminRoles','AdminDeletedCNEArchive','AdminSystemHealth'];
       for(const file of direct)assert(read('src/components/'+file+'.tsx').includes('<PageHeader'),file);
       for(const file of ['CNESchedule','MyCNERecords','AdminReports','AdminWardLevelCneOutcome','cne/LearningResourcesPage'])assert(read('src/components/'+file+'.tsx').includes('<FilterBarShell'),file);
       const header=read('src/components/common/PageHeader.tsx'),shell=read('src/components/common/FilterBarShell.tsx');assert(header.includes('from-white via-cyan-50 to-teal-100')&&shell.includes('<PageHeader'));
@@ -19073,7 +19174,7 @@ function runCneInstitutionalMastheadAndStickyTableChecks() {
   const nav=read('src/components/Navbar.tsx');
   const side=read('src/components/DesktopSidebar.tsx');
   const app=read('src/App.tsx');
-  const css=read('src/index.css');
+  const css=readUiStyleSource(ROOT_DIR);
   const filters=read('src/components/common/FilterBarShell.tsx');
   const cases=[
     ['Institutional masthead: full desktop identity, compact mobile brand and no duplicate page name', () => {
@@ -19248,7 +19349,7 @@ async function runReportSnapshotChecks(){
   function load(file,globals={},modules=new Map()){
     if(modules.has(file))return modules.get(file).exports;
     const module={exports:{}};modules.set(file,module);const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    const requireModule=id=>{if(id==='./kayakalp')return load('src/services/kayakalp.ts',globals,modules);if(id.startsWith('./')&&(file.includes('/reports/')||id.startsWith('./reports/'))){const base=join(dirname(file),id);const next=['.tsx','.ts'].map(ext=>base+ext).find(p=>existsSync(join(ROOT_DIR,p)));if(next)return load(next,globals,modules);}
+    const requireModule=id=>{if(id==='./kayakalp')return load('src/services/kayakalp.ts',globals,modules);if(id.startsWith('./')&&(file.includes('/reports/')||id.startsWith('./reports/')||id==='./common/CneUi')){const base=join(dirname(file),id);const next=['.tsx','.ts'].map(ext=>base+ext).find(p=>existsSync(join(ROOT_DIR,p)));if(next)return load(next,globals,modules);}
       const value=globals.require?.(id);if(id==='react'){const mock={...value,memo:(fn,compare)=>{Object.defineProperty(fn,'name',{value:fn.name.replace(/View$/,'')});fn.compare=compare;return fn;},useLayoutEffect:fn=>fn()};return {...mock,default:mock};}return value;};
     vm.runInNewContext(js,{...globals,exports:module.exports,module,require:requireModule});return module.exports;
   }
@@ -19324,6 +19425,14 @@ async function runReportSnapshotChecks(){
       const reduced=local.selectReportSnapshot(multi,multi.period,'2026-12-05');assert.equal(reduced.modules.find(m=>m.name==='Module A').attendance,4);assert.equal(reduced.kpis.attendanceVisits,base.kpis.attendanceVisits);
       assert(exports.reportCsv(section).endsWith('"Total","2","6"'));
     }],
+    ['ZIP29: completed Ward-Level Kayakalp classification preserves total visits and hours, with overlapping modules',()=>{
+      const index=scheduleHeaders.indexOf('Kayakalp_Module'),duration=scheduleHeaders.indexOf('Duration'),row=rows[2],saved=row[index],savedDuration=row[duration];
+      try{row[duration]='02:00:00';const before=backend(period);row[index]=JSON.stringify(['Module A','Module B']);const after=backend(period),reg=backend(period,true);eq(after.kpis,before.kpis);assert(local.sameReportRevision(after,reg));
+      const section=local.kayakalpSection(after,master);eq(section.rows,[['Module A',1,1],['Module B',2,5],['Old module',1,2]]);eq(section.totalRow,['Total',3,7]);
+      const cfg={dataset:'activity',primary:'module',includeZero:false,participantType:null,employeeSearch:'',minAttendance:'',maxAttendance:'',minHours:'',maxHours:'',target:null,targetFilter:'',source:null};const report=local.buildExplorer(after,reg,master,cfg),val=(scope,id)=>local.explorerMetrics[id].value(scope,null);assert.equal(val(report.total,'cnes'),3);assert.equal(val(report.total,'attendance'),7);assert.equal(after.sessions.find(s=>s.id==='C3').participantHours,2);assert(exports.reportCsv(section).endsWith('"Total","3","7"'));
+      console.log('ZIP29_REPORT '+JSON.stringify({classifiedSessions:3,distinctVisits:7,wardVisits:1,wardParticipantHours:2,unchangedKpis:true}));
+      }finally{row[index]=saved;row[duration]=savedDuration;}
+    }],
     ['Report snapshot: Kayakalp active zero rows, master order, historical names, total and CSV',()=>{
       const section=local.kayakalpSection(base,master);eq(section.heads,['Module_Name','Number of CNEs','Number of Participants']);eq(section.rows,[['Module A',0,0],['Module B',1,4],['Old module',1,2]]);eq(section.totalRow,['Total',2,6]);assert(exports.reportCsv(section).endsWith('"Total","2","6"'));const empty=local.kayakalpSection(local.selectReportSnapshot(base,{...period,area:'No match'},'2026-12-05'),master);eq(empty.rows,[['Module A',0,0],['Module B',0,0]]);eq(empty.totalRow,['Total',0,0]);assert(local.kayakalpSection(base,null).note.includes('unavailable'));
     }],
@@ -19355,10 +19464,10 @@ async function runReportSnapshotChecks(){
     }],
     ['Report Explorer: actual controls select columns, switch grouping, open exact details and select chart measures locally',()=>{
       let index=0,hooks=[];const React={useCallback(fn){return fn;},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(){}};
-      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
+      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('CacheRefresh'))return {CacheRefresh:'CacheRefresh'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
       const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);
       let nodes=[],dataset='activity',detailRequests=0,details=null;const props=()=>({data:base,reg:details,master,period,printing:false,dataset,setDataset:v=>{dataset=v;},requestDetails:()=>{detailRequests++;},registerNotice:null,masterBusy:false,refreshed:'Fixture'});
-      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};const render=()=>{index=0;collect(ui.ReportExplorer(props()));};
+      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&(n.type.name==='ExplorerTable'||n.type.name.startsWith('Cne')))walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};const render=()=>{index=0;collect(ui.ReportExplorer(props()));};
       const find=fn=>{const n=nodes.find(fn);assert(n,'Missing Report Explorer control');return n;};const choose=(label,value)=>{find(n=>n.type==='select'&&n.props['aria-label']===label).props.onChange({target:{value}});render();};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);
       render();choose('Group by','module');assert(nodes.some(n=>n.type==='th'&&flatten(n).includes('Module_Name')));find(n=>n.type==='button'&&flatten(n).includes('Columns (')).props.onClick();render();
       const checkbox=find(n=>n.type==='label'&&flatten(n).includes('Number of Participants')&&n.props.children);const input=checkbox.props.children.find(n=>n?.type==='input');assert(input.props.checked);input.props.onChange({target:{checked:false}});render();assert(!nodes.some(n=>n.type==='th'&&flatten(n).includes('Number of Participants')));const chart=()=>find(n=>typeof n.type==='function'&&n.type.name==='ExplorerChart');eq(chart().props.ids,['cnes']);
@@ -19379,8 +19488,8 @@ async function runReportSnapshotChecks(){
     }],
     ['Report Explorer V2: actual checkbox dropdown commits once, filters count, and ten SVG chart modes render locally',()=>{
       let index=0,hooks=[];const React={useCallback(fn){return fn;},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(){}};
-      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
-      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);let nodes=[];const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};const find=fn=>{const n=nodes.find(fn);assert(n,'Missing V2 UI control');return n;};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);const click=text=>button(text).props.onClick();const changeSelect=(label,value)=>{const n=find(n=>n.type==='label'&&flatten(n.props.children).trim().startsWith(label)&&n.props.children?.some?.(x=>x?.type==='select'));n.props.children.find(x=>x?.type==='select').props.onChange({target:{value}});};
+      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected report API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('CacheRefresh'))return {CacheRefresh:'CacheRefresh'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
+      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);let nodes=[];const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&(n.type.name==='ExplorerTable'||n.type.name.startsWith('Cne')))walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};const find=fn=>{const n=nodes.find(fn);assert(n,'Missing V2 UI control');return n;};const button=text=>find(n=>n.type==='button'&&flatten(n.props.children).trim()===text);const click=text=>button(text).props.onClick();const changeSelect=(label,value)=>{const n=find(n=>n.type==='label'&&flatten(n.props.children).trim().startsWith(label)&&n.props.children?.some?.(x=>x?.type==='select'));n.props.children.find(x=>x?.type==='select').props.onChange({target:{value}});};
       let committed=null,count=0;const selectProps={label:'CNE Area',options:['ICU','ED','Ward'].map(v=>({value:v,label:v})),selected:null,onCommit:v=>{committed=v;count++;}};const selectRender=()=>{index=0;collect(ui.MultiSelect({...selectProps,selected:committed}));};selectRender();find(n=>n.type==='button'&&n.props['aria-label']==='CNE Area').props.onClick();selectRender();click('None');selectRender();assert.equal(count,0);const first=find(n=>n.type==='label'&&flatten(n).trim()==='ICU');first.props.children[0].props.onChange({target:{checked:true}});selectRender();assert.equal(count,0);click('Done');selectRender();eq(committed,['ICU']);assert.equal(count,1);find(n=>n.type==='button'&&n.props['aria-label']==='CNE Area').props.onClick();selectRender();click('None');selectRender();click('Done');selectRender();eq(committed,[]);assert.equal(count,2);find(n=>n.type==='button'&&n.props['aria-label']==='CNE Area').props.onClick();selectRender();click('Select all');selectRender();click('Done');selectRender();assert.equal(committed,null);assert.equal(count,3);
       hooks=[];const explorerProps={data:base,reg:null,master,period,printing:false,dataset:'activity',setDataset:()=>{},requestDetails:()=>{},registerNotice:null,masterBusy:false,refreshed:'Fixture'};const explorerRender=()=>{index=0;collect(ui.ReportExplorer(explorerProps));};explorerRender();click('More filters');explorerRender();const area=()=>find(n=>typeof n.type==='function'&&n.type.name==='MultiSelect'&&n.props.label==='CNE Area');area().props.onCommit(['ICU']);explorerRender();assert(nodes.some(n=>n.type==='button'&& /More filters\s+\(1\)/.test(flatten(n))));const session=()=>find(n=>typeof n.type==='function'&&n.type.name==='MultiSelect'&&n.props.label==='Choose CNE sessions');assert.equal(session().props.options.length,2);session().props.onCommit([]);explorerRender();assert(nodes.some(n=>n.type==='button'&& /More filters\s+\(2\)/.test(flatten(n))));assert(nodes.some(n=>n.type==='p'&& /0\s+completed matching CNEs/.test(flatten(n))));click('Done');explorerRender();assert(!nodes.some(n=>n.type==='div'&&n.props.className?.includes('cne-report-filters')));assert(nodes.some(n=>n.type==='p'&&/More filters/.test(flatten(n))===false&&/Analysis includes completed CNEs and confirmed attendance only/.test(flatten(n))));
       // V2.2: institutional preset clears stale restrictions; presentation preserves the chart and drill scopes.
@@ -19397,13 +19506,24 @@ async function runReportSnapshotChecks(){
       init('employee',['attendance'],'employees');props={...props,rows:Array.from({length:112},(_,i)=>({...fixture,key:'staff'+i,labels:[long+' '+long+' '+i]}))};render();click('Chart Settings');render();changeSelect('Chart type','horizontal');render();changeSelect('Top N','5');render();click('Done');render();assert.equal(nodes.filter(n=>n.type==='g'&&n.props.role==='button').length,5);assert(nodes.some(n=>n.type==='tspan'&&String(n.props.children).includes('…')));click('Chart Settings');render();changeSelect('Top N','100');render();click('Done');render();assert.equal(nodes.filter(n=>n.type==='g'&&n.props.role==='button').length,100);
       click('Chart Settings');render();changeSelect('Chart type','vertical');render();changeSelect('Top N','5');render();click('Done');render();assert.equal(nodes.filter(n=>n.type==='g'&&n.props.role==='button').length,5);assert(nodes.some(n=>n.type==='tspan'&&n.props.dy===12));
     }],
+    ['ZIP30 report workspace: compatible configuration restored with current data; filter chips and expanded table stay local',()=>{
+      let index=0,hooks=[],saved,requests=0;const React={useCallback(fn){return fn;},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(){}};
+      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected UI API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('CacheRefresh'))return {CacheRefresh:'CacheRefresh'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
+      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);let nodes=[];let props={data:base,reg:null,master,period,printing:false,dataset:'activity',setDataset:()=>{},requestDetails:()=>requests++,registerNotice:null,masterBusy:false,refreshed:'Fixture',onConfiguration:c=>saved=c};
+      const render=()=>{index=0;nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&(n.type.name==='ExplorerTable'||n.type.name.startsWith('Cne')))walk(n.type(n.props));else walk(n.props.children);}};walk(ui.ReportExplorer(props));};const find=fn=>{const n=nodes.find(fn);assert(n,'ZIP30 control not found');return n;};const click=text=>{find(n=>n.type==='button'&&flatten(n.props.children).trim()===text).props.onClick();render();};const choose=(label,value)=>{find(n=>n.type==='select'&&n.props['aria-label']===label).props.onChange({target:{value}});render();};const chart=()=>find(n=>n.type?.name==='ExplorerChart');const table=()=>find(n=>n.type?.name==='ExplorerTable');
+      render();assert(nodes.some(n=>n.type==='details'&&n.props.open===false&&flatten(n).includes('Selected field definitions')));choose('Group by','area');click('More filters');find(n=>n.type?.name==='MultiSelect'&&n.props.label==='CNE Area').props.onCommit(['ICU']);render();find(n=>n.type?.name==='MultiSelect'&&n.props.label==='Choose CNE sessions').props.onCommit(['C1','C3']);render();click('Done');choose('Dashboard chart count','3');const before=JSON.stringify(table().props.display);chart().props.onChartChange({settings:{...chart().props.chartConfig.settings,color:'#2563EB'}});render();click('Expand table');assert.equal(table().props.expanded,true);assert.equal(JSON.stringify(table().props.display),before);click('Collapse table');assert.equal(table().props.expanded,false);
+      assert(nodes.some(n=>n.props['aria-label']==='Remove CNE Area filter'));assert(nodes.some(n=>n.props['aria-label']==='Remove selected sessions filter'));const config=saved;assert.equal(config.chartCount,3);assert.equal(config.groupBy,'area');eq(config.sessionSelection,['C1','C3']);assert.equal(config.cards[0].settings.color,'#2563EB');
+      const fresh={...base,sessions:base.sessions.filter(s=>s.id!=='C1')};hooks=[];props={...props,data:fresh,initialConfig:config};render();eq(saved.sessionSelection,['C3']);assert.equal(saved.chartCount,3);assert.equal(saved.groupBy,'area');eq(saved.extra,{area:['ICU']});assert.equal(chart().props.chartConfig.settings.color,'#2563EB');assert(!nodes.some(n=>n.type?.name==='ExplorerModal'));assert.equal(table().props.expanded,false);
+      find(n=>n.props['aria-label']==='Remove CNE Area filter').props.onClick();render();eq(saved.extra,{});eq(saved.sessionSelection,['C3']);click('Clear filters');assert.equal(saved.sessionSelection,null);assert.equal(requests,0);assert(nodes.some(n=>n.type==='summary'&&flatten(n)==='Configure dashboard'));assert(nodes.some(n=>n.type==='summary'&&flatten(n)==='Export'));
+      hooks=[];props={...props,data:{...base,sessions:base.sessions.filter(s=>s.id!=='C1'&&s.id!=='C3')},initialConfig:config};render();eq(saved.sessionSelection,[]);assert.equal(table().props.total.sessions.length,0);assert.equal(requests,0);console.log('ZIP30_WORKSPACE '+JSON.stringify({settingsRestored:true,charts:3,sessionIdsRevalidated:true,explicitNonePreserved:true,localRequests:requests,tableExpand:true,filterChips:true,methodsCollapsed:true}));
+    }],
     ['Report Explorer V3: six chart slots, independent custom scope, shared aggregation, reordering and presentation privacy',()=>{
       let index=0,hooks=[],nodes=[],saved='',requests=0,regForUI=local.selectReportRegister(register,base),pendingEffects=[];
       function memo(fn,deps){const i=index++;const prev=hooks[i];if(!prev||!deps||deps.length!==prev.deps?.length||deps.some((v,j)=>!Object.is(v,prev.deps?.[j])))hooks[i]={deps,value:fn()};return hooks[i].value;}
       const React={useCallback(fn,deps){return memo(()=>fn,deps);},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial,set:next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}};return [hooks[i].value,hooks[i].set];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo:memo,useEffect(fn,deps){const i=index++;const prev=hooks[i];if(!prev||!deps||deps.some((v,j)=>!Object.is(v,prev.deps?.[j]))){hooks[i]={deps};pendingEffects.push(fn);}}};
-      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},localStorage:{setItem(k,v){saved=v;},getItem(){return saved;}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected dashboard API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
+      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},localStorage:{setItem(k,v){saved=v;},getItem(){return saved;}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected dashboard API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('CacheRefresh'))return {CacheRefresh:'CacheRefresh'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}});
       const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);
-      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};
+      const collect=tree=>{nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&(n.type.name==='ExplorerTable'||n.type.name.startsWith('Cne')))walk(n.type(n.props));else walk(n.props.children);}};walk(tree);};
       const render=()=>{index=0;pendingEffects=[];collect(ui.ReportExplorer({data:base,reg:regForUI,master,period,printing:false,dataset:'activity',setDataset:()=>{},requestDetails:()=>requests++,registerNotice:null,masterBusy:false,refreshed:'Fixture'}));const effects=pendingEffects;pendingEffects=[];effects.forEach(fn=>fn());};
       const charts=()=>nodes.filter(n=>typeof n.type==='function'&&n.type.name==='ExplorerChart');const buttons=t=>nodes.filter(n=>n.type==='button'&&flatten(n).trim()===t);const click=(t,i=0)=>{assert(buttons(t)[i],`Missing button ${t}`);buttons(t)[i].props.onClick();render();};const select=(name,value)=>{const el=nodes.find(n=>n.type==='select'&&n.props['aria-label']===name);assert(el,name);el.props.onChange({target:{value}});render();};
       const dialog=()=>nodes.find(n=>n.props['aria-label']==='Chart data settings'&&n.props.role==='dialog');const within=(n,fn)=>{if(Array.isArray(n))return n.map(x=>within(x,fn)).find(Boolean);if(n&&n.props){if(fn(n))return n;return within(n.props.children,fn);}return undefined;};
@@ -19455,15 +19575,15 @@ async function runReportSnapshotChecks(){
       let hookIndex=0;const hooks=[],queue=[],calls=[];const depsEqual=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
       const React={useState(initial){const i=hookIndex++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(initial){const i=hookIndex++;if(!hooks[i])hooks[i]={current:initial};return hooks[i];},useMemo(fn,deps){const i=hookIndex++;if(!hooks[i]||!depsEqual(hooks[i].deps,deps))hooks[i]={deps,value:fn()};return hooks[i].value;},useEffect(fn,deps){const i=hookIndex++;if(!hooks[i]||!depsEqual(hooks[i].deps,deps)){const old=hooks[i];hooks[i]={deps};queue.push(()=>{old?.cleanup?.();hooks[i].cleanup=fn();});}}};
       const ApiService={getCNEAnalytics(p){calls.push(['analytics',p]);return Promise.resolve({success:true,data:p.includeEmployees?register:p.fromDate.startsWith('2025')?{...base,period:local.reportFetchPeriod(p),sessions:[],resourceHours:[]}:base});},getKayakalpModules(){calls.push(['master']);return Promise.resolve({success:true,data:master});},invalidateCache(){calls.push(['invalidate']);}};
-      const jsx=(type,props)=>({type,props:props||{}});const component=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}}).AdminReports;
-      let nodes=[];const render=()=>{hookIndex=0;nodes=[];const tree=component({user:{employeeId:'ADMIN',role:'ADMIN',token:'token'}});function walk(n){if(Array.isArray(n))return n.forEach(walk);if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&n.type.name==='ExplorerTable')walk(n.type(n.props));else walk(n.props.children);}}walk(tree);while(queue.length)queue.shift()();};const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));render();await new Promise(resolve=>setImmediate(resolve));render();};
+      const jsx=(type,props)=>({type,props:props||{}});const component=load('src/components/AdminReports.tsx',{window:{addEventListener(){},removeEventListener(){}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('CacheRefresh'))return {CacheRefresh:'CacheRefresh'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};throw Error(id);}}).AdminReports;
+      let nodes=[];const render=()=>{hookIndex=0;nodes=[];const tree=component({user:{employeeId:'ADMIN',role:'ADMIN',token:'token'}});function walk(n){if(Array.isArray(n))return n.forEach(walk);if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&(n.type.name==='ExplorerTable'||n.type.name.startsWith('Cne')))walk(n.type(n.props));else walk(n.props.children);}}walk(tree);while(queue.length)queue.shift()();};const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));render();await new Promise(resolve=>setImmediate(resolve));render();};
       const find=fn=>{const n=nodes.find(fn);assert(n,'Expected UI control');return n;};const change=(label,value)=>{find(n=>n.props['aria-label']===label).props.onChange({target:{value}});render();};const click=text=>{find(n=>n.type==='button'&&n.props.children===text).props.onClick();render();};
       render();await flush();assert.equal(calls.length,2);assert.equal(calls[0][0],'master');assert.equal(calls[1][1].search,'');
-      assert(!nodes.some(n=>['CNE type','CNE area','Teaching mode','Search CNE','Reporting period'].includes(n.props['aria-label'])));click('Report Explorer');const explorer=()=>find(n=>typeof n.type==='function'&&n.type.name==='ReportExplorer');assert.equal(explorer().props.dataset,'activity');render();assert.equal(calls.length,2);
-      find(n=>n.props.id==='cne-report-to').props.onChange('2026-01-31');render();click('Retrieve Data');await flush();assert.equal(calls.length,3);assert.equal(calls[2][1].fresh,true);
+      assert(!nodes.some(n=>['CNE type','CNE area','Teaching mode','Search CNE','Reporting period'].includes(n.props['aria-label'])));click('Report Explorer');const explorer=()=>find(n=>typeof n.type==='function'&&n.type.name==='ReportExplorer');assert.equal(explorer().props.dataset,'activity');render();assert.equal(calls.length,2);const retained={groupBy:'area',columns:['cnes','attendance'],chartCount:3};explorer().props.onConfiguration(retained);
+      find(n=>n.props.id==='cne-report-to').props.onChange('2026-01-31');render();click('Load Report');await flush();assert.equal(calls.length,3);assert.equal(calls[2][1].fresh,true);assert.strictEqual(explorer().props.initialConfig,retained);
       explorer().props.setDataset('employees');await flush();assert.equal(calls.filter(c=>c[0]==='analytics').length,3);assert.equal(calls.length,4);
       click('Overview');const chart=()=>find(n=>typeof n.type==='function'&&n.type.name==='MonthlyChart');await chart().props.onCompare();await flush();assert.equal(calls.length,5);chart().props.onClear();render();await chart().props.onCompare();await flush();assert.equal(calls.length,5);
-      find(n=>n.props.id==='cne-report-from').props.onChange('2025-01-01');render();find(n=>n.props.id==='cne-report-to').props.onChange('2025-12-31');render();click('Retrieve Data');await flush();assert.equal(calls.length,6);assert.equal(calls[5][1].fromDate,'2025-01-01');assert.equal(calls[5][1].area,'');
+      find(n=>n.props.id==='cne-report-from').props.onChange('2025-01-01');render();find(n=>n.props.id==='cne-report-to').props.onChange('2025-12-31');render();click('Load Report');await flush();assert.equal(calls.length,6);assert.equal(calls[5][1].fromDate,'2025-01-01');assert.equal(calls[5][1].area,'');
     }]
   ];
   for(const [name,test] of cases){focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}}
@@ -19539,7 +19659,18 @@ for(const [name,test] of createRequire(import.meta.url)('./browser-cache-checks.
 }
 
 
+// ZIP27: actual UI component behavior with an isolated hook harness.
+for(const [name,test] of createRequire(import.meta.url)('./zip27-ui-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});
+  try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}
+}
 
+for(const [name,test] of createRequire(import.meta.url)('./zip28-ui-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
+}
+for(const [name,test] of createRequire(import.meta.url)('./zip31-progress-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
+}
 if (focusedChecks.length) console.log(`Focused regression checks: ${focusedPassed}/${focusedChecks.length} passed`);
 if (passed === selected.length && focusedPassed === focusedChecks.length && !wantedSuite) {
   runGeminiMaterialReviewChecks();

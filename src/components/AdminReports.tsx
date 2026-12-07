@@ -1,6 +1,8 @@
+import { CneButton, CneSpinner, CneToolbar } from './common/CneUi';
+import { CacheRefresh } from './common/CacheRefresh';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { BarChart3, Download, Loader2, Printer, RefreshCw } from 'lucide-react';
+import { BarChart3, Download, Loader2, Printer } from 'lucide-react';
 import type { CNEAnalytics, CNEAnalyticsRegister, KayakalpModule, SessionUser } from '../types';
 import { ApiService } from '../services/api';
 import { getIndiaTodayIsoDate, formatCneDateDisplay } from '../utils';
@@ -13,7 +15,7 @@ import { reportFetchPeriod, coversReportPeriod, isReportSnapshot, selectReportSn
 import { type Period, buttonClass, primaryClass, overviewDefinitions, Metrics, Busy, Retry } from './reports/reportShared';
 import { MonthlyChart, groupSection, postTopicSection, resourceSection, employeeSection, overviewMetrics, summarySection, monthSection, qualitySection, coverageSection, comparisonSection } from './reports/ReportsOverview';
 import { ReportTable } from './reports/ReportDetailModal';
-import { ReportExplorer } from './reports/ReportExplorer';
+import { ReportExplorer, type ExplorerViewConfig } from './reports/ReportExplorer';
 export { ReportExplorer } from './reports/ReportExplorer';
 export { MultiSelect } from './reports/MultiSelect';
 export { ExplorerChart } from './reports/ExplorerChart';
@@ -37,6 +39,8 @@ export const AdminReports:React.FC<{user:SessionUser}>=({user})=>{
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[filterError,setFilterError]=useState(''),[registerBusy,setRegisterBusy]=useState(false),[registerError,setRegisterError]=useState(''),[registerRetry,setRegisterRetry]=useState(0),[compareBusy,setCompareBusy]=useState(false),[compareError,setCompareError]=useState(''),[pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('');
   const [targetText]=useState(''),[printing,setPrinting]=useState(false);
   const sessionKey=`${user?.employeeId||''}:${user?.token||''}:${user?.role||''}`,appliedKey=JSON.stringify(loadedPeriod),overviewKey=JSON.stringify([appliedKey,reload,sessionKey]),masterKey=JSON.stringify([sessionKey,masterReload]);
+  const savedExplorer=useRef<{session:string;config:ExplorerViewConfig}|null>(null);
+  if(savedExplorer.current?.session!==sessionKey)savedExplorer.current=null;
   const latest=useRef(overviewKey);latest.current=overviewKey;const activePeriodKey=JSON.stringify(applied);const latestPeriod=useRef(activePeriodKey);latestPeriod.current=activePeriodKey;
   const loadedOverview=useRef(''),requestId=useRef(0),employeeRequestId=useRef(0),comparisonRequestId=useRef(0);
   const snapshot=overview?.key===overviewKey?overview.value:null;
@@ -99,13 +103,12 @@ export const AdminReports:React.FC<{user:SessionUser}>=({user})=>{
   return <div className="cne-page-screen cne-reports-v2 space-y-3 pb-4" key={sessionKey}>
     <h1 className="sr-only print:not-sr-only text-xl font-bold">Reports &amp; Statistics — AIIMS Rishikesh</h1>
     <div className="hidden print:block text-sm whitespace-pre-line">From {formatCneDateDisplay(applied.fromDate)} to {formatCneDateDisplay(applied.toDate)}{'\n'}{reportFilterDescription(applied)}{'\n'}{tabs.find(t=>t[0]===active)?.[1]}{'\n'}Last retrieved: {refreshed||'Unavailable'}</div>
-    <div className="print:hidden"><FilterBarShell title="Reports & Statistics" icon={<BarChart3 size={14}/>}>
-      <div className="flex flex-wrap gap-2 items-center"><div className="w-full sm:w-[160px]"><ConfirmDatePicker id="cne-report-from" value={draft.fromDate} onChange={fromDate=>setDraft(p=>({...p,fromDate}))} placeholder="From Date" inlineLabel="From:" compact/></div><div className="w-full sm:w-[160px]"><ConfirmDatePicker id="cne-report-to" value={draft.toDate} onChange={toDate=>setDraft(p=>({...p,toDate}))} minDate={draft.fromDate} placeholder="To Date" inlineLabel="To:" compact/></div><button onClick={validateAndApply} className={primaryClass} disabled={busy}>Retrieve Data</button><div className="ml-auto flex flex-wrap gap-1"><button className={buttonClass} onClick={retryOverview} disabled={busy}><RefreshCw size={13}/>Refresh</button>{active==='overview'&&<button className={buttonClass} onClick={printOverview} disabled={!data||busy||registerBusy}><Printer size={13}/>Print</button>}{active==='overview'&&<button className={buttonClass} onClick={exportConsolidated} disabled={!data||busy||pdfBusy||registerBusy||masterBusy}>{pdfBusy?<Loader2 size={13} className="animate-spin"/>:<Download size={13}/>}Consolidated PDF</button>}</div></div>
-      <p className="mt-1 text-[11px] text-slate-600">Current-year data loads automatically. Retrieve Data loads the selected reporting period. Report filters and chart settings use the loaded data.</p><p className="text-[11px] text-slate-600">{data?`Loaded: ${formatCneDateDisplay(applied.fromDate)} – ${formatCneDateDisplay(applied.toDate)} · Last retrieved: ${refreshed}`:'No report currently loaded.'}{draft.fromDate!==applied.fromDate||draft.toDate!==applied.toDate?' · Date changes not retrieved':''}</p>{filterError&&<p role="alert" className="mt-1 text-xs text-rose-700">{filterError}</p>}{pdfError&&<p role="alert" className="mt-1 text-xs text-rose-700">{pdfError}</p>}
+    <div className="print:hidden"><FilterBarShell title="Reports & Statistics" icon={<BarChart3 size={14}/>} actions={<CacheRefresh retrievedAt={snapshot?.retrievedAt??null} busy={busy} onRefresh={retryOverview}/>}>
+      <CneToolbar className="flex flex-wrap gap-2 items-center"><div className="w-full sm:w-[160px]"><ConfirmDatePicker id="cne-report-from" value={draft.fromDate} onChange={fromDate=>setDraft(p=>({...p,fromDate}))} placeholder="From Date" inlineLabel="From:" compact/></div><div className="w-full sm:w-[160px]"><ConfirmDatePicker id="cne-report-to" value={draft.toDate} onChange={toDate=>setDraft(p=>({...p,toDate}))} minDate={draft.fromDate} placeholder="To Date" inlineLabel="To:" compact/></div><CneButton onClick={validateAndApply} className={primaryClass} disabled={busy}>Load Report</CneButton><div className="ml-auto flex flex-wrap gap-1">{active==='overview'&&<CneButton className={buttonClass} onClick={printOverview} disabled={!data||busy||registerBusy}><Printer size={13}/>Print</CneButton>}{active==='overview'&&<CneButton className={buttonClass} onClick={exportConsolidated} disabled={!data||busy||pdfBusy||registerBusy||masterBusy}>{pdfBusy?<CneSpinner size={13} className="animate-spin"/>:<Download size={13}/>}Consolidated PDF</CneButton>}</div></CneToolbar>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">{data&&!busy&&<nav aria-label="Report sections" className="flex flex-wrap gap-1 print:hidden">{tabs.map(([id,label])=><button key={id} onClick={()=>{setActive(id);if(id==='explorer')setExplorerVisited(true);}} aria-pressed={active===id} className={active===id?primaryClass:buttonClass}>{label}</button>)}</nav>}<details className="text-[11px] text-slate-600 print:hidden"><summary className="cursor-pointer font-semibold">Report guide</summary><p>Current-year data loads automatically. Load Report loads the selected reporting period. Refresh reloads the applied dates. Report filters and chart settings use the loaded data. Compatible filters, columns and chart settings are retained. Explicit session selections are checked against the new report; drill-down, cross-chart filters and presentation permissions are cleared. Confirmed attendance and known hours are counted for completed CNEs only. Session area is not employee posting. Current-roster coverage is not historical compliance.</p></details><p className="text-[11px] text-slate-600">{data?`Loaded: ${formatCneDateDisplay(applied.fromDate)} – ${formatCneDateDisplay(applied.toDate)}`:'No report currently loaded.'}{draft.fromDate!==applied.fromDate||draft.toDate!==applied.toDate?<strong className="text-amber-800"> · Date changes not loaded</strong>:null}</p></div>{filterError&&<p role="alert" className="mt-1 text-xs text-rose-700">{filterError}</p>}{pdfError&&<p role="alert" className="mt-1 text-xs text-rose-700">{pdfError}</p>}
     </FilterBarShell></div>
     {busy&&<Busy/>}{error&&!busy&&<Retry error={error} onRetry={retryOverview}/>}
     {data&&!busy&&<>
-      <nav aria-label="Report sections" className="flex flex-wrap gap-1 print:hidden">{tabs.map(([id,label])=><button key={id} onClick={()=>{setActive(id);if(id==='explorer')setExplorerVisited(true);}} aria-pressed={active===id} className={active===id?primaryClass:buttonClass}>{label}</button>)}</nav>
       <div key={overviewKey} className="space-y-3">
       {active==='overview'&&<>
         <Metrics items={overviewMetrics(data)}/>
@@ -115,7 +118,7 @@ export const AdminReports:React.FC<{user:SessionUser}>=({user})=>{
         <details className="rounded-md bg-[#F1F4F7] p-2 text-xs"><summary className="cursor-pointer font-semibold">Calculation Methods</summary>{overviewMetrics(data).map(([label],i)=><p className="mt-1" key={label}><strong>{label}:</strong> {overviewDefinitions[i]}</p>)}</details>
         {Object.values(data.quality).some(v=>v>0)&&<details className="text-xs"><summary>Data-quality alerts</summary>{table(qualitySection(data),{searchable:false})}</details>}
       </>}
-      {(active==='explorer'||explorerVisited)&&<div className={active==='explorer'?'':'hidden print:hidden'}><ReportExplorer data={data} reg={reg} master={master} period={applied} printing={printing} dataset={dataset} setDataset={setDataset} requestDetails={()=>setDetailsRequested(true)} registerNotice={registerNotice} masterBusy={masterBusy} refreshed={refreshed}/></div>}
+      {(active==='explorer'||explorerVisited)&&<div className={active==='explorer'?'':'hidden print:hidden'}><ReportExplorer initialConfig={savedExplorer.current?.config} onConfiguration={config=>{if(latest.current===overviewKey)savedExplorer.current={session:sessionKey,config};}} data={data} reg={reg} master={master} period={applied} printing={printing} dataset={dataset} setDataset={setDataset} requestDetails={()=>setDetailsRequested(true)} registerNotice={registerNotice} masterBusy={masterBusy} refreshed={refreshed}/></div>}
       </div>
       <p className="text-[11px] text-slate-600">Confirmed attendance and known hours are counted for completed CNEs only. Internal employee identity requires a valid ID. Session area is not employee posting. Current-roster coverage is not historical compliance. External offsite attendance for internal staff is included.</p>
     </>}

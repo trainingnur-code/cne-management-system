@@ -1,3 +1,5 @@
+import { responseRetrievedAt } from '../../services/memoryCache';
+import { CneButton, CneCard, CneInput, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import { CacheRefresh } from '../common/CacheRefresh';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -63,6 +65,8 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
 }) => {
   const isAdmin = user?.role === 'ADMIN';
 
+  const [cneRetrieved,setCneRetrieved]=useState<number|null>(null);
+  const [libraryRetrieved,setLibraryRetrieved]=useState<number|null>(null);
   const [cneResources, setCneResources] = useState<CNELearningResourceMetadata[]>([]);
   const [nursingResources, setNursingResources] = useState<CNENursingReferenceResource[]>([]);
   const [driveFiles, setDriveFiles] = useState<CNENursingReferenceDriveFile[]>([]);
@@ -86,8 +90,8 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
   sessionKeyRef.current = sessionKey;
 
   useEffect(() => {
-    setCneResources([]);
-    setNursingResources([]);
+    setCneResources([]);setCneRetrieved(null);
+    setNursingResources([]);setLibraryRetrieved(null);
     setDriveFiles([]);
     if (user?.employeeId) loadAllResources();
     else setLoading(false);
@@ -111,13 +115,13 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
       if (!isCurrent()) return;
 
       if (cneRes.success && Array.isArray(cneRes.data)) {
-        setCneResources(cneRes.data);
+        setCneResources(cneRes.data);setCneRetrieved(responseRetrievedAt(cneRes));
       } else if (cneRes.message) {
         console.warn('CNE resources load notice:', cneRes.message);
       }
 
       if (nursingRes.success && nursingRes.data) {
-        setNursingResources(nursingRes.data.resources || []);
+        setNursingResources(nursingRes.data.resources || []);setLibraryRetrieved(responseRetrievedAt(nursingRes));
         setDriveFiles(nursingRes.data.driveFiles || []);
       } else if (nursingRes.message) {
         console.warn('Nursing reference library load notice:', nursingRes.message);
@@ -375,43 +379,44 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
   return (
     <div id="cne-unified-learning-resources-page" className="cne-page-screen w-full min-w-0 py-2 sm:py-4 space-y-4 sm:space-y-5">
       {/* Filters, Search & Action Toolbar */}
-      <FilterBarShell title="Learning Resources" subtitle="Browse CNE materials and references" icon={<BookOpen className="h-3.5 w-3.5" />} >
-        <CacheRefresh action="listLearningResources" busy={loading} onRefresh={()=>{ApiService.clearDataCache('listLearningResources');ApiService.clearDataCache('listNursingReferenceResources');void loadAllResources();}}/>
+      <FilterBarShell title="Learning Resources" subtitle="Browse CNE materials and references" icon={<BookOpen className="h-3.5 w-3.5"/>} actions={<CacheRefresh retrievedAt={cneRetrieved!==null&&libraryRetrieved!==null?Math.min(cneRetrieved,libraryRetrieved):null} timestampNote="Oldest retrieval of the two resource lists" busy={loading} onRefresh={()=>{ApiService.clearDataCache('listLearningResources');ApiService.clearDataCache('listNursingReferenceResources');void loadAllResources();}}/>} >
+
+
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {/* Category Tabs */}
         <div className="grid min-w-0 grid-cols-3 gap-1 rounded-xl border border-teal-100 bg-white/70 p-1 lg:flex lg:flex-wrap lg:items-center lg:gap-2">
           <button
             type="button"
-            onClick={() => setActiveCategory('ALL')}
+            onClick={() => setActiveCategory('ALL')} aria-label="All Resources" aria-pressed={activeCategory==='ALL'}
             className={`flex min-w-0 items-center justify-center gap-1 px-1.5 py-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer sm:gap-2 sm:px-3 sm:text-xs ${
               activeCategory === 'ALL'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" />
-            <span>All Resources</span>
-            <span
+            <Layers className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">All Resources</span><span aria-hidden="true" className="sm:hidden">All</span>
+            <CneStatusBadge
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
                 activeCategory === 'ALL' ? 'bg-teal-800 text-white' : 'bg-slate-200 text-slate-700'
               }`}
             >
               {totalCount}
-            </span>
+            </CneStatusBadge>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveCategory('CNE_LEARNING_MATERIAL')}
+            onClick={() => setActiveCategory('CNE_LEARNING_MATERIAL')} aria-label="Learning Materials" aria-pressed={activeCategory==='CNE_LEARNING_MATERIAL'}
             className={`flex min-w-0 items-center justify-center gap-1 px-1.5 py-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer sm:gap-2 sm:px-3 sm:text-xs ${
               activeCategory === 'CNE_LEARNING_MATERIAL'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Learning Materials</span>
-            <span
+            <BookOpen className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Learning Materials</span><span aria-hidden="true" className="sm:hidden">Materials</span>
+            <CneStatusBadge
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
                 activeCategory === 'CNE_LEARNING_MATERIAL'
                   ? 'bg-teal-800 text-white'
@@ -419,21 +424,21 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               }`}
             >
               {cneCount}
-            </span>
+            </CneStatusBadge>
           </button>
 
           <button
             type="button"
-            onClick={() => setActiveCategory('NURSING_REFERENCE_LIB')}
+            onClick={() => setActiveCategory('NURSING_REFERENCE_LIB')} aria-label="Library" aria-pressed={activeCategory==='NURSING_REFERENCE_LIB'}
             className={`flex min-w-0 items-center justify-center gap-1 px-1.5 py-2 rounded-lg text-[10px] font-bold transition-all cursor-pointer sm:gap-2 sm:px-3 sm:text-xs ${
               activeCategory === 'NURSING_REFERENCE_LIB'
                 ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <Library className="w-3.5 h-3.5" />
+            <Library className="hidden sm:block w-3.5 h-3.5 shrink-0" />
             <span>Library</span>
-            <span
+            <CneStatusBadge
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
                 activeCategory === 'NURSING_REFERENCE_LIB'
                   ? 'bg-teal-800 text-white'
@@ -441,14 +446,14 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               }`}
             >
               {libraryCount}
-            </span>
+            </CneStatusBadge>
           </button>
         </div>
 
         {/* Search Bar */}
         <div className="relative w-full min-w-0 flex-1 md:min-w-[200px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
+          <CneInput
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -466,27 +471,27 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
         </div>
 
         {/* Admin Controls */}
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <CneToolbar className="flex items-center gap-2 shrink-0 flex-wrap">
           {isAdmin && (
-            <button
+            <CneButton
               type="button"
               onClick={() => setIsAddModalOpen(true)}
               className="flex items-center gap-1.5 px-3.5 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-xs shadow-xs cursor-pointer transition-colors"
             >
               <Plus className="w-4 h-4" />
               <span>Upload CNE Material</span>
-            </button>
+            </CneButton>
           )}
-        </div>
+        </CneToolbar>
         </div>
       </FilterBarShell>
 
       {/* Table Content Section */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-16 flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+        <CneCard className="bg-white rounded-2xl border border-slate-200/80 p-16 flex flex-col items-center justify-center gap-3">
+          <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
           <p className="text-xs font-medium text-slate-500">Loading resources from centralized repository...</p>
-        </div>
+        </CneCard>
       ) : filteredResources.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-16 flex flex-col items-center justify-center text-center max-w-lg mx-auto">
           <div className="w-14 h-14 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-3">
@@ -499,7 +504,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               : 'No learning resources currently registered. Upload CNE topic learning material to begin material-only indexing.'}
           </p>
           {(searchQuery || activeCategory !== 'ALL') && (
-            <button
+            <CneButton
               type="button"
               onClick={() => {
                 setSearchQuery('');
@@ -508,12 +513,12 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               className="mt-4 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-colors"
             >
               Clear All Filters
-            </button>
+            </CneButton>
           )}
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden xl:overflow-visible">
-          <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="Learning resources" tabIndex={0}>
+        <CneCard className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden xl:overflow-visible">
+          <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="Learning resources" tabIndex={0}>
             <table className="w-full min-w-[900px] text-left border-collapse">
               <caption className="sr-only">Learning resources and available actions</caption>
               <thead>
@@ -627,7 +632,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                       {/* Actions */}
                       <td className="py-4 px-4 sm:px-6 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
+                          <CneButton
                             type="button"
                             onClick={() => handleDownload(item)}
                             disabled={isBusyDownload}
@@ -635,12 +640,12 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                             title="Download resource file"
                           >
                             {isBusyDownload ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                             ) : (
                               <Download className="w-3.5 h-3.5" />
                             )}
                             <span>Download</span>
-                          </button>
+                          </CneButton>
 
                           {/* Admin resource deletion; indexing maintenance lives in Control Center */}
                           {isAdmin && (
@@ -662,7 +667,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
+          </CneTableShell>
 
           {/* Table Footer Summary */}
           <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
@@ -674,7 +679,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               Authenticated AIIMS CNE Resource Repository & Library
             </span>
           </div>
-        </div>
+        </CneCard>
       )}
 
       {/* Admin CNE learning material upload */}
@@ -719,15 +724,15 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
             </p>
 
             <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setItemToDelete(null)}
                 disabled={isDeleting}
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={handleDeleteConfirm}
                 disabled={isDeleting}
@@ -735,7 +740,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               >
                 {isDeleting ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
@@ -744,7 +749,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                     <span>Confirm Delete</span>
                   </>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>

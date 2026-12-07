@@ -10,6 +10,9 @@ const REPORT_LIMIT = (mobile ? 6 : 12) * MIB;
 type Entry = { key:string; scope:string; action:string; params:unknown; body:string; bytes:number; retrievedAt:number; expiresAt:number };
 type Pending = { action:string; scope:string; params:unknown; promise:Promise<unknown> };
 const entries = new Map<string,Entry>();
+// Timestamp belongs to the delivered response, not the latest entry for an action.
+const responseTimes = new WeakMap<object,number>();
+export function responseRetrievedAt(response:unknown):number|null {return response && typeof response==='object' ? responseTimes.get(response)??null : null;}
 const inFlight = new Map<string,Pending>();
 let hits=0, misses=0, joined=0, evictions=0;
 let generation=0;
@@ -51,13 +54,13 @@ export function peekMemoryResponse<T>(action:string,scope:string,params:unknown=
   const key=keyFor(action,scope,params),e=entries.get(key);if(!e)return null;
   if(e.expiresAt<=Date.now()){entries.delete(key);return null;}
   entries.delete(key);entries.set(key,e);
-  try{return JSON.parse(e.body) as T;}catch{entries.delete(key);return null;}
+  try{const response=JSON.parse(e.body) as T;if(response && typeof response==='object')responseTimes.set(response,e.retrievedAt);return response;}catch{entries.delete(key);return null;}
 }
 function store<T extends {success:boolean}>(action:string,scope:string,params:unknown,ttlMs:number,response:T){
   if(!response?.success||ttlMs<=0||(response as T & {message?:string}).message==='Loaded from local cache')return;
   try{const body=JSON.stringify(response),bytes=body.length*2;if(!bytes||bytes>limit(action))return;
     evictExpired();const key=keyFor(action,scope,params),now=Date.now();entries.delete(key);
-    entries.set(key,{key,scope,action,params:canonical(params),body,bytes,retrievedAt:now,expiresAt:now+ttlMs});evictToBudget();
+    responseTimes.set(response,now);entries.set(key,{key,scope,action,params:canonical(params),body,bytes,retrievedAt:now,expiresAt:now+ttlMs});evictToBudget();
   }catch{/* Not serializable: do not retain. */}
 }
 /** Seed only when caller captured the same generation before an authoritative response. */
@@ -68,7 +71,7 @@ export async function readMemoryCached<T extends {success:boolean}>(action:strin
   const key=keyFor(action,scope,params),found=peekMemoryResponse<T>(action,scope,params);if(found){hits++;return found;}
   const existing=inFlight.get(key);if(existing){joined++;return existing.promise as Promise<T>;}
   misses++;
-  const promise:Promise<T>=Promise.resolve().then(async()=>{const response=await loader();if(inFlight.get(key)?.promise!==promise)return {success:false,errorCode:'CACHE_INVALIDATED',message:'Data changed while loading. Retrieve again.'} as unknown as T;store(action,scope,params,ttlMs,response);return response;});
+  const promise:Promise<T>=Promise.resolve().then(async()=>{const response=await loader();if(inFlight.get(key)?.promise!==promise)return {success:false,errorCode:'CACHE_INVALIDATED',message:'Data changed while loading. Retrieve again.'} as unknown as T;if(response?.success)responseTimes.set(response,Date.now());store(action,scope,params,ttlMs,response);return response;});
   inFlight.set(key,{action,scope,params:canonical(params),promise});
   try{return await promise;}finally{if(inFlight.get(key)?.promise===promise)inFlight.delete(key);}
 }

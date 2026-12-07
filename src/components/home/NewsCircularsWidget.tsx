@@ -1,3 +1,4 @@
+import { CneSection } from '../common/CneUi';
 import React from 'react';
 import { Bell, Sparkles } from 'lucide-react';
 import { NewsEventItem } from '../../types';
@@ -25,7 +26,7 @@ export const NewsCircularsWidget: React.FC<NewsCircularsWidgetProps> = ({
   const items = newestNewsFirst(newsEvents).slice(0, limit);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs" aria-labelledby="cne-news-title">
+    <CneSection className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs" aria-labelledby="cne-news-title">
       <div className="flex items-center gap-2 bg-slate-900 px-4 py-3.5 text-white">
         <Bell className="h-4 w-4 text-rose-400" aria-hidden="true" />
         <h2 id="cne-news-title" className="text-sm font-bold tracking-tight">News &amp; Circulars</h2>
@@ -57,6 +58,6 @@ export const NewsCircularsWidget: React.FC<NewsCircularsWidgetProps> = ({
           </button>
         ))}
       </div>
-    </section>
+    </CneSection>
   );
 };

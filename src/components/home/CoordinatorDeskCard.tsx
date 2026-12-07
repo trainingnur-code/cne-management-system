@@ -1,3 +1,4 @@
+import { CneCard } from '../common/CneUi';
 import React from 'react';
 import { HeartHandshake, Mail, Users, Award, UserCheck } from 'lucide-react';
 import { CoordinatorDeskInfo } from '../../types';
@@ -36,7 +37,7 @@ export const CoordinatorDeskCard: React.FC<CoordinatorDeskCardProps> = ({
   const members = coordinatorDesk.members || [];
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
       {/* Header */}
       <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -117,6 +118,6 @@ export const CoordinatorDeskCard: React.FC<CoordinatorDeskCardProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </CneCard>
   );
 };

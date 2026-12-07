@@ -1,3 +1,4 @@
+import { CneButton, CneCard, CneInput, CnePagination, CneSpinner, CneTableShell } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { ShieldCheck as PageRoleIcon } from 'lucide-react';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -196,7 +197,7 @@ const AreaMultiSelect: React.FC<AreaMultiSelectProps> = ({
           {/* Search Box */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-            <input
+            <CneInput
               type="text"
               placeholder="Search wards..."
               value={filterText}
@@ -255,13 +256,13 @@ const AreaMultiSelect: React.FC<AreaMultiSelectProps> = ({
 
           {/* Footer Done Button */}
           <div className="border-t border-slate-100 pt-1.5 flex justify-end">
-            <button
+            <CneButton
               type="button"
               onClick={handleDone}
               className="px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-colors shadow-2xs"
             >
               Done
-            </button>
+            </CneButton>
           </div>
         </div>
       )}
@@ -561,7 +562,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
           <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto lg:items-center">
             <div className="relative w-full sm:flex-1 lg:w-[330px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" aria-hidden="true" />
-              <input id="role-search" type="search" aria-label="Search nursing officer by name, ID or designation"
+              <CneInput id="role-search" type="search" aria-label="Search nursing officer by name, ID or designation"
                 placeholder="Search name, ID, designation..." value={searchTerm}
                 onChange={e => handleSearchChange(e.target.value)}
                 className="w-full min-h-10 pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus-visible:outline-2 focus-visible:outline-teal-600" />
@@ -572,15 +573,15 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
       </div>
 
       {/* Roles Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden 2xl:overflow-visible">
+      <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden 2xl:overflow-visible">
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-            <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+            <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
             <span className="text-xs font-medium">Loading data</span>
           </div>
         ) : (
           <>
-            <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="Employee roles" tabIndex={0}>
+            <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="Employee roles" tabIndex={0}>
               <table className="w-full min-w-[860px] text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-teal-50 border-b border-teal-200 text-slate-700 font-bold uppercase text-[11px]">
@@ -641,7 +642,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                           </select>
 
                           {updatingEmpId === officer.employeeId && (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-700 shrink-0" />
+                            <CneSpinner className="w-3.5 h-3.5 animate-spin text-purple-700 shrink-0" />
                           )}
                         </div>
                       </td>
@@ -692,7 +693,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                                     aria-label={`Remove ${ward}`}
                                   >
                                     {isRemoving ? (
-                                      <Loader2 className="w-3 h-3 animate-spin text-teal-700" />
+                                      <CneSpinner className="w-3 h-3 animate-spin text-teal-700" />
                                     ) : (
                                       <X className="w-3 h-3" />
                                     )}
@@ -707,7 +708,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                       </td>
 
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <button
+                        <CneButton
                           type="button"
                           onClick={() => setConfirmResetOfficer({ empId: officer.employeeId, name: officer.name })}
                           disabled={isResetting || updatingEmpId === officer.employeeId}
@@ -715,23 +716,23 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                           title="Clear the current password and require registered-email OTP verification"
                         >
                           {isResetting ? (
-                            <Loader2 className="w-3 h-3 animate-spin text-amber-600" />
+                            <CneSpinner className="w-3 h-3 animate-spin text-amber-600" />
                           ) : (
                             <KeyRound className="w-3 h-3 text-amber-600" />
                           )}
                           <span>{isResetting ? 'Resetting...' : 'Require Password Reset'}</span>
-                        </button>
+                        </CneButton>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
+          </CneTableShell>
 
           {/* Pagination Controls */}
           {sortedFilteredOfficers.length > 0 && (
-            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+            <CnePagination className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
               <div className="font-medium">
                 Showing <span className="font-bold text-slate-900">{(safeCurrentPage - 1) * PAGE_SIZE + 1}</span> to{' '}
                 <span className="font-bold text-slate-900">{Math.min(safeCurrentPage * PAGE_SIZE, sortedFilteredOfficers.length)}</span> of{' '}
@@ -741,7 +742,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                 <span className="text-slate-500 mr-2">
                   Page <strong className="text-slate-900">{safeCurrentPage}</strong> of <strong className="text-slate-900">{totalPages}</strong>
                 </span>
-                <button
+                <CneButton
                   type="button"
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   disabled={safeCurrentPage <= 1}
@@ -751,8 +752,8 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span>Previous</span>
-                </button>
-                <button
+                </CneButton>
+                <CneButton
                   type="button"
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   disabled={safeCurrentPage >= totalPages}
@@ -762,13 +763,13 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                 >
                   <span>Next</span>
                   <ChevronRight className="w-4 h-4" />
-                </button>
+                </CneButton>
               </div>
-            </div>
+            </CnePagination>
           )}
         </>
       )}
-    </div>
+    </CneCard>
 
       {/* Admin Require Password Reset Confirmation Modal */}
       {confirmResetOfficer && (
@@ -784,15 +785,15 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
-              <button
+              <CneButton
                 type="button"
                 onClick={() => setConfirmResetOfficer(null)}
                 disabled={resettingId !== null}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg disabled:opacity-40"
               >
                 Cancel
-              </button>
-              <button
+              </CneButton>
+              <CneButton
                 type="button"
                 onClick={() => executeAdminResetPassword(confirmResetOfficer.empId, confirmResetOfficer.name)}
                 disabled={resettingId !== null}
@@ -800,13 +801,13 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
               >
                 {resettingId === confirmResetOfficer.empId ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin" />
                     <span>Resetting Access...</span>
                   </>
                 ) : (
                   <span>Require Password Reset</span>
                 )}
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>

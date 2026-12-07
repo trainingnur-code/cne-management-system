@@ -35,14 +35,15 @@ export const SearchInput: React.FC<SearchInputProps> = ({
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
         placeholder={placeholder}
+        aria-label={placeholder}
         className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none transition-all disabled:opacity-50 text-slate-900 placeholder:text-slate-400"
       />
       {value && !disabled && (
         <button
           type="button"
           onClick={handleClear}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors"
-          title="Clear search"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-7 min-h-7 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors"
+          title="Clear search" aria-label="Clear search"
         >
           <X className="w-3.5 h-3.5" />
         </button>

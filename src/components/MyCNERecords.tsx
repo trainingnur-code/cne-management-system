@@ -1,3 +1,5 @@
+import { responseRetrievedAt } from '../services/memoryCache';
+import { CneButton, CneCard, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -95,6 +97,7 @@ const isUserResourcePersonInRecord = (user: SessionUser, record: CNERecord): boo
 export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
   // Fetch in authorized 100-record batches, then display all matching rows together.
   const FETCH_BATCH_SIZE = 100;
+  const [retrievedAt,setRetrievedAt]=useState<number|null>(null);
   const [reload,setReload]=useState(0);
   const [records, setRecords] = useState<CNERecord[]>([]);
   const [totalRecords, setTotalRecords] = useState(0);
@@ -119,7 +122,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
     if(previousIdentityRef.current === identity)return;
     previousIdentityRef.current=identity;
     setSearchTerm('');setStartDate('');setEndDate('');
-    setRecords([]);setTotalRecords(0);
+    setRecords([]);setRetrievedAt(null);setTotalRecords(0);
   },[identity]);
 
   useEffect(() => {
@@ -128,7 +131,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
     const isCurrent = () => requestId === recordsRequestIdRef.current && sessionGuardRef.current === requestSession;
     setLoading(true);
     setLoadProgress({ loaded: 0, total: 0 });
-    setRecords([]);
+    setRecords([]);setRetrievedAt(null);
     setTotalRecords(0); setTotalParticipantSeconds(0); setTotalResourceSeconds(0);
     setSelectedRecord(null);
     const load = async () => {
@@ -137,14 +140,14 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
         if(!isCurrent())return;
         if(!snapshot.success || !snapshot.data || !Array.isArray(snapshot.data.records) || snapshot.data.hasMore || snapshot.data.records.length!==snapshot.data.total)
           throw new Error(snapshot.message || 'Incomplete CNE history received. Please reload.');
-        setRecords(snapshot.data.records);
+        setRecords(snapshot.data.records);setRetrievedAt(responseRetrievedAt(snapshot));
         setTotalRecords(snapshot.data.total);
         setTotalParticipantSeconds(snapshot.data.participantSeconds);
         setTotalResourceSeconds(snapshot.data.resourcePersonSeconds);
         setLoadProgress({loaded:snapshot.data.total,total:snapshot.data.total});
       } catch (e: any) {
         if (!isCurrent()) return;
-        setRecords([]); setTotalRecords(0); setTotalParticipantSeconds(0); setTotalResourceSeconds(0);
+        setRecords([]);setRetrievedAt(null); setTotalRecords(0); setTotalParticipantSeconds(0); setTotalResourceSeconds(0);
         error(e?.message || 'Error loading your CNE records.');
       } finally { if (isCurrent()) setLoading(false); }
     };
@@ -238,9 +241,10 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
   return (
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
       {/* Compact Filter / Action Toolbar */}
-      <FilterBarShell title="My CNE Records" subtitle="Filter your completed CNE history" icon={<Award className="h-3.5 w-3.5" />}>
-        <CacheRefresh action="getMyCNERecordsPage" busy={loading} onRefresh={()=>{ApiService.clearDataCache('getMyCNERecordsPage');setReload(v=>v+1);}}/>
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+      <FilterBarShell title="My CNE Records" subtitle="Filter your completed CNE history" icon={<Award className="h-3.5 w-3.5"/>} actions={<CacheRefresh retrievedAt={retrievedAt} busy={loading} onRefresh={()=>{ApiService.clearDataCache('getMyCNERecordsPage');setReload(v=>v+1);}}/>}>
+
+
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
           
           <div className="w-full sm:w-[280px] lg:w-[360px]">
             <SearchInput
@@ -281,16 +285,16 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
 
           </div>
 
-          <div className="whitespace-nowrap rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-slate-600">
+          <div className="min-w-0 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs text-slate-600 tabular-nums">
             Participant Hours: <strong className="text-emerald-700">{trainingDurationStats.participant}</strong>
           </div>
 
-          <div className="whitespace-nowrap rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs text-slate-600">
+          <div className="min-w-0 rounded-lg border border-purple-200 bg-white px-2 py-1.5 text-xs text-slate-600 tabular-nums">
             Resource Person Hours: <strong className="text-purple-700">{trainingDurationStats.resourcePerson}</strong>
           </div>
 
           {(searchTerm || startDate || endDate) && (
-            <button
+            <CneButton
               type="button"
               onClick={clearFilters}
               className="inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer"
@@ -298,13 +302,13 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
             >
               <X className="w-3.5 h-3.5" />
               Clear
-            </button>
+            </CneButton>
           )}
 
           <span className="order-last w-full text-xs font-medium text-slate-600 sm:order-none sm:w-auto" role="status" aria-live="polite">
             {isGeneratingPdf ? `Creating PDF for ${filteredRecords.length} matching records…` : `${filteredRecords.length} matching records in current view`}
           </span>
-          <button
+          <CneButton
             id="btn-generate-cne-records-pdf"
             onClick={handleGeneratePdf}
             disabled={isGeneratingPdf || loading || records.length !== totalRecords || filteredRecords.length === 0}
@@ -313,7 +317,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
           >
             {isGeneratingPdf ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                <CneSpinner className="w-4 h-4 animate-spin text-emerald-400" />
                 <span>Generating...</span>
               </>
             ) : (
@@ -322,7 +326,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                 <span>Generate PDF</span>
               </>
             )}
-          </button>
+          </CneButton>
         </div>
       </FilterBarShell>
 
@@ -333,7 +337,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
       )}
 
       {/* CNE Records Data Table (Desktop) & Cards (Mobile) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden xl:overflow-visible">
+      <CneCard className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden xl:overflow-visible">
         {loading && records.length === 0 ? (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
             <LoadingProgress label="Loading your CNE records" loaded={loadProgress.loaded} total={loadProgress.total} />
@@ -378,7 +382,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                         <span className="font-semibold text-slate-500">
                           #{globalIdx + 1} • {formatCneDateTimeDisplay(rec.fromDate, rec.toDate)}
                         </span>
-                        <span
+                        <CneStatusBadge
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                             isParticipant
                               ? 'bg-emerald-100 text-emerald-800'
@@ -388,14 +392,14 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                           }`}
                         >
                           {isParticipant ? 'Participant' : isResourcePerson ? 'Resource Person' : 'Linked Record'}
-                        </span>
+                        </CneStatusBadge>
                       </div>
 
                       <h4 className="text-sm font-bold text-slate-900 leading-snug line-clamp-2">
                         {rec.topic}
                       </h4>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 pt-0.5">
+                      <CneToolbar className="flex flex-wrap items-center gap-2 text-xs text-slate-600 pt-0.5">
                         <span className="flex items-center gap-1 text-slate-500">
                           <Clock className="w-3 h-3" />
                           {formatDurationForDisplay(rec.duration)}
@@ -403,7 +407,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                         {rec.myPostTestScore !== null &&
                         rec.myPostTestScore !== undefined &&
                         !Number.isNaN(Number(rec.myPostTestScore)) && (
-                          <span
+                          <CneStatusBadge
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                               Number(rec.myPostTestScore) >= 60
                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -411,16 +415,16 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                             }`}
                           >
                             Score: {formatPostTestScore(rec.myPostTestScore)}
-                          </span>
+                          </CneStatusBadge>
                         )}
-                      </div>
+                      </CneToolbar>
                     </div>
                   );
                 })}
               </div>
             ) : (
               /* Desktop Table (Rendered only on desktop viewports) */
-              <div className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="My completed CNE records" tabIndex={0}>
+              <CneTableShell className="cne-table-scroll max-h-[70dvh] overflow-auto overscroll-contain cne-page-scroll-table" role="region" aria-label="My completed CNE records" tabIndex={0}>
                 <table className="w-full min-w-[790px] text-left text-xs border-collapse">
                   <caption className="sr-only">My completed CNE records</caption>
                   <thead>
@@ -458,7 +462,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                             </button>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap text-left">
-                            <span
+                            <CneStatusBadge
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 isParticipant
                                   ? 'bg-emerald-100 text-emerald-800'
@@ -468,7 +472,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                               }`}
                             >
                               {isParticipant ? 'Participant (You)' : isResourcePerson ? 'Resource Person' : 'Linked Record'}
-                            </span>
+                            </CneStatusBadge>
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap text-slate-700 text-center">
                             <span className="inline-flex items-center gap-1 font-medium">
@@ -480,7 +484,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                             {rec.myPostTestScore !== null &&
                             rec.myPostTestScore !== undefined &&
                             !Number.isNaN(Number(rec.myPostTestScore)) && (
-                              <span
+                              <CneStatusBadge
                                 className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                                   Number(rec.myPostTestScore) >= 60
                                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -488,7 +492,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                                 }`}
                               >
                                 {formatPostTestScore(rec.myPostTestScore)}
-                              </span>
+                              </CneStatusBadge>
                             )}
                           </td>
                         </tr>
@@ -496,14 +500,14 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </CneTableShell>
             )}
 
             {totalRecords > 0 && (
               <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 font-medium">
                 {loading && records.length === 0 ? (
                   <span className="inline-flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-700" />
+                    <CneSpinner className="w-3.5 h-3.5 animate-spin text-teal-700" />
                     Loading all matching records ({loadProgress.loaded}/{loadProgress.total})...
                   </span>
                 ) : (
@@ -513,7 +517,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
             )}
           </>
         )}
-      </div>
+      </CneCard>
 
       {/* Record Details Modal */}
       {selectedRecord && (
@@ -533,15 +537,15 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
               </div>
               <div>
                 <h3 id="my-cne-record-details-title" className="text-base font-bold text-slate-900">CNE Record</h3>
-                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                <CneToolbar className="flex flex-wrap items-center gap-2 mt-0.5">
                   <span className="text-xs text-slate-500 font-mono">ID: {selectedRecord.cneId}</span>
-                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 border border-slate-200">
+                  <CneStatusBadge className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 border border-slate-200">
                     {getCneTypeLabel(selectedRecord.cneType)}
-                  </span>
-                  <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  </CneStatusBadge>
+                  <CneStatusBadge className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                     Completed
-                  </span>
-                </div>
+                  </CneStatusBadge>
+                </CneToolbar>
               </div>
             </div>
 
@@ -586,7 +590,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
               !Number.isNaN(Number(selectedRecord.myPostTestScore)) && (
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
                   <span className="block text-slate-500 font-semibold uppercase text-[10px]">Post-Test Score</span>
-                  <span
+                  <CneStatusBadge
                     className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
                       Number(selectedRecord.myPostTestScore) >= 60
                         ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -594,7 +598,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
                     }`}
                   >
                     {formatPostTestScore(selectedRecord.myPostTestScore)}
-                  </span>
+                  </CneStatusBadge>
                 </div>
               )}
 
@@ -636,12 +640,12 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
             </div>
 
             <div className="mt-5 flex justify-end">
-              <button
+              <CneButton
                 onClick={() => setSelectedRecord(null)}
                 className="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold hover:bg-slate-800 cursor-pointer"
               >
                 Close
-              </button>
+              </CneButton>
             </div>
           </div>
         </div>
