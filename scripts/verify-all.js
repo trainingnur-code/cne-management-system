@@ -131,29 +131,40 @@ function runGeminiMaterialReviewChecks() {
   const config=Object.fromEntries(['gemini-3.8-flash','gemini-3.6-flash','gemini-3-flash','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'].map((m,i)=>['GEMINI_MODEL_'+(i+1),m]));
   config.GEMINI_MAX_ATTEMPTS='6';
   const modelFor=(values)=>context.cneAiMaterialReviewModel_({getProperty:k=>values[k]||''});
-  assert.equal(modelFor(config),'gemini-3.5-flash-lite','Indexing starts with the lighter model');
+  assert.equal(modelFor(config),'gemini-3.6-flash','Indexing starts with the proven configured model');
   assert.equal(modelFor({CNE_AI_INDEX_MODEL:'gemini-3.1-flash-lite'}),'gemini-3.1-flash-lite','Standalone model remains supported');
   const incomplete={...config,GEMINI_MODEL_6:'gemini-3-flash',CNE_AI_INDEX_MODEL:'gemini-3.5-flash-lite'};
-  assert.equal(modelFor(incomplete),'gemini-3.5-flash-lite','An invalid rotation must fall back to the configured indexing model');
+  assert.equal(modelFor(incomplete),'gemini-3.6-flash','Obsolete and duplicate models are ignored');
   function resetMaterial(){material.rows[1][3]='SUCCESS';material.rows[1][4]=original;index.rows.slice(1).forEach(r=>r[9]='SUCCESS');uncertain=false;assert(context.cneAiBeginMaterialReview_('CNE-ABC','FILE_ABC',{employeeId:'EMP1'},{chunksCount:2}).success);}
   assert.equal(savedProps.size,0,'Terminal job cursor removed');
   currentConfig=config;resetMaterial();attemptsSeen.length=0;providerFailure='AI_MODEL_NOT_FOUND';
-  for(let i=0;i<5;i++){
+  for(let i=0;i<3;i++){
     const res=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
     assert(res.success&&!res.data.done);assert.equal(res.data.reviewedCount,0);assert(index.rows.slice(1).every(r=>r[9]==='SUCCESS'));
     const job=JSON.parse(savedProps.get('cne_mat_job_CNE-ABC'));assert.equal(job.next,i+1);assert.equal(job.busyUntil,0);
   }
   providerFailure='';const resumed=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC',expectedFileId:'FILE_ABC'},{employeeId:'EMP1'});
   assert(resumed.success&&resumed.data.done);assert.equal(savedProps.size,0);
-  assert.deepEqual(attemptsSeen.map(a=>a.model),['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash','gemini-3-flash','gemini-3.6-flash','gemini-3.8-flash']);
-  assert.deepEqual(attemptsSeen.map(a=>a.attempt),[1,2,3,4,5,6]);
+  assert.deepEqual(attemptsSeen.map(a=>a.model),['gemini-3.6-flash','gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite']);
+  assert.deepEqual(attemptsSeen.map(a=>a.attempt),[1,2,3,4]);
   resetMaterial();providerFailure='AI_REQUEST_REJECTED';assert(!context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'}).success);assert.equal(savedProps.size,0);
   resetMaterial();providerFailure='AI_NETWORK_ERROR';const wait=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});assert(wait.success&&!wait.data.done&&wait.data.retryDelayMs>0);
   const before=count;const cooldown=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});assert(cooldown.success&&count===before);
   let lease=JSON.parse(savedProps.get('cne_mat_job_CNE-ABC'));lease.busyUntil=Date.now()+360000;savedProps.set('cne_mat_job_CNE-ABC',JSON.stringify(lease));
   const busy=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP2'});assert.equal(busy.errorCode,'AI_INDEX_BUSY');assert.equal(count,before);
   assert.equal(context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC',expectedFileId:'OLD'},{employeeId:'EMP1'}).errorCode,'RESOURCE_SUPERSEDED');
-  console.log('Persistent material cursor: six separate executions, fast-first order, cooldown, duplicate lease, source binding, terminal cleanup passed');
+  // CKD-size regression: 21 source IDs, one provider request, then idempotent completion.
+  savedProps.clear();currentConfig=config;providerFailure='';invalid=false;uncertain=false;
+  const seed=index.rows[1].slice();index.rows.splice(1);
+  for(let i=1;i<=21;i++){const row=seed.slice();row[0]='IDX_CNE-ABC_FILE_ABC_V3_AABBCCDD_C'+i;row[6]=i;row[7]+=' Evidence block '+i;row[9]='SUCCESS';index.rows.push(row);}
+  material.rows[1][3]='SUCCESS';material.rows[1][4]=original;material.rows[1][5]=21;
+  assert(context.cneAiBeginMaterialReview_('CNE-ABC','FILE_ABC',{employeeId:'EMP1'},{chunksCount:21}).success);
+  const before21=count;const all21=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
+  assert(all21.success&&all21.data.done&&all21.data.reviewedCount===21);assert.equal(count-before21,1);
+  assert(index.rows.slice(1).every(x=>x[9]==='SUCCESS'));
+  assert(context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'}).data.done);assert.equal(count-before21,1);
+  console.log('ZIP34_SINGLE_PASS '+JSON.stringify({chunks:21,providerCalls:1,redundantCalls:0,complete:true}));
+  console.log('Persistent material cursor: four configured supported models, healthy-first order, cooldown, duplicate lease, source binding, terminal cleanup passed');
   console.log('Gemini material review: source-policy, flagged reasons, no original bytes, and model configuration smoke checks passed');
 }
 
@@ -162,17 +173,18 @@ function runGeminiModelRotationChecks() {
    * opt-in configuration. All requests are mocks; no Gemini calls are made.
    */
   const code=readAppsScriptSource();
-  const fragment=code.slice(code.indexOf('function cneAiReadJsonResponse_('),code.indexOf('/** Exact server-owned quote spans.'));
+  const fragment=code.slice(code.indexOf('function cneAiMaterialHealthKey_('),code.indexOf('function cneAiMaterialReviewModel_('))+code.slice(code.indexOf('function cneAiReadJsonResponse_('),code.indexOf('/** Exact server-owned quote spans.'));
   const models=['gemini-3.8-flash','gemini-3.6-flash','gemini-3-flash','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
   const props=Object.fromEntries(models.map((name,i)=>['GEMINI_MODEL_'+(i+1),name]));
   props.GEMINI_MAX_ATTEMPTS='6';
+  const approved=['gemini-3.6-flash','gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
   function exercise(stage,configured,failStatus=503){
     const calls=[],audit=[];
     const ctx={JSON,Date,Math,console,
       PropertiesService:{getScriptProperties:()=>({getProperty:key=>configured[key]||''})},
       UrlFetchApp:{fetch:(url,options)=>{
         calls.push({model:/\/models\/([^/:]+):generateContent/.exec(url)?.[1],options});
-        const status=(failStatus===400||failStatus===404&&stage!=='MATERIAL_REVIEW')?failStatus:(calls.length<6?failStatus:200);
+        const status=failStatus===400?failStatus:(calls.length<4?failStatus:200);
         return {getResponseCode:()=>status,
           getContentText:()=>JSON.stringify(status===200?{candidates:[{content:{parts:[{text:'{"ok":true}'}]}}]}:{error:{message:status===400?'Invalid input':'temporarily overloaded'}}),
           getAllHeaders:()=>({})};
@@ -185,14 +197,14 @@ function runGeminiModelRotationChecks() {
   }
   for(const stage of ['BLUEPRINT','MCQ_GENERATION','QUESTION_REPAIR','ANSWER_KEY_REPAIR','MATERIAL_REVIEW']){
     const r=exercise(stage,props);
-    assert(r.result.success,stage+' must succeed on the sixth free model');
-    assert.equal(r.calls.length,6,stage+' should have six different tries');
-    assert.deepEqual(r.calls.map(c=>c.model),models);
+    assert(r.result.success,stage+' must succeed on the fourth approved candidate');
+    assert.equal(r.calls.length,4,stage+' should have four different tries');
+    assert.deepEqual(r.calls.map(c=>c.model),approved);
     assert(r.calls.every(c=>c.options.payload.includes('NCLEX V2.1 CNE POST-TEST + verified source')));
     assert(r.calls.every(c=>c.options.payload.includes('responseSchema')));
     const auditPrefix=stage==='MATERIAL_REVIEW'?'AI_MATERIAL_':'AI_QUESTION_';
-    assert(r.audit.some(e=>e[0]===auditPrefix+'GEMINI_SUCCESS'&&e[2].includes('model='+models[5])));
-    assert.equal(r.audit.filter(e=>e[0]===auditPrefix+'GEMINI_RETRY').length,5);
+    assert(r.audit.some(e=>e[0]===auditPrefix+'GEMINI_SUCCESS'&&e[2].includes('model='+approved[3])));
+    assert.equal(r.audit.filter(e=>e[0]===auditPrefix+'GEMINI_RETRY').length,3);
     assert(r.audit.every(e=>!JSON.stringify(e).includes('SECRET')));
   }
   const legacy=exercise('QUESTION_REPAIR',{});
@@ -201,10 +213,10 @@ function runGeminiModelRotationChecks() {
   assert(!hard.result.success&&hard.calls.length===1,'HTTP 400 should terminate rather than rotate');
   const missingModel=exercise('MATERIAL_REVIEW',props,404);
   assert(missingModel.result.success,'Material indexing must skip unavailable models when six-model rotation is enabled');
-  assert.deepEqual(missingModel.calls.map(c=>c.model),models,'404 rotation must reach all six configured models in order');
-  assert.equal(missingModel.audit.filter(e=>e[0]==='AI_MATERIAL_GEMINI_RETRY').length,5);
+  assert.deepEqual(missingModel.calls.map(c=>c.model),approved,'404 rotation must skip obsolete configured models');
+  assert.equal(missingModel.audit.filter(e=>e[0]==='AI_MATERIAL_GEMINI_RETRY').length,3);
   const no404Rotation=exercise('BLUEPRINT',props,404);
-  assert(!no404Rotation.result.success&&no404Rotation.calls.length===1,'Do not change existing blueprint handling of 404');
+  assert(no404Rotation.result.success&&no404Rotation.calls.length===4,'Configured blueprint rotation skips a missing model');
   const noConfig404=exercise('MATERIAL_REVIEW',{},404);
   assert(!noConfig404.result.success&&noConfig404.calls.length===1,'Do not retry an unconfigured model on 404');
   assert(noConfig404.result.errorCode==='AI_MODEL_NOT_FOUND','Return specific model-not-found diagnostics');
@@ -11742,6 +11754,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
         initialMaterialPresenceRef: {current: scenario.cachedMaterial === undefined ? null : scenario.cachedMaterial},
         isAiGenerationUsed: scenario.used === true,
         isAiGenerationUnavailable: scenario.unavailable === true,
+        showAiSetup: scenario.setup === true, aiSetupLoading: scenario.setupLoading === true, pendingGenerationJob: scenario.pending === true,
         cneId,
         materialRequestRef: {current: 1},
         currentCneIdRef: {current: scenario.wrongCne ? 'OTHER-CNE' : cneId},
@@ -11786,7 +11799,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     if(ui.includes('allowLibraryOnly')||gas.includes('allowLibraryOnly'))throw Error('Library-only fallback returned');
   });
   focusCheck('Repeated Generation click is blocked during busy state and for exhausted quota', () => {
-    for (const scenario of [{checking:true},{canInteract:false},{used:true},{unavailable:true}]) {
+    for (const scenario of [{checking:true},{canInteract:false},{used:true},{unavailable:true},{setup:true},{setupLoading:true},{pending:true}]) {
       const events=exerciseMaterialClick({...scenario,serverMaterial:true});
       if (events.check || events.generate.length || events.popup.length) throw Error('AI setup opened during a guarded state '+JSON.stringify(scenario));
     }
@@ -11869,7 +11882,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     if(!gas.includes("case 'reindexLearningResource':") || !gas.includes('function handleReindexLearningResource('))throw Error('Material indexing retry backend missing');
     if(!libraryApi.includes('static async reindexLearningResource('))throw Error('Material reindex API missing');
     const materialModal=readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
-    if(!materialModal.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted)'))throw Error('Material retry button not connected to the uploader declaration.');
+    if(!materialModal.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted,'))throw Error('Material retry button not connected to the uploader declaration.');
   });
   focusCheck('Library consent and generation flags are prohibited everywhere',()=>{
     for(const x of [gas,ui,libraryApi])if(x.includes('allowLibraryOnly')||x.includes('LIBRARY_CONSENT_REQUIRED'))throw Error('Library generation flag restored');
@@ -13786,9 +13799,9 @@ THANK YOU!`;
     let text=material('');
     isolate.extractLearningResourceContentCore=()=>({success:true,data:{extractedText:text}});
     const run=()=>isolate.indexLearningResourceContent('CNE-X','FILE123','CKD.pdf','PDF','Chronic kidney disease',{employeeId:'USER'},false);
-    const first=run();assert(first.success&&first.indexVersion==='V3');
+    const first=run();assert(first.success&&first.indexVersion==='V4');
     const firstId=idx.rows[1][0],firstCount=first.chunksCount;
-    assert(idx.rows.every((r,i)=>i===0||r[0].includes('_V3_')));
+    assert(idx.rows.every((r,i)=>i===0||r[0].includes('_V4_')));
     text=material(' A revised material note.');
     const second=run();assert(second.success&&second.chunksCount===firstCount);
     assert.notEqual(idx.rows[1][0],firstId);
@@ -16025,8 +16038,8 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
     ['Upload and OCR are explicit, separate material stages', () => {
       const material = readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
       const additional = readFileSync(join(ROOT_DIR,'src/components/cne/AddResourceModal.tsx'),'utf8');
-      assert(material.includes('deferIndexing: true') && material.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted)'));
-      assert(additional.includes('deferIndexing:true') && additional.includes('ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted)'));
+      assert(material.includes('deferIndexing: true') && material.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted,'));
+      assert(additional.includes('deferIndexing:true') && additional.includes('ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted,'));
       assert(code.includes('cneExtractPdfWithDriveOcr_') && code.includes('ocrLanguage=en'));
       assert(code.includes('forIndex:true') && code.includes('DOCUMENT_TOO_LONG'));
     }],
@@ -17886,8 +17899,8 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     assert(!learning.includes('Review index')&&!reference.includes('reviewVisitedPages'));
     assert(add.includes('responsibilityAccepted')&&reference.includes('responsibilityAccepted'));
     assert(add.includes('uploaderDeclaration:')&&reference.includes('uploaderDeclaration:'));
-    assert(add.includes('ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted)'));
-    assert(reference.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted)'));
+    assert(add.includes('ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted,'));
+    assert(reference.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted,'));
   });
   check('AI evidence is available after technically successful indexing and uploader attribution',()=>{
     const {ctx}=scene();const ready=ctx.cneAiMaterialReadiness_('CNE-1');
@@ -17956,7 +17969,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     const {ctx}=scene();
     const indexSource=gas.slice(gas.indexOf('function indexLearningResourceContent('),gas.indexOf('function cneReferenceChunkReadable_('));
     assert(indexSource.includes("'SUCCESS', nowIso"));
-    assert(indexSource.includes('V3 AUTO_INDEXED | FILE='));
+    assert(indexSource.includes("CNE_MATERIAL_INDEX_VERSION_+' AUTO_INDEXED | FILE='"));
     assert(indexSource.includes('INDEX_REPLACEMENT_INCOMPLETE'));
     assert(!indexSource.includes('LEARNING_RESOURCE_INDEX_AWAITING_REVIEW'));
     const slideText='Slide 1\nBURN DEPTH\n'+('Burn depth determines wound management and assessment. ').repeat(12)+'\nSlide 2\nANTIMICROBIAL SALVES\n'+('Drug: Mafenide | Effect: Metabolic acidosis\n').repeat(12);
@@ -19669,6 +19682,13 @@ for(const [name,test] of createRequire(import.meta.url)('./zip28-ui-checks.cjs')
   focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
 }
 for(const [name,test] of createRequire(import.meta.url)('./zip31-progress-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
+}
+// ZIP33: expanded nursing vocabulary and indexed autocomplete regression.
+for(const [name,test] of createRequire(import.meta.url)('./zip33-topic-checks.cjs').makeCases(ROOT_DIR)){
+  focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
+}
+for(const [name,test] of createRequire(import.meta.url)('./zip34-material-checks.cjs').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
 }
 if (focusedChecks.length) console.log(`Focused regression checks: ${focusedPassed}/${focusedChecks.length} passed`);

@@ -523,7 +523,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   };
 
   const requestAiGeneration = async () => {
-    if (!canInteractWithQuestionTools || materialCheckRef.current || isAiGenerationUsed || isAiGenerationUnavailable) return;
+    if (!canInteractWithQuestionTools || materialCheckRef.current || isAiGenerationUsed || isAiGenerationUnavailable || showAiSetup || aiSetupLoading || pendingGenerationJob) return;
+    materialCheckRef.current = true;
     // Open on-demand source evidence setup. The PLAN endpoint still revalidates
     // material, authorization, quota and image provenance before Gemini.
     setFailureDialog(null);
@@ -1072,9 +1073,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
           {!isGenerating && !loading && !questionLoadError && <section aria-label="Add post-test questions" className="mx-auto mb-3 w-full max-w-[720px] space-y-1.5">
             <div className="mx-auto grid w-full max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3">
               <button type="button" onClick={() => void requestAiGeneration()} disabled={!canInteractWithQuestionTools || isAiGenerationUsed || isAiGenerationUnavailable || pendingGenerationJob}
-                className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-purple-700 px-2.5 py-2 text-left text-white shadow-sm disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[58px]">
+                className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[58px]">
                 {isAiGenerationUsed?<Lock className="h-4 w-4 shrink-0"/>:<Sparkles className="h-4 w-4 shrink-0"/>}
-                <span className="min-w-0"><strong className="block text-xs font-semibold">{isAiGenerationUsed?'AI Already Used':checkingMaterial?'Checking Material…':'Generate 5 MCQs with AI'}</strong><span className="mt-0.5 block text-[10px] leading-snug text-purple-100">{isAiGenerationUsed?'One-time generation completed':'Create drafts from indexed learning material'}</span></span>
+                <span className="min-w-0"><strong className="block text-xs font-semibold">{isAiGenerationUsed?'AI Already Used':checkingMaterial?'Checking Material…':'Generate 5 MCQs with AI'}</strong><span className="mt-0.5 block text-[10px] leading-snug text-slate-600">{isAiGenerationUsed?'One-time generation completed':'Create drafts from indexed learning material'}</span></span>
               </button>
               <button type="button" onClick={openQuestionBank} disabled={!canInteractWithQuestionTools || !!importingBankId}
                 className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 disabled:opacity-50 sm:min-h-[58px]">

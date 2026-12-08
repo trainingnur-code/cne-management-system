@@ -88,7 +88,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({ isOpen, onCl
       });
       if (!result.success) throw new Error(result.message || 'Could not upload CNE material.');
       setUploadStage('index');setMaterialStage('extract');
-      const indexed=await ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted);
+      const indexed=await ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted, /\.pdf$/i.test(file.name) && !!result.data?.driveFileId && window.confirm('Use native Gemini PDF extraction? The entire original PDF will be sent to Google Gemini. Continue ONLY for authorized, non-confidential teaching material without patient identifiers or identifiable images. Cancel uses the existing text/OCR path. Native processing must also be enabled by the administrator.'), result.data?.driveFileId);
       if(!indexed.success){setMaterialStage('failed');setUploadStage('failed');setStageError(indexed.message||'Document indexing failed.');warning('Learning material saved, but indexing failed: '+(indexed.message||'Retry from the CNE Material page.'));onSuccess();return;}
       setMaterialStage('ai');
       const review=await ApiService.completeCNEMaterialTextReview(selectedCneId,(done,total)=>setReviewProgress({done,total}),setReviewDetail,indexed.data);
@@ -97,11 +97,11 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({ isOpen, onCl
       const safeCount = Number(indexed.data?.chunksCount ?? (indexed as any).chunksCount ?? 0);
       const excludedCount = Number(indexed.data?.excludedCount ?? (indexed as any).excludedCount ?? 0);
       const warningCount = Number(indexed.data?.warningCount ?? (indexed as any).warningCount ?? 0);
-      let imageCount=0, imageNotes:string[]=[];setMaterialStage('images');
+      let imageCount=0, imageNotes:string[]=[];if(window.confirm('Extract optional teaching images for image-based questions? Text question generation does not need this.')){setMaterialStage('images');
       try{const extraction=await ApiService.extractCNEMaterialImages(selectedCneId);
         if(extraction.success&&extraction.data){imageCount=Number(extraction.data.imageCount||0);imageNotes=extraction.data.warnings||[];}
         else imageNotes=[extraction.message||'Image extraction was unavailable. Text indexing remains saved.'];
-      }catch(e:any){imageNotes=[e?.message||'Image extraction could not complete.'];}
+      }catch(e:any){imageNotes=[e?.message||'Image extraction could not complete.'];}}
       setIndexSummary({safe:safeCount,excluded:excludedCount,warnings:indexed.data?.fidelityWarnings||[],imageCount,imageNotes});setMaterialStage('done');setUploadStage('done');
       if (warningCount > 0) warning('Indexed '+safeCount+' safe text chunks with '+warningCount+' extraction warnings. Details are shown in this upload window.');
       else success('CNE learning material indexed: '+safeCount+' readable chunks. You remain responsible for clinical accuracy.');

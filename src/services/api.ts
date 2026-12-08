@@ -1685,8 +1685,8 @@ export class ApiService {
     return this.executeAction('getCNEAiMaterialImage',{cneId,imageFileId});
   }
 
-  static async reindexLearningResource(cneId: string, uploaderResponsibilityAccepted: boolean): Promise<ApiResponse<{chunksCount?: number; indexingStatus?: 'SUCCESS'|'PENDING'; reviewedCount?:number; totalChunks?:number; warningCount?: number; excludedCount?: number; fidelityWarnings?: string[]; fileId?:string; indexedAt?:string}>> {
-    return this.executeAction('reindexLearningResource', { cneId, requireGeminiReview:true,
+  static async reindexLearningResource(cneId: string, uploaderResponsibilityAccepted: boolean, visualPdfConsent=false, expectedVisualFileId?:string): Promise<ApiResponse<{chunksCount?: number; indexingStatus?: 'SUCCESS'|'PENDING'; reviewedCount?:number; totalChunks?:number; warningCount?: number; excludedCount?: number; fidelityWarnings?: string[]; fileId?:string; indexedAt?:string}>> {
+    return this.executeAction('reindexLearningResource', { cneId, requireGeminiReview:true, visualPdfConsent, expectedVisualFileId,
       uploaderDeclaration: uploaderResponsibilityAccepted ? 'I_ACCEPT_RESPONSIBILITY' : undefined });
   }
 
@@ -1697,23 +1697,8 @@ export class ApiService {
   /** Each request is an independent, bounded execution. Only the server advances
    * the persistent model cursor. Never retry an uncertain transport outcome blindly. */
   static async completeCNEMaterialTextReview(cneId:string,onProgress?:(done:number,total:number)=>void,onDetail?:(progress:ProcessingProgress)=>void,source?:{fileId?:string;indexedAt?:string}): Promise<ApiResponse<MaterialReviewBatch>> {
-    let active=true, expectedFileId=source?.fileId, expectedIndexedAt=source?.indexedAt, polling=false, latest=0, reviewed=0;
+    let expectedFileId=source?.fileId, expectedIndexedAt=source?.indexedAt, latest=0, reviewed=0;
     const report=(done:number,total:number)=>{reviewed=Math.max(reviewed,done);onProgress?.(reviewed,total);};
-    const started=Date.now();
-    const poll=async()=>{
-      if(!active||polling||!onDetail)return;
-      polling=true;
-      try {
-        const res=await this.getCNEAiGenerationProgress(cneId,'MATERIAL_INDEXING');
-        const p=res.data;
-        if(active&&res.success&&p&&Number(p.updatedAt||0)>=started&&Number(p.updatedAt||0)>=latest&&(!expectedFileId||p.fileId===expectedFileId)&&(!expectedIndexedAt||p.indexedAt===expectedIndexedAt)){
-          latest=Number(p.updatedAt||0);onDetail(p);
-          if(typeof p.reviewedCount==='number'&&typeof p.totalChunks==='number')report(p.reviewedCount,p.totalChunks);
-        }
-      }catch(e){/* Progress reads are advisory. */}finally{polling=false;}
-    };
-    const timer=setInterval(()=>{void poll();},4500);
-    try {
       for(let n=0;n<250;n++){
         const result=await this.runGeminiMaterialReviewBatch(cneId,expectedFileId,expectedIndexedAt);
         if(!result.success)return result;
@@ -1733,7 +1718,6 @@ export class ApiService {
         if(wait)await new Promise<void>(resolve=>setTimeout(resolve,wait+100));
       }
       return {success:false,errorCode:'AI_INDEX_BATCH_LIMIT',message:'Material review requires more batches than expected. The saved progress is preserved.'};
-    } finally{active=false;clearInterval(timer);}
   }
 
   static async getCNEAiGenerationProgress(cneId: string,operation:'AI_QUESTION_GENERATION'|'MATERIAL_INDEXING'='AI_QUESTION_GENERATION'): Promise<ApiResponse<ProcessingProgress>> {

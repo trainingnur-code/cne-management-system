@@ -296,7 +296,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         // Stage 2: separate authenticated Apps Script execution. The file stays
         // saved if indexing fails, so the educator can retry without re-uploading.
         setUploadStep('indexing');setMaterialStage('extract');
-        const indexRes = await ApiService.reindexLearningResource(cneId, responsibilityAccepted);
+        const indexRes = await ApiService.reindexLearningResource(cneId, responsibilityAccepted, /\.pdf$/i.test(selectedFile.name) && !!uploadRes.data?.driveFileId && window.confirm('Use native Gemini PDF extraction? The entire original PDF will be sent to Google Gemini. Continue ONLY for authorized, non-confidential teaching material without patient identifiers or identifiable images. Cancel uses the existing text/OCR path. Native processing must also be enabled by the administrator.'), uploadRes.data?.driveFileId);
         if (!indexRes.success) {
           setUploadStep('failed');setMaterialStage('failed');
           const detail = indexRes.message || 'No readable CNE content could be indexed.';
@@ -333,13 +333,14 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         setIndexingInfo({status:'SUCCESS',message:reviewed.message||'All indexed source chunks reviewed by Gemini; educator review remains necessary.',chunksCount:chunkCount});
         if(warnings) warning('Indexed '+chunkCount+' eligible chunks with '+warnings+' extraction warnings and '+excluded+' excluded ambiguous chunks.');
         else success('All '+chunkCount+' eligible material chunks received Gemini review. This is not clinical approval.');
+        if(window.confirm('Extract optional teaching images for image-based questions? Text question generation does not need this.')){
         setMaterialStage('images');
         try {const images=await ApiService.extractCNEMaterialImages(cneId);
           if(images.success && images.data){
             if(images.data.imageCount) success(images.data.imageCount+' teaching image(s) stored privately for AI generation.');
             if(images.data.warnings?.length)warning(images.data.warnings.join(' '));
           } else warning(images.message||'Image extraction unavailable; verified text index remains saved.');
-        }catch(e:any){warning(e?.message||'Image extraction could not complete; verified text index remains saved.');}
+        }catch(e:any){warning(e?.message||'Image extraction could not complete; verified text index remains saved.');}}
         // Refresh authoritative backend outcome, including NEEDS_REVIEW flags.
         try {
           const refreshed = await ApiService.getLearningResource(cneId);
@@ -417,7 +418,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
 
 
   const needsQualityReindex = uploadStep !== 'done' && indexingInfo?.status === 'SUCCESS' &&
-    !(indexingInfo.message || '').startsWith('V3 AUTO_INDEXED | FILE=');
+    !/^V[34] AUTO_INDEXED \| FILE=/.test(indexingInfo.message || '');
   const hasFidelityWarnings = !!indexingInfo &&
     (/FIDELITY_WARNINGS=[1-9][0-9]*/.test(indexingInfo.message || '') || (indexingInfo.message || '').includes('WARNING:'));
   const openCurrentFile = async () => {
@@ -484,7 +485,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
       let count=Number(indexingInfo?.chunksCount||0);
       let source:{fileId?:string;indexedAt?:string}|undefined={fileId:existingResource?.driveFileId};
       if(!resume){
-        const res=await ApiService.reindexLearningResource(cneId, responsibilityAccepted);
+        const res=await ApiService.reindexLearningResource(cneId, responsibilityAccepted, /\.pdf$/i.test(existingResource?.fileName || '') && !!existingResource?.driveFileId && window.confirm('Use native Gemini PDF extraction? The entire original PDF will be sent to Google Gemini. Continue ONLY for authorized, non-confidential teaching material without patient identifiers or identifiable images. Cancel uses the existing text/OCR path. Native processing must also be enabled by the administrator.'), existingResource?.driveFileId);
         if(!res.success){
           setUploadStep('failed');setMaterialStage('failed');setUploadStepError(res.message||'Indexing failed.');
           setIndexingInfo({status:'FAILED',message:res.message,errorCode:res.errorCode});
@@ -507,12 +508,13 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         warning(reviewed.message||'Gemini review interrupted. Retry from this screen.');return;
       }
       setMaterialStage('verify');setIndexingInfo({status:'SUCCESS',message:reviewed.message,chunksCount:count});
+      if(window.confirm('Extract optional teaching images for image-based questions? Text question generation does not need this.')){
       setMaterialStage('images');
       try {const visuals=await ApiService.extractCNEMaterialImages(cneId);
         if(visuals.success&&visuals.data){if(visuals.data.imageCount)success(visuals.data.imageCount+' teaching image(s) extracted.');
           if(visuals.data.warnings?.length)warning(visuals.data.warnings.join(' '));}
         else warning(visuals.message||'Image extraction unavailable.');}
-      catch(e:any){warning(e?.message||'Image extraction unavailable.');}
+      catch(e:any){warning(e?.message||'Image extraction unavailable.');}}
       setUploadStep('done');setMaterialStage('done');
       success('All '+count+' indexed source chunks received Gemini review.');
       if(onUpdated)onUpdated();
