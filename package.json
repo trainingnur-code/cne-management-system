@@ -28,7 +28,7 @@
     "verify:dropdown-retry": "node scripts/verify-all.js --suite dropdown-retry",
     "verify:complete": "node scripts/verify-all.js --with-timezone",
     "verify:formats": "node scripts/verify-all.js --suite formats",
-    "verify:material-ai": "node scripts/verify-all.js --suite material-ai",
+    "verify:zip36": "node scripts/zip36-cleanup-checks.cjs",
     "verify:gemini-rotation": "node scripts/verify-all.js --suite gemini-rotation"
   },
   "dependencies": {

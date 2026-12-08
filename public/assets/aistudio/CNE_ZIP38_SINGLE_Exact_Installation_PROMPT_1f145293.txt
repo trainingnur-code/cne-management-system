@@ -1,0 +1,409 @@
+CNE ZIP 38 — QUESTION REVIEW UI AND MOBILE CONFIRMATIONS
+SINGLE EXACT INSTALLATION PROMPT — PLAIN TEXT EDITION
+
+Install this exact patch against accepted ZIP37 (141 tracked source files). Do not regenerate, refactor, silently rewrite tests, truncate the prompt or change other files. This is a FRONTEND-ONLY feature patch. Code.gs, Reports.gs, generated Apps Script mirror, API service, Gemini models/health/priority, prompts, progress stages, quota and database are byte-for-byte unchanged. Do not deploy or change Apps Script or Script Properties. Smart Gemini management and AI performance metrics are explicitly deferred.
+
+Scope: remove Eye/Replace question actions and their obsolete frontend handler/state (no dedicated backend endpoint exists); preserve historical saved rows and manual clinical-image replacement. Show one stem, vertical A–D options, highlighted answer, readable multiline rationale. Use Edit, Finalise/Revert, Delete buttons in that order; compact Draft/Finalised labels, question navigation, multiline editor, unsaved changes and existing sticky footer. Clinical images load only on explicit request or in editor. AI/Bank items must be individually finalised in the review UI; manual complete drafts may be bulk finalised within existing rules. Edits return questions to draft, and saved versions are preserved. In-app responsive, focus-managed confirmation portal replaces all native window.confirm calls in this modal. Ordinary draft saving is direct; saving newly finalised AI/Bank questions requires explicit educator review; Save & Next confirms counts and QR navigation. Import remains draft-only; deletion, image-to-text switch, stale CNE, changed snapshot and duplicate clicks are guarded. No new backend calls on opening the page, no polling change, no new dependencies, no schema changes. No real Google Sheet or Gemini requests during tests.
+
+1. Save this entire TXT verbatim as /tmp/cne_zip38_prompt.txt outside the application root. Extract the installer:
+   python3 -c 'from pathlib import Path; p=Path("/tmp/cne_zip38_prompt.txt").read_bytes().replace(b"\r\n",b"\n"); a=b"<<<BEGIN "+b"INSTALLER>>>\n"; z=b"<<<END "+b"INSTALLER>>>"; assert p.count(a)==p.count(z)==1; Path("/tmp/cne_zip38_install.py").write_bytes(p.split(a,1)[1].split(z,1)[0])'
+2. From application root run:
+   python3 /tmp/cne_zip38_install.py /tmp/cne_zip38_prompt.txt
+   Stop on checksum mismatch. Only confirmed transient workspace artifacts (.env, bun.lock, and this prompt attachment under public/assets/aistudio) may be securely moved out temporarily; restore runtime configuration after verification. Do not expose secrets or bypass source checks. All source edits are staged and hash-validated before writing.
+3. Execute each command in order; stop on first failure and report exact errors rather than modifying patch or tests:
+   npm run sync:gas
+   npm run lint
+   npm run build
+   node scripts/zip38-review-checks.cjs
+   node scripts/zip37-progress-checks.cjs
+   node scripts/zip35-topic-checks.cjs
+   node scripts/zip36-cleanup-checks.cjs
+   npm run verify:gemini-rotation
+   node scripts/zip31-progress-checks.cjs
+   node scripts/zip33-topic-checks.cjs
+   npm run verify
+   python3 /tmp/cne_zip38_install.py /tmp/cne_zip38_prompt.txt --verify-only
+4. Report all exit codes, ZIP38_INTEGRITY, ZIP38_REVIEW, ZIP37_PROGRESS, ZIP35_TOPIC, ZIP36_CLEANUP, ZIP31/33 and REPORT_V2_BENCH tokens, focused/baseline/authentication/timezone results and any deviations. Expected manifest: 143 files, 2 modified, 139 unchanged, 2 added, 0 deleted. Expected ZIP38_REVIEW checks: 7/7. Existing focused counts may vary with randomized Quiz assertions. No tests retired. Old static assertions for Eye expansion, replace-handler boundary, history and bulk-finalise labels, native confirmation, mobile action layout and Close guard are updated to check their new behavior. New dedicated tests run in the integrated runner. Local tests use actual TSX and handler harness, mocked API, not a live browser. Full lint/build and combined verify exit must be confirmed in AI Studio.
+5. Return updated project ZIP and execution report. Do not deploy Code.gs: the deployed ZIP37 backend remains correct. After frontend update, test existing questions and a test CNE on desktop and mobile, including import confirmation, Save Drafts, Save & Next, cancel paths, editing, individual finalisation, delete/history, image question display, and preserved AI generation progress. Do not run live AI generation on a CNE with consumed allowance. No live service access or deployment is authorized by this installer.
+
+<<<BEGIN INSTALLER>>>
+import pathlib, hashlib, json, sys, os, tempfile
+root=pathlib.Path.cwd()
+raw=pathlib.Path(sys.argv[1]).read_bytes().replace(b'\r\n',b'\n')
+sha=lambda b:hashlib.sha256(b).hexdigest()
+def fail(msg): raise SystemExit(msg)
+def section(name,expected):
+    a=('<<<BEGIN '+name+'>>>\n').encode();z=('<<<END '+name+'>>>').encode()
+    if raw.count(a)!=1 or raw.count(z)!=1: fail('Missing or duplicated section '+name)
+    data=raw.split(a,1)[1].split(z,1)[0]
+    if sha(data)!=expected: fail('Section checksum mismatch: '+name+'; use original TXT verbatim')
+    return data
+def manifest(data):
+    d={}
+    for line in data.decode().splitlines():
+        h,n=line.split(' ',1);p=pathlib.PurePosixPath(n)
+        if len(h)!=64 or any(c not in '0123456789abcdef' for c in h) or p.is_absolute() or '..' in p.parts or n in d:fail('Invalid manifest '+n)
+        d[n]=h
+    return d
+old=manifest(section('BASELINE MANIFEST','24fb84ff3005ec4868ae73220215e7b278fdf3d953d11c56450d97b1bfbfed6f'))
+new=manifest(section('TARGET MANIFEST','00e308b83707b30e1a199f5a490ff0d45c26c3548ad4e865b6cc5a31d292fcd3'))
+patch=json.loads(section('EXACT LINE PATCH','908783270b308f265d940cc92297791f79cbc4b4552fb7df23aa416ba7b9d56e'))
+modified={n for n in old.keys()&new.keys() if old[n]!=new[n]};added=set(new)-set(old);deleted=set(old)-set(new)
+if len(old)!=141 or len(new)!=143 or set(patch)!=modified|added|deleted or not (root/'package.json').is_file():fail('Wrong patch or project root')
+ignore={'.git','node_modules','dist','build','.vite','coverage','.cache','.aistudio','.idea','.vscode'}
+def inventory():
+    actual={}
+    for directory,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if d not in ignore]
+        for d in dirs:
+            if (pathlib.Path(directory)/d).is_symlink():fail('Unexpected symlink directory '+d)
+        for f in files:
+            p=pathlib.Path(directory)/f;n=p.relative_to(root).as_posix()
+            if p.is_symlink():fail('Unexpected symlink '+n)
+            if n not in old and n not in new:fail('Unexpected file '+n+'; do not delete application sources')
+            actual[n]=sha(p.read_bytes())
+    return actual
+def report():
+    if inventory()!=new:fail('Final source integrity mismatch')
+    print('ZIP38_INTEGRITY '+json.dumps({'manifestMatches':len(new),'modified':len(modified),'unchanged':len(old)-len(modified)-len(deleted),'newFiles':len(added),'deletedFiles':len(deleted),'unexpectedFiles':0}))
+    for n in sorted(modified|added):print(n,(root/n).stat().st_size,new[n])
+    for n in sorted(deleted):print('DELETED',n)
+    print('UNCHANGED Reports.gs',new['Reports.gs'])
+current=inventory()
+if current==new:report();sys.exit(0)
+if '--verify-only' in sys.argv[2:]:fail('ZIP38 verification failed')
+if current!=old:fail('ZIP37 baseline mismatch; no changes made: '+str(sorted(n for n in set(current)|set(old) if current.get(n)!=old.get(n))))
+originals={n:(root/n).read_bytes() for n in modified|deleted}
+staged={}
+for n in sorted(modified|added):
+    item=patch[n]
+    if n in added:
+        if set(item)!={'create'}:fail('Invalid creation '+n)
+        data=item['create'].encode()
+    else:
+        if set(item)!={'edits'}:fail('Invalid edits '+n)
+        lines=originals[n].decode().splitlines(keepends=True);limit=len(lines)
+        for start,end,text in reversed(item['edits']):
+            if not (0<=start<=end<=limit):fail('Overlapping or invalid edits '+n)
+            lines[start:end]=text.splitlines(keepends=True);limit=start
+        data=''.join(lines).encode()
+    if sha(data)!=new[n]:fail('Staged checksum mismatch '+n)
+    staged[n]=data
+for n in deleted:
+    if patch[n]!={'delete':True}:fail('Invalid deletion '+n)
+if inventory()!=old:fail('Baseline changed during staging; no changes made')
+def replace(n,data):
+    p=root/n;p.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.zip38-',dir=p.parent)
+    try:
+        with os.fdopen(fd,'wb') as out:out.write(data)
+        os.chmod(tmp,(p.stat().st_mode&0o777) if p.exists() else 0o644)
+        os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+written=[]
+try:
+    for n in sorted(modified|added):replace(n,staged[n]);written.append(n)
+    for n in sorted(deleted):(root/n).unlink();written.append(n)
+    report()
+except BaseException:
+    for n in reversed(written):
+        if n in added:(root/n).unlink(missing_ok=True)
+        else:replace(n,originals[n])
+    raise
+<<<END INSTALLER>>>
+
+<<<BEGIN BASELINE MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+035dccd52db660f74d84c4eaf5a8bbe4adb87feb8b898852c9eb3c7e64ca55ff Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+ac8fa45a0dbc24dc1efb218c4fab675f8ca8f7d4a162e35e9c00d3a2831e0245 Reports.gs
+acbdc5992eb5724f09ecfab06ad1636fdbd192339151eb491c2adec61c73f0db index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+3bb2688d6ad9c0e247a3a761b5380e022b1379e5a6eeda3ca26cb5a7ba605cd8 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+9c2261e08f5634343c73b78ff2ec284f65e8385e50325f586f9ba17a4fc1714b scripts/browser-cache-checks.cjs
+8f657a79b0b322fe0adf0d5a5b4a1be3775accb97496d4517a6ec728b06eed39 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+fa34a72f87e00a971fceaf72efc022765f3cf756fbf7b17a38e3ed44572353fe scripts/verify-all.js
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+3b8cd9dc2ad5611b1d12606fa65493db9c34a767328fa23c9cddcefd6a4924ba scripts/zip35-topic-checks.cjs
+d9b0c578eece299399cff275109d5513fb98ecc37225b8cc1b2af197a9953907 scripts/zip36-cleanup-checks.cjs
+e7efa14cd6480a77d7537bd8b73cacb98ebbcddedf8e2361d3db16b6d3d367f8 scripts/zip37-progress-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+da405f3130e38ea8fc75a45928f0b28248b113876b96eec000d0b13dce2e1c3c src/App.tsx
+c95b8796588ab3c8a0730016521811fd79ce785db543df67b9bd8396b08bf90a src/backend/googleAppsScript.ts
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+eda71298cd38e55172e4058ab7402a426cee489baa17c86bca9d3f7542f8164c src/components/AdminCNEAttendanceAnalysis.tsx
+541e1c0ba72f8dcd07a94d3b4d1c8b6404efa3343bc2f609b8a7a5d53abef8d1 src/components/AdminContent.tsx
+7e94959cd6f2757d63aa97f8b3fc8f7a103a051823082de8ce45084ec469ae80 src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+997444871212eb371f94e34e2ca821a8f38d95abe4726cd7ab99d153f8066f04 src/components/AdminReports.tsx
+80c2671bb9acc0d58455df76d73466fd4a7b9ca97aa5c15369be7460e0a46dec src/components/AdminRoles.tsx
+172c80538eb5aa8725d3c1bd74faacf8a5da66cc54f9e4166212c987dcc38e5d src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+d3010c29de7777efc71fcdfdd573f5eefb9719018cb9fe5fb54db4d73fc5d0c7 src/components/CNECalendar.tsx
+d80c0bbbd67ce400bcbf6270ab966733107fbd0e7d9e5ff0e4c8b7dd2f7af067 src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+2b99aeb9de1b4eb2d1069a85ea85355c8db8663c2cf209bb365428dd11badea4 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+b3e8e08a7457725263278fad6852bfb866b2454dfe72d5568d76953764ae555c src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+a330c80223b2a2267bdec102753288e1aca0faa041b379303cfaddbd1566bdc6 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+d36952cc17ceb6f721cf8e36feb0672c4b27cac02223cd701dbfa358ff086287 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+e6e8ca81172f6d46e62216c283787e3d5ada643968510d4cfe303a052acc1d45 src/components/cne/AddResourceModal.tsx
+45241221af6eafa7da495eed18545bbd4995e675c2d46611724aef1f52ee89c0 src/components/cne/AddUnscheduledCneModal.tsx
+81b19b4f7a2fdeaa30508183c0d9a3c15c903440ecedccf9b3c7843f22aabd2b src/components/cne/CNEFinalizeModal.tsx
+41f3cef77be011cbf9ae6c3f60ee2fe040b18363bac0a0960000b80ff52e4edc src/components/cne/CNEParticipantsModal.tsx
+77254557fa8a80262a1829e165cd857d7a3cd9e3c92fa2d9a2141ffb18853705 src/components/cne/CNEPostTestModal.tsx
+c99cc26eae18b3c331b4a642c8f7c947d681e3f06152eb0cc461f981a5d4456b src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+93ea3e771aac41fc254e4df97ff26ee659aef37cbb1c4db5a4b1161c358a45ce src/components/cne/CNEQuestionsModal.tsx
+b593b6e9005263d7a922f4dce67dfe3dfb716f4df9d760d0835053107ca05c6f src/components/cne/CNEReferenceModal.tsx
+5c89ce2a52b39f4ada73f6469e8c1dbce06c013e75f07bfefe04e2cd0f5564fe src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+e00b9b1f68b1b67bd107e1b36bdfcb45caa404f141ac1f47bc1f98903a29ba63 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+4fdff995e5efaa20065c6b7c7c6c4ff6560c8c7bd0012416e1cb09a9c4fa82e3 src/components/cne/DropdownRetry.tsx
+b5c1d733b0ed84dcbf7264c3430c88bd856a1c8d27cd500b5012d3b6d877ff88 src/components/cne/InterestedParticipantsModal.tsx
+d04ba9f763fe19027401a7f1564667ce5a1dc29309685c480cad95ec82cbb058 src/components/cne/KayakalpModuleField.tsx
+73e3ea0d40580d252f1d5898e3243b0aa35b79f6d99d43544ca8c16fce1c726c src/components/cne/LearningResourcesPage.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+897f77f64fc9a38897a2d71961555101994c23cfa4f9090020b6cd2dc654a8eb src/components/cne/ProgressPanel.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+3fd944a059708a1b543783f1bfb50c610e3351eeba4d33e7e0b91b3c3c6e310e src/components/cne/WardLevelScheduleModal.tsx
+aba4632e2abae90785c7904d89069f9e135d2bfb0edd916cc4131b166657f585 src/components/cne/WardMultiSelect.tsx
+d8822ac4a848561f46399a1f13debd822f300825213dad309b93d79ca9d59195 src/components/cne/topicGenerationStages.ts
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+1f745ab80cc57dd32fd6b15a48832670713cd2f8d8b01832e628a589b1438abd src/components/reports/ExplorerChart.tsx
+dd9023b4ae3f05b8ec8c7524503a9ca9c1b7b5a7c35485594de422289739f37f src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+7c0fbe4110b217e9ba8a864902ab2291e9caa478a1693c2bcc81cf23076a4702 src/components/reports/ReportDetailModal.tsx
+ae7b34c3d7fba7cd5f64e1e61b6aee28b61603a0f91be4de696c9c344eb3894d src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+f66927ec702ef91c34544f989eff0995b885d4474a0e9e3375a6c8d28a9decdc src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+6c2ad57c5d6340fdccf4fa54cb67372429625607c58033a7a53804c5dd342a80 src/components/reports/reportShared.tsx
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+5ca64c54b2086d49a634c5a196d2d8705b9e7f76553ef1d9c13fd649270ef695 src/services/api.ts
+fa80265aec35b0b3498459b8e441c5c929cea849fd96295dccb31ec0620a4dc1 src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+9c1b76963e4bdfb4aef18a0ae477e6848b52e2427289afa27160edcfdce324a6 src/services/memoryCache.ts
+fbad3cbecb2a16ad4b8c46eab6db8886668db2dc06c688205d002f5e46014c2e src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+d85c4a9c21b1b9c9d73d63537b2838f65b4a774b02bbd974419e26136eb5cc7f src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+e0db5e7c986d1b8a12d31d23cdeaf574c63d3725fe802a745f6b02886cdcffba src/types.ts
+59c66f288687c2aa5ffa13039d1724f42697fa52f9bd493e8717a63e1f9b0b5c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+a1403c2eab9eedccd915a7ffe100f9c66ab3867ccdba192303091c1caea3d445 vite.config.ts
+<<<END BASELINE MANIFEST>>>
+
+<<<BEGIN TARGET MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+035dccd52db660f74d84c4eaf5a8bbe4adb87feb8b898852c9eb3c7e64ca55ff Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+ac8fa45a0dbc24dc1efb218c4fab675f8ca8f7d4a162e35e9c00d3a2831e0245 Reports.gs
+acbdc5992eb5724f09ecfab06ad1636fdbd192339151eb491c2adec61c73f0db index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+3bb2688d6ad9c0e247a3a761b5380e022b1379e5a6eeda3ca26cb5a7ba605cd8 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+9c2261e08f5634343c73b78ff2ec284f65e8385e50325f586f9ba17a4fc1714b scripts/browser-cache-checks.cjs
+8f657a79b0b322fe0adf0d5a5b4a1be3775accb97496d4517a6ec728b06eed39 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+284edbbca3243e7e0b91f6bdebb727d41522c642916152b603ff3602ae69210a scripts/verify-all.js
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+3b8cd9dc2ad5611b1d12606fa65493db9c34a767328fa23c9cddcefd6a4924ba scripts/zip35-topic-checks.cjs
+d9b0c578eece299399cff275109d5513fb98ecc37225b8cc1b2af197a9953907 scripts/zip36-cleanup-checks.cjs
+e7efa14cd6480a77d7537bd8b73cacb98ebbcddedf8e2361d3db16b6d3d367f8 scripts/zip37-progress-checks.cjs
+af475451faaf9d0d033cf8bbdfa1246c2e20ba57fe82ffb8e14d84a166e9aee7 scripts/zip38-review-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+da405f3130e38ea8fc75a45928f0b28248b113876b96eec000d0b13dce2e1c3c src/App.tsx
+c95b8796588ab3c8a0730016521811fd79ce785db543df67b9bd8396b08bf90a src/backend/googleAppsScript.ts
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+eda71298cd38e55172e4058ab7402a426cee489baa17c86bca9d3f7542f8164c src/components/AdminCNEAttendanceAnalysis.tsx
+541e1c0ba72f8dcd07a94d3b4d1c8b6404efa3343bc2f609b8a7a5d53abef8d1 src/components/AdminContent.tsx
+7e94959cd6f2757d63aa97f8b3fc8f7a103a051823082de8ce45084ec469ae80 src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+997444871212eb371f94e34e2ca821a8f38d95abe4726cd7ab99d153f8066f04 src/components/AdminReports.tsx
+80c2671bb9acc0d58455df76d73466fd4a7b9ca97aa5c15369be7460e0a46dec src/components/AdminRoles.tsx
+172c80538eb5aa8725d3c1bd74faacf8a5da66cc54f9e4166212c987dcc38e5d src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+d3010c29de7777efc71fcdfdd573f5eefb9719018cb9fe5fb54db4d73fc5d0c7 src/components/CNECalendar.tsx
+d80c0bbbd67ce400bcbf6270ab966733107fbd0e7d9e5ff0e4c8b7dd2f7af067 src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+2b99aeb9de1b4eb2d1069a85ea85355c8db8663c2cf209bb365428dd11badea4 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+b3e8e08a7457725263278fad6852bfb866b2454dfe72d5568d76953764ae555c src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+a330c80223b2a2267bdec102753288e1aca0faa041b379303cfaddbd1566bdc6 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+d36952cc17ceb6f721cf8e36feb0672c4b27cac02223cd701dbfa358ff086287 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+e6e8ca81172f6d46e62216c283787e3d5ada643968510d4cfe303a052acc1d45 src/components/cne/AddResourceModal.tsx
+45241221af6eafa7da495eed18545bbd4995e675c2d46611724aef1f52ee89c0 src/components/cne/AddUnscheduledCneModal.tsx
+81b19b4f7a2fdeaa30508183c0d9a3c15c903440ecedccf9b3c7843f22aabd2b src/components/cne/CNEFinalizeModal.tsx
+41f3cef77be011cbf9ae6c3f60ee2fe040b18363bac0a0960000b80ff52e4edc src/components/cne/CNEParticipantsModal.tsx
+77254557fa8a80262a1829e165cd857d7a3cd9e3c92fa2d9a2141ffb18853705 src/components/cne/CNEPostTestModal.tsx
+c99cc26eae18b3c331b4a642c8f7c947d681e3f06152eb0cc461f981a5d4456b src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+5be51ec2b653ad572e569e0e892b743fc4ee0398c33197ceb7b3f560750ef24d src/components/cne/CNEQuestionsModal.tsx
+b593b6e9005263d7a922f4dce67dfe3dfb716f4df9d760d0835053107ca05c6f src/components/cne/CNEReferenceModal.tsx
+5c89ce2a52b39f4ada73f6469e8c1dbce06c013e75f07bfefe04e2cd0f5564fe src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+e00b9b1f68b1b67bd107e1b36bdfcb45caa404f141ac1f47bc1f98903a29ba63 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+4fdff995e5efaa20065c6b7c7c6c4ff6560c8c7bd0012416e1cb09a9c4fa82e3 src/components/cne/DropdownRetry.tsx
+b5c1d733b0ed84dcbf7264c3430c88bd856a1c8d27cd500b5012d3b6d877ff88 src/components/cne/InterestedParticipantsModal.tsx
+d04ba9f763fe19027401a7f1564667ce5a1dc29309685c480cad95ec82cbb058 src/components/cne/KayakalpModuleField.tsx
+73e3ea0d40580d252f1d5898e3243b0aa35b79f6d99d43544ca8c16fce1c726c src/components/cne/LearningResourcesPage.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+897f77f64fc9a38897a2d71961555101994c23cfa4f9090020b6cd2dc654a8eb src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+3fd944a059708a1b543783f1bfb50c610e3351eeba4d33e7e0b91b3c3c6e310e src/components/cne/WardLevelScheduleModal.tsx
+aba4632e2abae90785c7904d89069f9e135d2bfb0edd916cc4131b166657f585 src/components/cne/WardMultiSelect.tsx
+d8822ac4a848561f46399a1f13debd822f300825213dad309b93d79ca9d59195 src/components/cne/topicGenerationStages.ts
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+1f745ab80cc57dd32fd6b15a48832670713cd2f8d8b01832e628a589b1438abd src/components/reports/ExplorerChart.tsx
+dd9023b4ae3f05b8ec8c7524503a9ca9c1b7b5a7c35485594de422289739f37f src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+7c0fbe4110b217e9ba8a864902ab2291e9caa478a1693c2bcc81cf23076a4702 src/components/reports/ReportDetailModal.tsx
+ae7b34c3d7fba7cd5f64e1e61b6aee28b61603a0f91be4de696c9c344eb3894d src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+f66927ec702ef91c34544f989eff0995b885d4474a0e9e3375a6c8d28a9decdc src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+6c2ad57c5d6340fdccf4fa54cb67372429625607c58033a7a53804c5dd342a80 src/components/reports/reportShared.tsx
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+5ca64c54b2086d49a634c5a196d2d8705b9e7f76553ef1d9c13fd649270ef695 src/services/api.ts
+fa80265aec35b0b3498459b8e441c5c929cea849fd96295dccb31ec0620a4dc1 src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+9c1b76963e4bdfb4aef18a0ae477e6848b52e2427289afa27160edcfdce324a6 src/services/memoryCache.ts
+fbad3cbecb2a16ad4b8c46eab6db8886668db2dc06c688205d002f5e46014c2e src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+d85c4a9c21b1b9c9d73d63537b2838f65b4a774b02bbd974419e26136eb5cc7f src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+e0db5e7c986d1b8a12d31d23cdeaf574c63d3725fe802a745f6b02886cdcffba src/types.ts
+59c66f288687c2aa5ffa13039d1724f42697fa52f9bd493e8717a63e1f9b0b5c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+a1403c2eab9eedccd915a7ffe100f9c66ab3867ccdba192303091c1caea3d445 vite.config.ts
+<<<END TARGET MANIFEST>>>
+
+<<<BEGIN EXACT LINE PATCH>>>
+{"scripts/verify-all.js":{"edits":[[11090,11091,"    const handler=ui.substring(ui.indexOf('const handleAddManualQuestion'),ui.indexOf('const handleUpdateQuestion'));\n"],[12650,12651,"      assert(!bankPanel.includes('Question History') && !bankPanel.includes('setShowManualTypePicker'));\n"],[12654,12655,"      assert(mine.includes('Question History'));\n"],[12707,12708,"      assert(modal.includes('disabled={isSaving || isGenerating || !!importingBankId || !!uploadingImageId}'));\n"],[14233,14234,"      assert(questionsUi.includes('Previous AI generation requires reconciliation')&&questionsUi.includes('Finalise all complete manual drafts'));\n"],[14464,14465,"      assert(!questions.includes('window.confirm') && questions.includes(\"requestConfirmation({kind:'import',cneId,questionId:q.questionId})\"));\n"],[16567,16568,"    assert(questions.includes('grid w-full grid-cols-3 gap-1.5 sm:w-auto'), 'Question action buttons must occupy a full mobile row');\n"],[16584,16587,"  ['Post-Test shows options and rationale directly without removed Eye and Replace actions or My Questions search and status filters', () => {\n    assert(!questions.includes('expandedQuestionIds')&&!questions.includes('handleReplaceQuestion'));\n    assert(questions.includes('\u2713 Correct')&&questions.includes('Rationale:</strong>'));\n"],[17870,17870,"  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip38-review-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});\n"]]},"src/components/cne/CNEQuestionsModal.tsx":{"edits":[[19,20,"  Undo2,\r\n"],[30,30,"import { QuestionActionConfirmation, type QuestionConfirmation } from './QuestionActionConfirmation';\r\n"],[103,104,"  const [confirmation, setConfirmation] = useState<QuestionConfirmation | null>(null);\r\n  const confirmationRef = useRef(false);\r\n  const importingRef = useRef(false);\r\n  const [visibleImageIds, setVisibleImageIds] = useState<Set<string>>(() => new Set());\r\n"],[190,190,"    setConfirmation(null);\r\n    confirmationRef.current = false;\r\n    importingRef.current = false;\r\n    setImportingBankId(null);\r\n    setVisibleImageIds(new Set());\r\n"],[393,396,"  const importBankQuestion = async (q:CNEReferenceBankItem, confirmed = false) => {\r\n    if(!canModify || !isPageReady || importingRef.current || importingBankId || isGenerating || generatingRef.current || isSaving || savingRef.current || !q.canImport)return;\r\n    if(questions.some(item=>{const id='q_bank_'+q.questionId.replace(/[^a-zA-Z0-9_-]/g,'_');return item.id===id||String(item.id||'').startsWith(id+'__v');})){warning('This Question Bank item is already present.');return;}\r\n"],[402,403,"    if (!confirmed) {\r\n      requestConfirmation({kind:'import',cneId,questionId:q.questionId});\r\n      return;\r\n    }\r\n    importingRef.current = true;\r\n"],[406,406,"      if (currentCneIdRef.current !== cneId) return;\r\n"],[408,408,"      if(currentCneIdRef.current!==cneId)return;\r\n"],[411,412,"    finally{if(currentCneIdRef.current===cneId){importingRef.current=false;setImportingBankId(null);}}\r\n"],[541,543,"    if (active.some((q) => !String(q.id || '').startsWith('q_manual_') && !q.isFinalized)) {\r\n      error('AI and Question Bank questions must be reviewed and finalised individually.');\r\n"],[574,575,"    if (!canModify || savingRef.current || generatingRef.current || importingRef.current) return;\r\n"],[583,584,"        copy[idx] = { ...copy[idx], ...updated, isFinalized: false };\r\n"],[629,671,""],[675,676,"  const handleSelectManualQuestionType = (idx: number, next: 'TEXT' | 'IMAGE', confirmed = false) => {\r\n"],[680,681,"      if (!confirmed) { requestConfirmation({kind:'text',cneId,questionId:target.id}); return; }\r\n"],[716,717,"  const handleDeleteQuestion = (idx: number, confirmed = false) => {\r\n"],[722,722,"    if (!confirmed) { requestConfirmation({kind:'delete',cneId,questionId:targetId,ordinal:questions.slice(0,idx+1).filter(isActiveQuestion).length}); return; }\r\n"],[746,747,"    warning('Saved question moved to Question History.');\r\n"],[765,767,"  const performSaveQuestions = async (openQR = false, confirmedFingerprint?: string) => {\r\n    if (savingRef.current || isSaving || generatingRef.current || isGenerating || importingRef.current || !!uploadingImageId || !canModify) return;\r\n"],[773,773,"    if (!payloadQuestions.length) { warning('There are no questions to save.'); return; }\r\n"],[790,791,"    const fingerprint = JSON.stringify(payloadQuestions.map(q => [q.id, editableQuestionFingerprint(q)]));\r\n    if (confirmedFingerprint !== undefined && fingerprint !== confirmedFingerprint) {\r\n      warning('Questions changed. Review the current set and save again.'); return;\r\n    }\r\n    if ((newlyReviewed.length || openQR) && confirmedFingerprint === undefined) {\r\n      requestConfirmation({kind:'save',cneId,openQR,fingerprint,reviewCount:newlyReviewed.length,finalised:validFinalized.length,drafts:active.length-validFinalized.length});\r\n      return;\r\n    }\r\n"],[799,799,"      if (currentCneIdRef.current !== cneId) return;\r\n"],[813,816,"      if(currentCneIdRef.current===cneId){savingRef.current = false;setIsSaving(false);}\r\n    }\r\n  };\r\n\r\n  const requestConfirmation = (action: QuestionConfirmation) => {\r\n    if (confirmationRef.current || !canModify || isGenerating || generatingRef.current || isSaving || savingRef.current || importingRef.current || !!uploadingImageId) return;\r\n    confirmationRef.current = true;\r\n    setConfirmation(action);\r\n  };\r\n  const cancelConfirmation = () => { confirmationRef.current=false;setConfirmation(null); };\r\n  const confirmAction = () => {\r\n    if (!confirmationRef.current || !confirmation) return;\r\n    const action=confirmation;\r\n    cancelConfirmation();\r\n    if (action.cneId !== cneId || currentCneIdRef.current !== cneId || !canModify || isGenerating || generatingRef.current || isSaving || savingRef.current || importingRef.current || !!uploadingImageId) return;\r\n    if (action.kind==='save') { void performSaveQuestions(action.openQR,action.fingerprint); return; }\r\n    if (action.kind==='import') {\r\n      const item=bankMatches.find(q=>q.questionId===action.questionId);\r\n      if(item) void importBankQuestion(item,true);\r\n      return;\r\n    }\r\n    const idx=questions.findIndex(q=>q.id===action.questionId&&isActiveQuestion(q));\r\n    if(idx<0) return;\r\n    if(action.kind==='text') handleSelectManualQuestionType(idx,'TEXT',true);\r\n    else handleDeleteQuestion(idx,true);\r\n"],[823,823,"  const hasUnsavedChanges = hasUnsavedQuestionEdits();\r\n  const reviewControlsDisabled = isSaving || isGenerating || !!importingBankId || !!uploadingImageId;\r\n"],[845,846,"            <button type=\"button\" onClick={onClose} aria-label=\"Close CNE Questions\" disabled={isSaving || isGenerating || !!importingBankId || !!uploadingImageId} className=\"shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40\"><X className=\"h-5 w-5\" /></button>\r\n"],[1007,1008,"                  <span className=\"text-xs text-slate-600\">{validFinalizedCount} Finalised \u00b7 {activeQuestions.length-validFinalizedCount} Drafts</span>\r\n"],[1009,1010,"                {canModify && completeActiveCount>validFinalizedCount && !activeQuestions.some(q=>!String(q.id||'').startsWith('q_manual_')&&!q.isFinalized) && <button type=\"button\" onClick={handleFinalizeAll} disabled={reviewControlsDisabled} className=\"mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-40\"><CheckCheck className=\"h-4 w-4\"/> Finalise all complete manual drafts</button>}\r\n                <nav aria-label=\"Jump to question\" className=\"mt-2 flex flex-wrap gap-1.5\">\r\n                  {questions.map((q,idx)=>isActiveQuestion(q) && <button type=\"button\" key={q.id||idx} onClick={()=>document.getElementById(`cne-posttest-question-${idx}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`Question ${questions.slice(0,idx+1).filter(isActiveQuestion).length}, ${q.isFinalized?'Finalised':'Draft'}`} className={`min-h-10 min-w-10 rounded-md border px-2 text-xs font-bold ${q.isFinalized?'border-emerald-300 bg-emerald-50 text-emerald-800':'border-amber-300 bg-amber-50 text-amber-800'}`}>{questions.slice(0,idx+1).filter(isActiveQuestion).length}{q.isFinalized?' \u2713':''}</button>)}\r\n                </nav>\r\n"],[1014,1016,"                  if (!isActiveQuestion(q)) return null;\r\n                  const isEditing = canModify && editingIndex === idx;\r\n"],[1036,1037,"                                <CheckCircle2 className=\"h-3 w-3\" /> Finalised\r\n"],[1040,1041,"                                Draft\r\n"],[1045,1091,"                        {canModify && <div className=\"grid w-full grid-cols-3 gap-1.5 sm:w-auto\" aria-label={`Question ${activeOrdinal} actions`}>\r\n                          <button type=\"button\" disabled={reviewControlsDisabled} onClick={()=>setEditingIndex(isEditing?null:idx)} className=\"inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-purple-800 disabled:opacity-40\"><Edit3 className=\"h-4 w-4 shrink-0\"/>{isEditing?'Done':'Edit'}</button>\r\n                          <button type=\"button\" disabled={reviewControlsDisabled} onClick={()=>handleToggleFinalized(idx)} className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-md border px-2 text-xs font-semibold disabled:opacity-40 ${q.isFinalized?'border-slate-300 bg-white text-slate-700':'border-emerald-300 bg-emerald-50 text-emerald-800'}`}>{q.isFinalized?<Undo2 className=\"h-4 w-4 shrink-0\"/>:<CheckCircle2 className=\"h-4 w-4 shrink-0\"/>}{q.isFinalized?'Revert':'Finalise'}</button>\r\n                          <button type=\"button\" disabled={reviewControlsDisabled} onClick={()=>handleDeleteQuestion(idx)} className=\"inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-rose-200 bg-white px-2 text-xs font-semibold text-rose-700 disabled:opacity-40\"><Trash2 className=\"h-4 w-4 shrink-0\"/>Delete</button>\r\n                        </div>}\r\n"],[1092,1094,"                        {!isEditing && <p className=\"w-full min-w-0 whitespace-normal break-words text-sm font-semibold leading-relaxed text-slate-900\">\r\n"],[1095,1096,"                        </p>}\r\n"],[1106,1107,"                                <span className=\"min-w-0 break-words whitespace-normal\">{q.authoritativeSource}</span>\r\n"],[1113,1114,"                      <div className=\"mt-2 border-t border-slate-100 pt-2\">\r\n"],[1122,1123,"                                  disabled={reviewControlsDisabled}\r\n"],[1131,1132,"                                    <input type=\"file\" accept=\"image/jpeg,image/png,image/webp\" className=\"sr-only\" disabled={reviewControlsDisabled}\r\n"],[1134,1135,"                                  {q.imageFileId && <button type=\"button\" disabled={reviewControlsDisabled} className=\"text-[11px] font-semibold text-rose-700 underline disabled:opacity-40\" onClick={()=>handleUpdateQuestion(idx,{imageFileId:''})}>Remove</button>}\r\n"],[1142,1143,"                        <fieldset disabled={reviewControlsDisabled} className=\"min-w-0 max-w-[880px] space-y-2 mt-2 disabled:opacity-70\">\r\n"],[1148,1149,"                              rows={3}\r\n                              aria-label=\"Question stem\"\r\n"],[1151,1152,"                              className=\"w-full resize-y [field-sizing:content] min-h-24 p-2 bg-slate-50 border border-slate-300 rounded-lg text-base sm:text-sm\"\r\n"],[1156,1157,"                          <div className=\"grid grid-cols-1 gap-2\">\r\n"],[1160,1162,"                                <textarea rows={2} aria-label={`Option ${optKey}`}\r\n"],[1164,1165,"                                  className=\"flex-1 min-w-0 min-h-12 resize-y [field-sizing:content] p-2 bg-slate-50 border border-slate-300 rounded-lg text-base sm:text-sm\"\r\n"],[1192,1194,"                            <textarea rows={4} aria-label=\"Clinical rationale\"\r\n"],[1197,1198,"                              className=\"w-full min-h-28 resize-y [field-sizing:content] p-2 bg-slate-50 border border-slate-300 rounded-lg text-base sm:text-sm\"\r\n"],[1210,1211,"                        </fieldset>\r\n"],[1214,1216,"                          {q.questionType==='IMAGE' && q.imageFileId && (visibleImageIds.has(q.id) ? <CNEQuestionImage cneId={cneId} questionId={persistedQuestionIdsRef.current.has(q.id)?q.id:undefined} imageFileId={q.imageFileId} localPreview={localImagePreviews[q.imageFileId]} /> : <button type=\"button\" className=\"mb-2 min-h-11 rounded-md border border-indigo-200 px-3 text-sm font-semibold text-indigo-800\" onClick={()=>setVisibleImageIds(prev=>new Set(prev).add(q.id))}>Show clinical image</button>)}\r\n"],[1218,1219,"                          <div className=\"grid grid-cols-1 gap-1.5\">\r\n"],[1233,1234,"                                  <span className=\"min-w-0 flex-1 break-words text-sm leading-relaxed\">{q.options[optKey]}</span>\r\n"],[1236,1237,"                                      \u2713 Correct\r\n"],[1245,1246,"                            <p className=\"whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700 bg-slate-50 p-3 rounded-lg mt-2 border border-slate-200\">\r\n"],[1251,1252,"                      </div>\r\n"],[1257,1258,"              {/* Collapsible Question History */}\r\n"],[1267,1268,"                      <span>Question History ({replacedQuestions.length})</span>\r\n"],[1344,1344,"        {confirmation && <QuestionActionConfirmation action={confirmation} onCancel={cancelConfirmation} onConfirm={confirmAction}/>}\r\n\r\n"],[1350,1351,"                <span className=\"text-[11px] font-semibold text-purple-800\">Finalised</span>\r\n"],[1355,1355,"              {hasUnsavedChanges && <span role=\"status\" className=\"text-xs font-medium text-amber-800\">Unsaved changes</span>}\r\n"],[1358,1360,"              {canModify && <button type=\"button\" onClick={() => void performSaveQuestions(false)} disabled={reviewControlsDisabled || incompleteActiveCount > 0 || (activeQuestions.length === 0 && !hasUnsavedChanges)}\r\n                className=\"min-h-11 min-w-[96px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 disabled:opacity-40 sm:px-4\">Save Drafts</button>}\r\n"],[1361,1363,"                disabled={reviewControlsDisabled || validFinalizedCount < 5 || validFinalizedCount > 10 || incompleteActiveCount > 0}\r\n                className=\"flex min-h-11 min-w-[112px] items-center justify-center gap-1.5 rounded-lg bg-purple-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-purple-800 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4\"\r\n"]]},"scripts/zip38-review-checks.cjs":{"create":"// ZIP38: actual confirmation handlers and TSX rendering in an isolated deterministic harness.\nconst fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');\nlet ts;try{ts=require('typescript');}catch{ts=require(path.join(require('node:child_process').execFileSync('npm',['root','-g'],{encoding:'utf8'}).trim(),'typescript'));}\nconst root=path.resolve(__dirname,'..'),read=n=>fs.readFileSync(path.join(root,n),'utf8');\nconst ui=read('src/components/cne/CNEQuestionsModal.tsx'),dialog=read('src/components/cne/QuestionActionConfirmation.tsx');\nfunction compile(src){const r=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React,esModuleInterop:true},reportDiagnostics:true});assert(!r.diagnostics.some(d=>d.category===ts.DiagnosticCategory.Error));return r.outputText;}\nconst tree=ts.createSourceFile('CNEQuestionsModal.tsx',ui,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);\nfunction declaration(name){let result;function visit(n){if(ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(tree)===name))result=n.getText(tree);else ts.forEachChild(n,visit);}visit(tree);assert(result,name);return result;}\nconst names=['normalizeQuestionStatus','isActiveQuestion','isQuestionComplete','isBlankUnsavedQuestion','editableQuestionFingerprint','hasUnsavedQuestionEdits','requestConfirmation','cancelConfirmation','confirmAction','importBankQuestion','performSaveQuestions'];\nfunction harness(){const calls=[],notices=[],saved=[];const q={id:'q_manual_1',question:'What should the nurse assess?',options:{A:'One',B:'Two',C:'Three',D:'Four'},correctOption:'A',explanation:'Assess the patient.',questionType:'TEXT',status:'ACTIVE',isFinalized:false};const bank={questionId:'BANK1',canImport:true};const c={console,cneId:'CNE1',currentCneIdRef:{current:'CNE1'},canModify:true,isPageReady:true,isGenerating:false,isSaving:false,importingBankId:null,uploadingImageId:null,generatingRef:{current:false},savingRef:{current:false},importingRef:{current:false},confirmationRef:{current:false},confirmation:null,questions:[q],bankMatches:[bank],persistedQuestionIdsRef:{current:new Set()},persistedQuestionSnapshotRef:{current:new Map()},draftOriginSnapshotRef:{current:new Map()},questionsRequestRef:{current:0},setQuestions(v){c.questions=v;},setConfirmation(v){c.confirmation=v;},setIsSaving(v){c.isSaving=v;},setImportingBankId(v){c.importingBankId=v;},warning:m=>notices.push(m),error:m=>notices.push(m),success:m=>notices.push(m),onUpdated:()=>calls.push('updated'),onNavigateToQR:()=>calls.push('qr'),loadQuestions:async()=>calls.push('reload'),handleSelectManualQuestionType:(...a)=>calls.push(['text',...a]),handleDeleteQuestion:(...a)=>calls.push(['delete',...a]),ApiService:{saveCNEQuestions:async payload=>{calls.push('save');saved.push(payload);return {success:true};},importCNEReferenceQuestion:async(...a)=>{calls.push(['import',...a]);return {success:true};}}};vm.createContext(c);vm.runInContext(compile(names.map(declaration).join('\\n')+'\\nObject.assign(globalThis,{requestConfirmation,cancelConfirmation,confirmAction,importBankQuestion,performSaveQuestions,editableQuestionFingerprint});'),c);return {c,calls,notices,saved,q,bank};}\nconst wait=()=>new Promise(r=>setImmediate(r));\nconst tests=[\n ['Import requires explicit confirmation, cancel is inert, duplicate confirm submits once',async()=>{const {c,calls,bank}=harness();c.questions=[];await c.importBankQuestion(bank);assert.equal(c.confirmation.kind,'import');assert.equal(calls.length,0);c.cancelConfirmation();c.confirmAction();assert.equal(calls.length,0);await c.importBankQuestion(bank);c.confirmAction();c.confirmAction();await wait();assert.equal(calls.filter(x=>Array.isArray(x)&&x[0]==='import').length,1);assert(calls.includes('reload'));}],\n ['Import cannot discard unsaved changes or repeat a versioned bank question',async()=>{const {c,calls,bank}=harness();await c.importBankQuestion(bank);assert.equal(c.confirmation,null);c.questions=[{...c.questions[0],id:'q_bank_BANK1__v123_1'}];await c.importBankQuestion(bank);assert.equal(c.confirmation,null);assert.equal(calls.length,0);}],\n ['Ordinary draft saves directly; reviewed AI saves only after explicit confirmation',async()=>{const {c,calls}=harness();await c.performSaveQuestions(false);assert.equal(calls.filter(x=>x==='save').length,1);c.questions=[{...c.questions[0],id:'q_ai_test',authoritativeSource:'AI-generated topic',isFinalized:true}];await c.performSaveQuestions(false);assert.equal(c.confirmation.reviewCount,1);assert.equal(calls.filter(x=>x==='save').length,1);c.cancelConfirmation();await c.performSaveQuestions(false);c.confirmAction();c.confirmAction();await wait();assert.equal(calls.filter(x=>x==='save').length,2);}],\n ['Save & Next enforces five to ten finalised items, confirms once, rejects changed payload',async()=>{const {c,calls,q}=harness();await c.performSaveQuestions(true);assert.equal(c.confirmation,null);c.questions=Array.from({length:5},(_,i)=>({...q,id:'q_manual_'+i,question:'Clinical question '+i,isFinalized:true}));await c.performSaveQuestions(true);assert.equal(c.confirmation.finalised,5);c.questions[0]={...c.questions[0],question:'Changed after confirmation'};c.confirmAction();await wait();assert.equal(calls.length,0);await c.performSaveQuestions(true);c.confirmAction();await wait();assert.equal(calls.filter(x=>x==='save').length,1);assert(calls.includes('qr'));}],\n ['Confirmation is bound to the active CNE and question ID; stale permission blocks action',async()=>{const {c,calls,q}=harness();c.requestConfirmation({kind:'delete',cneId:'CNE1',questionId:q.id,ordinal:1});c.questions.unshift({...q,id:'q_manual_other'});c.confirmAction();assert.deepEqual(calls[0],['delete',1,true]);c.requestConfirmation({kind:'text',cneId:'CNE1',questionId:q.id});c.currentCneIdRef.current='CNE2';c.confirmAction();assert.equal(calls.length,1);c.currentCneIdRef.current='CNE1';c.requestConfirmation({kind:'delete',cneId:'CNE1',questionId:q.id,ordinal:1});c.canModify=false;c.confirmAction();assert.equal(calls.length,1);}],\n ['Actual confirmation TSX exposes accessible portal and operation-specific buttons',()=>{const el=(type,props,...children)=>({type,props:{...props,children}});const react={createElement:el,Fragment:'fragment'};const module={exports:{}};const body={};vm.runInNewContext(compile(dialog),{module,exports:module.exports,document:{body},require(n){if(n==='react')return react;if(n==='react-dom')return {createPortal:(node,target)=>{assert.equal(target,body);return node;}};if(n==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(n.endsWith('useAccessibleDialog'))return {useAccessibleDialog:o=>{assert(o.isOpen);assert.equal(o.initialFocus,'[data-confirm-cancel]');return {current:null};}};throw Error(n);}});const walk=n=>Array.isArray(n)?n.flatMap(walk):!n||typeof n!=='object'?[]:[n,...walk(n.props.children)];const text=n=>Array.isArray(n)?n.map(text).join(''):n==null||typeof n==='boolean'?'':typeof n==='object'?text(n.props.children):String(n);for(const [action,label] of [[{kind:'import'},'Import Draft'],[{kind:'delete',ordinal:2},'Delete'],[{kind:'text'},'Switch to Text'],[{kind:'save',openQR:false,reviewCount:2,finalised:2,drafts:3},'Confirm Review & Save'],[{kind:'save',openQR:true,reviewCount:0,finalised:5,drafts:1},'Save & Next']]){let confirmed=0,cancelled=0;const n=module.exports.QuestionActionConfirmation({action:{cneId:'CNE1',...action},onConfirm:()=>confirmed++,onCancel:()=>cancelled++});const nodes=walk(n);assert(nodes.some(x=>x.props.role==='dialog'&&x.props['aria-modal']==='true'));const buttons=nodes.filter(x=>x.type==='button');assert.equal(buttons.length,2);assert.equal(text(buttons[1]),label);buttons[0].props.onClick();assert.equal(cancelled,1);assert.equal(confirmed,0);buttons[1].props.onClick();assert.equal(confirmed,1);}}],\n ['Review UI keeps full stem, readable options/rationale, consistent actions and lazy clinical images; no native confirm or obsolete replace',()=>{compile(ui);for(const old of ['window.confirm','expandedQuestionIds','handleReplaceQuestion','<Eye ','Mark Finalized'])assert(!ui.includes(old),old);const actions=ui.slice(ui.indexOf('aria-label={`Question ${activeOrdinal} actions`}'),ui.indexOf('{!isEditing && <p'));assert(actions.indexOf('setEditingIndex')<actions.indexOf('handleToggleFinalized')&&actions.indexOf('handleToggleFinalized')<actions.indexOf('handleDeleteQuestion'));assert(actions.includes('min-h-11')&&actions.includes('Finalise'));assert(ui.includes('Rationale:</strong>')&&ui.includes('\u2713 Correct')&&ui.includes('Show clinical image')&&ui.includes('visibleImageIds.has(q.id)'));assert(ui.includes('Question History')&&ui.includes('status: \\'REPLACED\\''));assert(ui.includes('aria-label=\"Jump to question\"')&&ui.includes('Unsaved changes'));assert(ui.includes('isFinalized: false')&&ui.includes('Finalise all complete manual drafts'));assert(ui.includes('runTopicGenerationStages')&&ui.includes('Review Questions'));}]\n];\n(async()=>{let passed=0;for(const [name,fn] of tests){try{await fn();passed++;console.log('PASS '+name);}catch(e){console.error('FAIL '+name+' '+e.stack);}}console.log('ZIP38_REVIEW '+JSON.stringify({checks:tests.length,passed,mode:'actual TSX and handler harness; mocked API; no live browser'}));if(passed!==tests.length)process.exitCode=1;})();\n"},"src/components/cne/QuestionActionConfirmation.tsx":{"create":"import React from 'react';\nimport { createPortal } from 'react-dom';\nimport { BookOpen, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react';\nimport { useAccessibleDialog } from '../common/useAccessibleDialog';\n\nexport type QuestionConfirmation = {cneId:string} & (\n  | {kind:'import';questionId:string}\n  | {kind:'delete';questionId:string;ordinal:number}\n  | {kind:'text';questionId:string}\n  | {kind:'save';openQR:boolean;fingerprint:string;reviewCount:number;finalised:number;drafts:number}\n);\n\n/** In-app confirmation, never a native browser prompt. Portal avoids the parent modal's clipping. */\nexport function QuestionActionConfirmation({action,onCancel,onConfirm}:{action:QuestionConfirmation;onCancel:()=>void;onConfirm:()=>void}) {\n  const ref=useAccessibleDialog({isOpen:true,onRequestClose:onCancel,initialFocus:'[data-confirm-cancel]'});\n  const isDelete=action.kind==='delete';\n  const title=action.kind==='import'?'Import Question?':isDelete?`Delete Question ${action.ordinal}?`:action.kind==='text'?'Switch to Text?':action.openQR?'Save & Continue to QR':'Confirm Educator Review';\n  const label=action.kind==='import'?'Import Draft':isDelete?'Delete':action.kind==='text'?'Switch to Text':action.openQR?'Save & Next':'Confirm Review & Save';\n  const Icon=action.kind==='import'?BookOpen:isDelete?Trash2:action.kind==='text'?AlertTriangle:CheckCircle2;\n  return createPortal(\n    <div className=\"fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/65 p-3 sm:p-5\">\n      <div ref={ref} role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"question-confirm-title\" aria-describedby=\"question-confirm-message\" tabIndex={-1} className=\"w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5\">\n        <h3 id=\"question-confirm-title\" className=\"flex items-center gap-2 text-base font-bold text-slate-900\"><Icon aria-hidden=\"true\" className={`h-5 w-5 shrink-0 ${isDelete?'text-rose-700':'text-purple-700'}`}/>{title}</h3>\n        <div id=\"question-confirm-message\" className=\"mt-3 space-y-3 text-sm leading-relaxed text-slate-700\">\n          {action.kind==='import' && <p>The selected Question Bank item will be imported as a Draft. Review the options, answer and clinical rationale before finalising.</p>}\n          {action.kind==='delete' && <p>This removes the question from the active set. A previously saved version is retained in Question History. Discarding an unsaved edited version restores its original saved question.</p>}\n          {action.kind==='text' && <p>The clinical image will be unlinked from this question. Its Drive file will not be deleted.</p>}\n          {action.kind==='save' && <>\n            <div className=\"grid grid-cols-2 gap-2\">\n              <div className=\"rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-center\"><strong className=\"block text-lg text-emerald-800\">{action.finalised}</strong>Finalised</div>\n              <div className=\"rounded-lg border border-amber-200 bg-amber-50 p-2 text-center\"><strong className=\"block text-lg text-amber-800\">{action.drafts}</strong>Drafts</div>\n            </div>\n            {action.reviewCount>0 && <p>By confirming, you confirm educator review of {action.reviewCount} newly finalised AI or Question Bank question(s): each stem, option, correct answer, rationale and source. AI review is not clinical approval.</p>}\n            {action.openQR && <p>Only finalised questions will be used in the Post-Test. Save the current set and continue to QR?</p>}\n          </>}\n        </div>\n        <div className=\"mt-4 flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-3\">\n          <button type=\"button\" data-confirm-cancel onClick={onCancel} className=\"min-h-11 flex-1 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700\">Cancel</button>\n          <button type=\"button\" onClick={onConfirm} className={`min-h-11 flex-1 rounded-lg px-3 text-sm font-semibold text-white ${isDelete?'bg-rose-700':'bg-purple-700'}`}>{label}</button>\n        </div>\n      </div>\n    </div>,document.body);\n}\n"}}
+<<<END EXACT LINE PATCH>>>
+

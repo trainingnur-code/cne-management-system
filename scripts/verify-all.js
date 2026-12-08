@@ -5,8 +5,7 @@
  * embedded source sections. Each suite executes in its own isolated Node.js
  * subprocess, as it did when stored in separate files.
  *
- * Legacy checks were updated to require material-only generation, on-demand
- * verification, and retired library indexing. A SHA-256 hash verifies each embedded
+ * Legacy material-indexing checks were retired or replaced with storage-only upload, topic-only generation and live progress checks. A SHA-256 hash verifies each embedded
  * source before execution to detect an incomplete manual paste.
  *
  * Usage:
@@ -33,226 +32,15 @@ const reportUiSources=(root)=>['src/components/AdminReports.tsx',...['reportShar
 
 
 
-// Integrated Gemini material-indexing and six-model retry regression checks.
-function runGeminiMaterialReviewChecks() {
-  const fs = { readFileSync };
-  /** Behavioral smoke tests for automatic Gemini CNE Material_Index review. */
-  const gas=readAppsScriptSource();
-  const fragment=gas.slice(gas.indexOf('/**\n * Automatic source review, NEVER'),gas.indexOf('function handleListNursingReferenceResources('));
-  assert(fragment.includes('function handleGeminiMaterialTextBatch('),'AI review handlers missing');
-  const headers={
-    Material_List:['CNE_ID','Topic','Drive_File_ID','Indexing_Status','Indexing_Message','Chunks_Count','Indexing_Error_Code','Indexed_At'],
-    Material_Index:['Index_ID','CNE_ID','Drive_File_ID','Resource_Title','Topic','Section_Heading','Chunk_Index','Chunk_Text','Clinical_Keywords','Extraction_Status','Updated_At']
-  };
-  function sheet(name,rows){return {
-    name,rows,
-    getLastRow(){return this.rows.length;},getLastColumn(){return this.rows[0].length;},
-    getDataRange(){return {getValues:()=>this.rows.map(r=>r.slice())};},
-    getRange(r,c,h=1,w=1){
-      const target=this;return {
-        getValues(){return Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>target.rows[r-1+i][c-1+j]));},
-        setValue(value){target.rows[r-1][c-1]=value;},
-        setValues(values){values.forEach((row,i)=>row.forEach((value,j)=>{target.rows[r-1+i][c-1+j]=value;}));},
-        getValue(){return target.rows[r-1][c-1];}
-      };
-    }
-  };}
-  const original='V3 AUTO_INDEXED | FILE=FILE_ABC | UPLOADER=EMP1 | 2 chunks passed automated text-quality checks.';
-  const material=sheet('Material_List',[headers.Material_List,['CNE-ABC','Wound care','FILE_ABC','SUCCESS',original,2,'','2026-11-17']]);
-  const index=sheet('Material_Index',[headers.Material_Index,
-    ['IDX_CNE-ABC_FILE_ABC_V3_AABBCCDD_C1','CNE-ABC','FILE_ABC','Clinical.pdf','Wound care','Assessment',1,'Nursing assessment requires monitoring wound redness, temperature and drainage. Assess for deterioration and escalate care.','wound, assessment','SUCCESS',''],
-    ['IDX_CNE-ABC_FILE_ABC_V3_AABBCCDD_C2','CNE-ABC','FILE_ABC','Clinical.pdf','Wound care','Infection prevention',2,'Use infection prevention measures according to the clinical guidance, and document observations.','infection, nursing','SUCCESS','']
-  ]);
-  const records={Material_List:material,Material_Index:index};
-  let count=0, invalid=false, uncertain=false, providerFailure="", currentConfig={};
-  const savedProps=new Map(), attemptsSeen=[];
-  const context={console,Date,Math,JSON,
-    getSpreadsheet:()=>({getSheetByName:n=>records[n]}),cneMaterialIndexSheet_:()=>index,
-    getHeaderMap:sh=>Object.fromEntries(sh.rows[0].map((h,i)=>[h.toLowerCase().replace(/[^a-z0-9]/g,''),i])),
-    cneRequireMappedColumn_:(m,key)=>{let n=key.toLowerCase().replace(/[^a-z0-9]/g,'');assert(n in m);return m[n]},
-    findExactRowInColumn_:(sh,col,id)=>{let i=sh.rows.findIndex((r,n)=>n>0&&r[col]===id);return i<0?-1:i+1},
-    cneMaterialCurrentIndexId_:id=>/_V3_[0-9A-F]{8}_C\d+$/i.test(id),
-    cneMaterialUploaderAttestedMessage_:(msg,fid)=>msg.includes('FILE='+fid+' | UPLOADER='),
-    getCNEScheduleRecord:()=>({status:'Scheduled'}),checkQuestionManagementAuthorized:()=>null,
-    normalizeCNEStatus:x=>x, sanitizeCellInput:x=>String(x||''),
-    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
-    PropertiesService:{getScriptProperties:()=>({getProperty:k=>savedProps.get(k)||currentConfig[k]||(k==='GEMINI_API_KEY'?'PRIVATE':k==='CNE_AI_INDEX_MODEL'?'gemini-3.5-flash-lite':''),setProperty:(k,v)=>savedProps.set(k,v),deleteProperty:k=>savedProps.delete(k)})},
-    cneAiMaterialReviewSchema_:()=>({type:'OBJECT'}),
-    cneAiGeminiStructured_:(endpoint,prompt,schema,attempts,audit)=>{
-      count++;
-      assert(!prompt.includes('data:application/pdf'),'Original file payload must not be sent');
-      assert(!prompt.includes('base64'),'No original file bytes in text prompt');
-      assert(prompt.includes('NCLEX V2.1 CLINICAL EVIDENCE INTAKE'));
-      assert(prompt.includes('five original, source-grounded, A-D single-best-answer'));
-      assert(prompt.includes('not clinical truth')===false); // model never permitted to approve a passage as clinically correct
-      attemptsSeen.push({model:/models\/([^:]+):/.exec(endpoint)[1],attempt:audit.materialAttempt,total:audit.materialTotal});
-      assert.equal(attempts,1);
-      if(providerFailure)return {success:false,errorCode:providerFailure};
-      if(invalid)return {success:true,data:{reviews:[{indexId:'WRONG',assessment:'USABLE',keywords:[],riskNote:''}]}};
-      const refs=JSON.parse(prompt.slice(prompt.lastIndexOf('Source chunks (JSON):\n')+'Source chunks (JSON):\n'.length));
-      return {success:true,data:{reviews:refs.map(x=>({indexId:x.indexId,assessment:uncertain?'UNCERTAIN':'USABLE',keywords:['Nursing','fake hallucination'],riskNote:uncertain?'The extracted treatment table lacks clear unit and intervention pairing.':''}))}};
-    }
-  };
-  vm.createContext(context);vm.runInContext(fragment,context);
-  const started=context.cneAiBeginMaterialReview_('CNE-ABC','FILE_ABC',{employeeId:'EMP1'},{chunksCount:2});
-  assert(started.success);assert.equal(material.rows[1][3],'PENDING');
-  invalid=true;
-  let bad=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
-  assert(!bad.success);assert.equal(bad.errorCode,'AI_INDEX_INVALID_RESPONSE');
-  assert(index.rows.slice(1).every(r=>r[9]==='SUCCESS'),'Invalid review must not save progress');
-  invalid=false;
-  const done=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
-  assert(done.success&&done.data.done&&done.data.reviewedCount===2);
-  assert.equal(material.rows[1][3],'SUCCESS');
-  assert(material.rows[1][4].includes('GEMINI_REVIEW=COMPLETE'));
-  assert(index.rows.slice(1).every(r=>r[9]==='SUCCESS'));
-  assert(!index.rows[1][8].includes('fake hallucination'),'Unsupported keyword was added');
-  const redundant=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
-  assert(redundant.success&&redundant.data.done);
-  assert.equal(count,2,'Already-complete review should make no new Gemini call');
-  // No source tampering, no edit of clinical text and no extra index rows.
-  assert.equal(index.rows.length,3);
-  assert(index.rows[1][7].includes('redness, temperature'));
-  // Source review limitation: a flagged chunk never makes the material ready.
-  material.rows[1][3]='SUCCESS';material.rows[1][4]=original;
-  index.rows.slice(1).forEach(r=>r[9]='SUCCESS');
-  assert(context.cneAiBeginMaterialReview_('CNE-ABC','FILE_ABC',{employeeId:'EMP1'},{chunksCount:2}).success);
-  uncertain=true;
-  const flagged=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
-  assert(flagged.success&&flagged.data.done);
-  assert.equal(flagged.data.status,'NEEDS_REVIEW');
-  assert.equal(material.rows[1][3],'NEEDS_REVIEW');
-  assert(index.rows.slice(1).every(r=>r[9]==='AI_FLAGGED'));
-  const reasons=context.cneAiMaterialFlagNotes_(material.rows[1][4]);
-  assert.equal(reasons.length,2);
-  assert.deepEqual(reasons.map(r=>r.chunk).sort(),[1,2]);
-  assert(reasons.every(r=>r.reason.includes('table lacks clear unit')));
-  assert(!material.rows[1][4].includes('API_KEY'),'Only bounded diagnostic messages are persisted');
-  const config=Object.fromEntries(['gemini-3.8-flash','gemini-3.6-flash','gemini-3-flash','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'].map((m,i)=>['GEMINI_MODEL_'+(i+1),m]));
-  config.GEMINI_MAX_ATTEMPTS='6';
-  const modelFor=(values)=>context.cneAiMaterialReviewModel_({getProperty:k=>values[k]||''});
-  assert.equal(modelFor(config),'gemini-3.6-flash','Indexing starts with the proven configured model');
-  assert.equal(modelFor({CNE_AI_INDEX_MODEL:'gemini-3.1-flash-lite'}),'gemini-3.1-flash-lite','Standalone model remains supported');
-  const incomplete={...config,GEMINI_MODEL_6:'gemini-3-flash',CNE_AI_INDEX_MODEL:'gemini-3.5-flash-lite'};
-  assert.equal(modelFor(incomplete),'gemini-3.6-flash','Obsolete and duplicate models are ignored');
-  function resetMaterial(){material.rows[1][3]='SUCCESS';material.rows[1][4]=original;index.rows.slice(1).forEach(r=>r[9]='SUCCESS');uncertain=false;assert(context.cneAiBeginMaterialReview_('CNE-ABC','FILE_ABC',{employeeId:'EMP1'},{chunksCount:2}).success);}
-  assert.equal(savedProps.size,0,'Terminal job cursor removed');
-  currentConfig=config;resetMaterial();attemptsSeen.length=0;providerFailure='AI_MODEL_NOT_FOUND';
-  for(let i=0;i<3;i++){
-    const res=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
-    assert(res.success&&!res.data.done);assert.equal(res.data.reviewedCount,0);assert(index.rows.slice(1).every(r=>r[9]==='SUCCESS'));
-    const job=JSON.parse(savedProps.get('cne_mat_job_CNE-ABC'));assert.equal(job.next,i+1);assert.equal(job.busyUntil,0);
-  }
-  providerFailure='';const resumed=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC',expectedFileId:'FILE_ABC'},{employeeId:'EMP1'});
-  assert(resumed.success&&resumed.data.done);assert.equal(savedProps.size,0);
-  assert.deepEqual(attemptsSeen.map(a=>a.model),['gemini-3.6-flash','gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite']);
-  assert.deepEqual(attemptsSeen.map(a=>a.attempt),[1,2,3,4]);
-  resetMaterial();providerFailure='AI_REQUEST_REJECTED';assert(!context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'}).success);assert.equal(savedProps.size,0);
-  resetMaterial();providerFailure='AI_NETWORK_ERROR';const wait=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});assert(wait.success&&!wait.data.done&&wait.data.retryDelayMs>0);
-  const before=count;const cooldown=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});assert(cooldown.success&&count===before);
-  let lease=JSON.parse(savedProps.get('cne_mat_job_CNE-ABC'));lease.busyUntil=Date.now()+360000;savedProps.set('cne_mat_job_CNE-ABC',JSON.stringify(lease));
-  const busy=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP2'});assert.equal(busy.errorCode,'AI_INDEX_BUSY');assert.equal(count,before);
-  assert.equal(context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC',expectedFileId:'OLD'},{employeeId:'EMP1'}).errorCode,'RESOURCE_SUPERSEDED');
-  // CKD-size regression: 21 source IDs, one provider request, then idempotent completion.
-  savedProps.clear();currentConfig=config;providerFailure='';invalid=false;uncertain=false;
-  const seed=index.rows[1].slice();index.rows.splice(1);
-  for(let i=1;i<=21;i++){const row=seed.slice();row[0]='IDX_CNE-ABC_FILE_ABC_V3_AABBCCDD_C'+i;row[6]=i;row[7]+=' Evidence block '+i;row[9]='SUCCESS';index.rows.push(row);}
-  material.rows[1][3]='SUCCESS';material.rows[1][4]=original;material.rows[1][5]=21;
-  assert(context.cneAiBeginMaterialReview_('CNE-ABC','FILE_ABC',{employeeId:'EMP1'},{chunksCount:21}).success);
-  const before21=count;const all21=context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'});
-  assert(all21.success&&all21.data.done&&all21.data.reviewedCount===21);assert.equal(count-before21,1);
-  assert(index.rows.slice(1).every(x=>x[9]==='SUCCESS'));
-  assert(context.handleGeminiMaterialTextBatch({cneId:'CNE-ABC'},{employeeId:'EMP1'}).data.done);assert.equal(count-before21,1);
-  console.log('ZIP34_SINGLE_PASS '+JSON.stringify({chunks:21,providerCalls:1,redundantCalls:0,complete:true}));
-  console.log('Persistent material cursor: four configured supported models, healthy-first order, cooldown, duplicate lease, source binding, terminal cleanup passed');
-  console.log('Gemini material review: source-policy, flagged reasons, no original bytes, and model configuration smoke checks passed');
-}
-
-function runGeminiModelRotationChecks() {
-  /** Behavioral tests for each CNE generation stage, under the six-model free-tier
-   * opt-in configuration. All requests are mocks; no Gemini calls are made.
-   */
-  const code=readAppsScriptSource();
-  const fragment=code.slice(code.indexOf('function cneAiMaterialHealthKey_('),code.indexOf('function cneAiMaterialReviewModel_('))+code.slice(code.indexOf('function cneAiReadJsonResponse_('),code.indexOf('/** Exact server-owned quote spans.'));
-  const models=['gemini-3.8-flash','gemini-3.6-flash','gemini-3-flash','gemini-2.5-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
-  const props=Object.fromEntries(models.map((name,i)=>['GEMINI_MODEL_'+(i+1),name]));
-  props.GEMINI_MAX_ATTEMPTS='6';
-  const approved=['gemini-3.6-flash','gemini-3.8-flash','gemini-3.5-flash-lite','gemini-3.1-flash-lite'];
-  function exercise(stage,configured,failStatus=503){
-    const calls=[],audit=[];
-    const ctx={JSON,Date,Math,console,
-      PropertiesService:{getScriptProperties:()=>({getProperty:key=>configured[key]||''})},
-      UrlFetchApp:{fetch:(url,options)=>{
-        calls.push({model:/\/models\/([^/:]+):generateContent/.exec(url)?.[1],options});
-        const status=failStatus===400?failStatus:(calls.length<4?failStatus:200);
-        return {getResponseCode:()=>status,
-          getContentText:()=>JSON.stringify(status===200?{candidates:[{content:{parts:[{text:'{"ok":true}'}]}}]}:{error:{message:status===400?'Invalid input':'temporarily overloaded'}}),
-          getAllHeaders:()=>({})};
-      }},Utilities:{sleep:()=>{}},logAuditAction:(...args)=>audit.push(args),updateCNEAiProgress_:()=>{}};
-    vm.createContext(ctx);vm.runInContext(fragment,ctx);
-    const result=ctx.cneAiGeminiStructured_('https://generativelanguage.googleapis.com/v1beta/models/'+models[0]+':generateContent?key=SECRET',
-      'NCLEX V2.1 CNE POST-TEST + verified source',{type:'OBJECT',properties:{ok:{type:'BOOLEAN'}}},stage==='QUESTION_REPAIR'||stage==='ANSWER_KEY_REPAIR'?2:4,
-      {stage,cneId:'CNE-123',employeeId:'EMP1',deadlineMs:Date.now()+120000});
-    return {calls,audit,result};
-  }
-  for(const stage of ['BLUEPRINT','MCQ_GENERATION','QUESTION_REPAIR','ANSWER_KEY_REPAIR','MATERIAL_REVIEW']){
-    const r=exercise(stage,props);
-    assert(r.result.success,stage+' must succeed on the fourth approved candidate');
-    assert.equal(r.calls.length,4,stage+' should have four different tries');
-    assert.deepEqual(r.calls.map(c=>c.model),approved);
-    assert(r.calls.every(c=>c.options.payload.includes('NCLEX V2.1 CNE POST-TEST + verified source')));
-    assert(r.calls.every(c=>c.options.payload.includes('responseSchema')));
-    const auditPrefix=stage==='MATERIAL_REVIEW'?'AI_MATERIAL_':'AI_QUESTION_';
-    assert(r.audit.some(e=>e[0]===auditPrefix+'GEMINI_SUCCESS'&&e[2].includes('model='+approved[3])));
-    assert.equal(r.audit.filter(e=>e[0]===auditPrefix+'GEMINI_RETRY').length,3);
-    assert(r.audit.every(e=>!JSON.stringify(e).includes('SECRET')));
-  }
-  const legacy=exercise('QUESTION_REPAIR',{});
-  assert(!legacy.result.success&&legacy.calls.length===2,'Legacy repair stage should retain two tries when rotation not configured');
-  const hard=exercise('ANSWER_KEY_REPAIR',props,400);
-  assert(!hard.result.success&&hard.calls.length===1,'HTTP 400 should terminate rather than rotate');
-  const missingModel=exercise('MATERIAL_REVIEW',props,404);
-  assert(missingModel.result.success,'Material indexing must skip unavailable models when six-model rotation is enabled');
-  assert.deepEqual(missingModel.calls.map(c=>c.model),approved,'404 rotation must skip obsolete configured models');
-  assert.equal(missingModel.audit.filter(e=>e[0]==='AI_MATERIAL_GEMINI_RETRY').length,3);
-  const no404Rotation=exercise('BLUEPRINT',props,404);
-  assert(no404Rotation.result.success&&no404Rotation.calls.length===4,'Configured blueprint rotation skips a missing model');
-  const noConfig404=exercise('MATERIAL_REVIEW',{},404);
-  assert(!noConfig404.result.success&&noConfig404.calls.length===1,'Do not retry an unconfigured model on 404');
-  assert(noConfig404.result.errorCode==='AI_MODEL_NOT_FOUND','Return specific model-not-found diagnostics');
-  const singleCalls=[],singleAudit=[];
-  const single={JSON,Date,Math,console,PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]||''})},
-    UrlFetchApp:{fetch:(url,options)=>{singleCalls.push({url,options});throw Error('Request timed out: SECRET');}},Utilities:{sleep:()=>{}},logAuditAction:(...args)=>singleAudit.push(args)};
-  vm.createContext(single);vm.runInContext(fragment,single);
-  const timeout=single.cneAiGeminiStructured_('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=SECRET','same policy',{type:'OBJECT'},1,{stage:'MATERIAL_REVIEW',cneId:'CNE',employeeId:'EMP',deadlineMs:Date.now()+105000,materialAttempt:2,materialTotal:6});
-  assert.equal(timeout.errorCode,'AI_REQUEST_TIMEOUT');assert.equal(singleCalls.length,1);assert(singleCalls[0].options.timeoutSeconds<=30);assert(singleAudit.every(e=>!JSON.stringify(e).includes('SECRET')));
-  console.log('Gemini model rotation: all five stages, indexing 404 fallback, invalid-model diagnostics, HTTP 400 stop, audit privacy passed');
-}
-
+// Topic-only clinical generation contract; the source-bound V2.1 smoke tests are retired.
 function runCnePostTestV21Checks() {
   const code=readAppsScriptSource();
   const ctx={console,Date,Math,JSON};vm.createContext(ctx);vm.runInContext(code,ctx,{timeout:20000});
-  const full=ctx.cneAiSharedClinicalPolicy_(),plan=ctx.cneAiSharedClinicalPolicy_('BLUEPRINT'),key=ctx.cneAiSharedClinicalPolicy_(true);
-  assert(full.includes('V2.1')&&full.includes('SINGLE_SELECT')&&full.includes('A:, B:, C:, D:'));
-  assert(full.includes('diagnostic answers')&&full.includes('ECG calibration'));
-  assert(!full.includes('exactly 23')&&!full.includes('MULTI_SELECT'));
-  assert(plan.includes('BLUEPRINT ONLY')&&!plan.includes('separately labelled A:'));
-  assert(key.includes('ANSWER KEY REPAIR ONLY')&&!key.includes('separately labelled A:'));
-  const rp=ctx.cneAiAnswerKeyRepairPrompt_('IV access','IV access',
-    {questionText:'Which option?',optionA:'Assess',optionB:'Avoid',optionC:'Document',optionD:'Observe',explanation:'A: assess'},
-    'Verified source','Clinical evidence about access');
-  assert(rp.includes('V2.1')&&rp.includes('Verified source text')&&rp.includes('NOT rewrite'));
-  assert(ctx.cneAiOptionRationaleDiagnostic_('A: Assess the clinical symptoms from the cited source. B: Does not address the clinical priority. C: Not supported by the observed patient cues. D: Requires action that is not indicated here.').supported);
-  assert(!ctx.cneAiOptionRationaleDiagnostic_('A: yes B: no C: no D: no').supported);
-  assert(!ctx.cneAiOptionRationaleDiagnostic_('A: indicated, but no explanation of other options.').supported);
-  assert.equal(ctx.cneAiClinicalQuantityDiagnostic_('Administer morphine 2 mg slowly.', 'Give morphine 3 mg.', '').code,'NUMERIC_VALUE_UNSUPPORTED');
-  assert.equal(ctx.cneAiClinicalQuantityDiagnostic_('Administer morphine 2 mg slowly.', 'Give morphine 2 g.', '').code,'NUMERIC_UNIT_MISMATCH');
-  assert.equal(ctx.cneAiClinicalQuantityDiagnostic_('Administer morphine 2 mg slowly.', 'Give fentanyl 2 mg.', '').code,'NUMERIC_CONTEXT_MISMATCH');
-  assert(ctx.cneAiClinicalQuantityDiagnostic_('Administer morphine 2 mg slowly.', 'Administer morphine 2 mg.', '').supported);
-  assert(code.includes('AI_QUESTION_GENERATION_PARTIAL_VALIDATED')&&code.includes("complete?'SUCCESS':'WARNING'"));
-  assert(code.includes('images:keyOnly?[]:selectedVisuals.images'),'Full question repair must retain the selected authorized image evidence');
-  assert(code.includes('cneAiSharedClinicalPolicy_()')&&code.includes("cneAiSharedClinicalPolicy_('BLUEPRINT')"));
-  console.log('NCLEX V2.1 CNE Post-Test clinical and diagnostic contract smoke tests passed');
+  const prompt=ctx.cneTopic35Policy_();
+  for(const term of ['MASTER PROMPT V2.0','single-best-answer','five','A-D','external guideline verification','clinical judgment','Educator review required','no rationales at generation'])assert(prompt.toLowerCase().includes(term.toLowerCase()),term);
+  assert(!code.includes('function cneAiSharedClinicalPolicy_('));
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip35-topic-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  console.log('NCLEX topic-only clinical and diagnostic contract smoke tests passed');
 }
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -406,17 +194,17 @@ const hybridChecks=[
     assert(r.data.length===0&&r.clinicalSearch.requiresClarification,'Manual override bypassed relevance threshold');
   }},
  {name:'Bank refuses malformed schema rather than guess answer column positions',run(){const {ctx,b}=fixture();b.rows[0][13]='Unknown Answer';const result=ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session);assert(result.errorCode==='QUESTION_BANK_SCHEMA_INVALID','Bad schema accepted');}},
- {name:'Material-only index schemas use 23/11 columns without a library index or migration flag',run(){
+ {name:'Question bank 23 columns and storage-only Material_List 10 columns',run(){
     const {ctx}=fixture();
     assert(typeof ctx.cneAdminMigrateIndexSchemas_==='undefined'&&typeof ctx.cneEvidenceSplitReady_==='undefined','Old migration or switch still callable');
     assert(!/CNE_EVIDENCE_INDEX_V2_READY/.test(gas),'Migration property still present');
     assert(ctx.CNE_SHEET_HEADERS['Question_Index'].length===23,'Question index schema is not 23 columns');
-    assert(ctx.CNE_SHEET_HEADERS['Material_Index'].length===11,'Material index schema is not 11 columns');
+    assert(!ctx.CNE_SHEET_HEADERS['Material_Index']&&ctx.CNE_SHEET_HEADERS.Material_List.length===10,'Material sheet schema is not storage-only');
     assert(!Object.prototype.hasOwnProperty.call(ctx.CNE_SHEET_HEADERS,'Library_Index'),'Retired library index still listed as required');
     assert(!gas.includes("getSheetByName('Library_Index')"),'Backend still reads deleted library index');
     assert(!gas.includes('cneIndexProjectRows_'),'Obsolete dual-index row conversion still exists');
   }},
- {name:'Verify Sheets initializes Material_Index and Question_Index without recreating Library_Index',run(){
+ {name:'Verify Sheets initializes Material_List and Question_Index without recreating retired index tabs',run(){
     const {ctx}=fixture(), created={};
     ctx.setupSecurityProperties=()=>{};
     ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>created[n]||null,getSheets:()=>Object.values(created),insertSheet(n){const sh=spreadsheet([]);sh.name=n;created[n]=sh;return sh;}};
@@ -430,10 +218,10 @@ const hybridChecks=[
     const result=ctx.setupAndVerifyCNESheets('ADMIN',null);
     assert(result.success,'Clean index initialization failed '+result.message);
     assert(!created['Library_Index'],'Verifier recreated retired Library_Index');
-    assert(created['Material_Index'].rows[0].length===11,'Material index not created');
+    assert(!created['Material_Index']&&created.Material_List.rows[0].length===10,'Retired index recreated or storage schema wrong');
     assert(created['Question_Index'].rows[0].length===23,'Question index not created');
     assert(!result.auditReport.some(x=>x.tab==='Library_Index'),'Retired library index reported as mandatory');
-    assert(result.auditReport.some(x=>x.tab==='Material_Index'),'Material tab missing from verification results');
+    assert(!result.auditReport.some(x=>x.tab==='Material_Index'),'Retired index reported as mandatory');
   }},
  {name:'Verify Sheets treats an obsolete Library_Index tab as extra and never modifies it',run(){
     const {ctx}=fixture(), existing={};
@@ -445,29 +233,10 @@ const hybridChecks=[
     const result=ctx.setupAndVerifyCNESheets('ADMIN',null);
     assert(result.success&&result.auditReport.some(x=>x.tab==='Library_Index'&&x.extraTab),'Retired library index should only be reported as extra tab');
     assert(existing['Library_Index'].rows[0].join('|')===old.join('|'),'Verifier changed retired sheet');
-    assert(existing['Material_Index'].rows[0].length===11,'Material tab not created alongside extra-tab warning');
+    assert(!existing['Material_Index']&&existing.Material_List.rows[0].length===10,'Retired index recreated');
   }},
- {name:'Material_Index header guard accepts extra or reordered columns by name',run(){
-    const {ctx}=fixture();
-    const expected=ctx.CNE_SHEET_HEADERS['Material_Index'];
-    const sheet=spreadsheet([[...expected.slice().reverse(),'Unknown Extra']]);sheet.name='Material_Index';
-    let error='';try{ctx.cneRequireIndexHeaders_(sheet,expected);}catch(e){error=e.message;}
-    assert(error===''&&sheet.rows[0].length===12,'Header mapping rejected reordered material headers or extra column');
-  }},
- {name:'Reordered Material_Index writes match named headers and preserve extra columns',run(){
-    const {ctx}=fixture();
-    const original=ctx.CNE_SHEET_HEADERS['Material_Index'];
-    const shuffled=[original[9],original[4],original[0],original[10],original[2],original[7],original[3],original[5],original[1],original[8],original[6],'Unexpected Extra'];
-    const index=spreadsheet([shuffled]);index.name='Material_Index';
-    ctx.cneRequireIndexHeaders_(index,original);
-    const fields=['IDX-123','CNE-123','FILE-123','Clinical Slides','Gastritis','Clinical overview',1,'Evidence text','gastritis','SUCCESS','2026-11-02'];
-    ctx.cneWriteHeaderRows_(index,original,[fields],2);
-    const values=index.rows[1],map=Object.fromEntries(shuffled.map((h,i)=>[h,i]));
-    for(let i=0;i<original.length;i++)assert(values[map[original[i]]]===fields[i],'Material index write shifted: '+original[i]);
-    assert(values[map['Unexpected Extra']]==='','Extra column modified on insert');
-    const read=ctx.cneReadHeaderRows_(index,original,2,1)[0];
-    assert(read.join('|')===fields.join('|'),'Shuffled Material_Index projection failed');
-  }},
+ 
+ 
  {name:'Header update keeps existing extra-column data and rejects ambiguous headers',run(){
     const {ctx}=fixture();
     const sh=spreadsheet([['Extra Field','Updated_By','Reference_Text_Clinical_Guides','CNE_ID','Topic','Updated_At'],['KEEP','OLD','old content','CNE-1','Old','older']]);
@@ -477,31 +246,7 @@ const hybridChecks=[
     let error='';try{ctx.cneHeaderLayout_(bad,['CNE_ID']);}catch(e){error=e.message;}
     assert(error.includes('DUPLICATE_HEADER'),'Ambiguous duplicate header not rejected');
   }},
- {name:'Separated indexes use only current CNE-uploaded material, never library citations',run(){
-    const {ctx}=fixture();
-    const hs={lib:['Index_ID','Drive_File_ID','Resource_Title','Topic','Section_Heading','Chunk_Index','Chunk_Text','Clinical_Keywords','Extraction_Status','Updated_At'],mat:['Index_ID','CNE_ID','Drive_File_ID','Resource_Title','Topic','Section_Heading','Chunk_Index','Chunk_Text','Clinical_Keywords','Extraction_Status','Updated_At']};
-    const passage='The nurse selects an appropriate peripheral vein and uses aseptic preparation during intravenous cannulation. '.repeat(8);
-    const mat=spreadsheet([hs.mat,
-      ['IDX_CNE-123_MATERIAL_V3_ABCDEF12_C1','CNE-123','MATERIAL','Uploaded Clinical Guide','IV Cannulation','Venous Access',1,passage,'intravenous, vein selection','SUCCESS','2026-10-29'],
-      ['IDX_CNE-123_MATERIAL_V3_ABCDEF12_C2','CNE-123','MATERIAL','Uploaded Clinical Guide','IV Cannulation','Infection Prevention',2,
-        'During intravenous cannulation, use hand hygiene, aseptic technique and monitoring of the insertion site. '.repeat(8),
-        'hand hygiene, aseptic technique, phlebitis','SUCCESS','2026-10-29'],
-      ['OTHER','OTHER-CNE','PRIVATE','Private File','IV Cannulation','Other',1,passage,'intravenous','SUCCESS','2026-10-29']]);
-    const libraryRegistry=spreadsheet([['Resource_ID','Source_Type','Resource_Title','Drive_File_ID','Author_Organization','License','Version','File_Type','Active','Indexed_At','Updated_At'],['REF','LOCAL_REFERENCE_LIB','Nursing Handbook','ACTIVE','','','','PDF','TRUE','','']]);
-    const ref=spreadsheet([['CNE_ID','Drive_File_ID','Indexing_Status','Indexing_Message','Indexed_At','Chunks_Count'],['CNE-123','MATERIAL','SUCCESS','V3 AUTO_INDEXED | FILE=MATERIAL | UPLOADER=A1 | 2 chunks passed automated text-quality checks. | GEMINI_REVIEW=COMPLETE | REVIEWED=2 | TOTAL=2','2026-11-04',2]]);
-    ctx.getSpreadsheet=()=>({getSheetByName:n=>n==='Material_Index'?mat:n==='Material_List'?ref:n==='Library'?libraryRegistry:null});
-    ctx.getCNEScheduleRecord=()=>({cneId:'CNE-123',topic:'IV Cannulation'});
-    ctx.checkCNEActionAuthorized=()=>null;
-    ctx.cneReferenceChunkReadable_=()=>true;
-    ctx.calculateTopicRelevanceScore=()=>100;
-    ctx.passesClinicalRelevanceGate=()=>true;
-    ctx.cneAiClinicalPassageScore_=(_t,_v,s)=>s;
-    ctx.cneAiSelectTopicEvidence_=(arr)=>arr.slice(0,12);
-    const result=ctx.retrieveCNETopicEvidence('CNE-123','IV Cannulation',session,{});
-    assert(result.success,'Split-index retrieval failed '+result.errorCode);
-    assert(result.evidence.some(x=>x.indexId==='IDX_CNE-123_MATERIAL_V3_ABCDEF12_C1'&&x.sourceType==='UPLOADED_CNE'),'Own CNE evidence missing');
-    assert(!result.evidence.some(x=>x.indexId==='OTHER'),"Another CNE's private passage leaked");
-  }},
+ 
  {name:'Pending clinical review must never import despite an educator confirmation',run(){
     const {ctx,b}=fixture();b.rows[1][17]='EXTRACTED_PENDING_CLINICAL_REVIEW';
     const found=ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session);
@@ -629,36 +374,14 @@ const hybridChecks=[
     assert(q.rows.length===1,'Invalid save modified question sheet');
   }},
  {name:'Post-Test rejects eleven finalized questions and retains five-to-ten rule',run(){const {ctx}=fixture();const questions=Array.from({length:11},(_,i)=>({id:'q_manual_'+i,question:'What nursing intervention is best in example '+i+' for this clinical assessment?',options:{A:'Assess '+i,B:'Ignore '+i,C:'Wait '+i,D:'Disregard '+i},correctOption:'A',explanation:'The clinical rationale supports safe nursing decisions '+i,authoritativeSource:'Approved Nursing Text',questionType:'TEXT',isFinalized:true}));const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions},session);assert(result.errorCode==='POST_TEST_MAXIMUM_EXCEEDED','11 finalized questions accepted');}},
- {name:'Server recognizes only stable original AI objective identifiers',run(){const {ctx}=fixture();const bad=aiQuestion('OBJ_8');const res=ctx.cneHybridPersistPartial_('CNE-123','TOK',[bad],session);assert(res.errorCode==='INVALID_AI_OBJECTIVE','Unplanned AI slot was saved');}},
- {name:'Partial AI save persists one verified Draft without deducting quota',run(){const {ctx,q,quota}=fixture();const res=ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_1')],session);assert(res.success&&res.data.savedCount===1&&!res.data.completed&&q.rows.length===2&&Number(quota.rows[1][2])===0,'Single partial used quota');}},
- {name:'Replayed partial AI response is idempotent and does not add rows',run(){const {ctx,q}=fixture();const args=['CNE-123','TOK',[aiQuestion('OBJ_1')],session];assert(ctx.cneHybridPersistPartial_(...args).success,'Initial partial failed');const again=ctx.cneHybridPersistPartial_(...args);assert(again.success&&q.rows.length===2&&again.data.savedCount===1,'Duplicate partial question saved');}},
- {name:'Conflicting second answer for same AI objective fails closed',run(){const {ctx,q}=fixture();ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_1')],session);const changed=aiQuestion('OBJ_1','TOK','Different clinical question cannot overwrite validated original objective');const res=ctx.cneHybridPersistPartial_('CNE-123','TOK',[changed],session);assert(res.errorCode==='AI_SLOT_CONFLICT'&&q.rows.length===2,'Objective was overwritten');}},
- {name:'Four validated AI Drafts do not deduct generation quota',run(){const {ctx,q,quota}=fixture();for(let i=1;i<=4;i++){const r=ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_'+i,'TOK',DISTINCT_STEMS[i-1])],session);assert(r.success,'Partial slot '+i+' not saved: '+r.errorCode);}assert(q.rows.length===5&&Number(quota.rows[1][2])===0,'Incomplete batch used quota');}},
- {name:'Fifth validated objective commits exactly one quota allowance with readback',run(){const {ctx,q,quota}=fixture();for(let i=1;i<=5;i++){const result=ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_'+i,'TOK',DISTINCT_STEMS[i-1])],session);assert(result.success,'Slot '+i+' failed '+result.errorCode);if(i<5)assert(!result.data.completed,'Early completion');}assert(q.rows.length===6 && Number(quota.rows[1][2])===1 && quota.rows[1][8]==='TOK','Complete batch did not mark USED');}},
- {name:'Existing AI partial session retains source token and missing slot map',run(){const {ctx}=fixture();ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_1')],session);const res=ctx.cneHybridGetSlots_('CNE-123','TOK');assert(res.success&&res.data.length===1&&res.data[0].objectiveId==='OBJ_1','Original objective slot missing');}},
- {name:'Edited partial AI Drafts retain immutable provenance and resume remaining objectives exactly once',run(){
-    const {ctx,q,quota}=fixture();
-    for(let i=1;i<=2;i++)assert(ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_'+i,'TOK',DISTINCT_STEMS[i-1])],session).success,'Failed initial partial '+i);
-    const originalRows=q.rows.slice(1).map(row=>row.slice());
-    const edited=originalRows.map((row,i)=>({id:row[1],question:row[2],options:{A:row[3],B:row[4],C:row[5],D:row[6]},correctOption:row[7],explanation:i===0?'Educator reviewed the IV site assessment and documented supporting clinical rationale.':row[8],authoritativeSource:row[13],questionType:'TEXT',isFinalized:false}));
-    const saved=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:edited},session);
-    assert(saved.success,'Educator edit did not save');
-    for(let i=0;i<2;i++){
-      assert(q.rows[i+1][12]===originalRows[i][12] && q.rows[i+1][12]==='EDUCATOR-1 [AI:TOK]','AI session ownership marker lost');
-      assert(q.rows[i+1][11]===originalRows[i][11] && q.rows[i+1][13]===originalRows[i][13],'AI created timestamp or clinical citation lost');
-    }
-    assert(q.rows[1][8]===edited[0].explanation,'Educator-reviewed edit did not persist');
-    const slots=ctx.cneHybridGetSlots_('CNE-123','TOK');
-    assert(slots.success && slots.data.length===2 && slots.data[0].objectiveId==='OBJ_1' && slots.data[1].objectiveId==='OBJ_2','Previously saved objectives disappeared on edit');
-    assert(Number(quota.rows[1][2])===0,'Editing partial questions consumed AI generation allowance');
-    for(let i=3;i<=5;i++){
-      const resumed=ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_'+i,'TOK',DISTINCT_STEMS[i-1])],session);
-      assert(resumed.success && resumed.data.savedCount===i,'Could not resume missing objective '+i+': '+resumed.errorCode);
-    }
-    assert(q.rows.length===6 && Number(quota.rows[1][2])===1 && quota.rows[1][8]==='TOK','Resumption duplicated a slot or did not commit one quota');
-    const replay=ctx.cneHybridPersistPartial_('CNE-123','TOK',[aiQuestion('OBJ_1','TOK',DISTINCT_STEMS[0])],session);
-    assert((replay.success || replay.errorCode==='INVALID_RESERVATION') && q.rows.length===6 && Number(quota.rows[1][2])===1,'Replayed saved AI slot duplicated rows or consumed quota twice');
-  }},
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
  {name:'Editing imported Question Bank Draft preserves immutable textbook source marker and original author',run(){
     const {ctx,q}=fixture();
     assert(ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001',confirmReview:true},session).success,'Question Bank source import failed');
@@ -668,33 +391,15 @@ const hybridChecks=[
     assert(q.rows[1][12]===original[12] && q.rows[1][12].includes('[QB:REF-001]'),'Imported textbook attribution was overwritten');
     assert(q.rows[1][11]===original[11] && q.rows[1][13]==='Question Bank' && q.rows[1][8]===edited.explanation,'Question Bank source or edit was lost');
   }},
- {name:'Partial recovery does not request fresh PLAN or a new reservation token',run(){assert(gas.includes("['PLANNED','PARTIAL_SUCCESS'].indexOf(current.state)===-1")&&gas.includes('cneHybridRenewReservation_(cneId,reservationToken,session)')&&gas.includes('missingObjectiveIds:phase===\'FINISH\''),'Unsafe second AI reservation or missing-slot recovery');}},
+ 
   {name:'UI supports Question Bank, saved Drafts, partial AI recovery and ten-question cap',run(){
-    for(const term of ['Institutional Question Bank','Save Drafts','partialAiCount','Resume interrupted AI generation','validFinalized.length>10','Question Bank'])
+    for(const term of ['Institutional Question Bank','Save Drafts','partialAiCount','Previous AI generation requires reconciliation','validFinalized.length>10','Question Bank'])
       assert(MODAL.includes(term),'UI missing '+term);
   }},
  {name:'TypeScript API exposes bank search and authorized Draft import',run(){const api=readFileSync(join(ROOT,'src/services/api.ts'),'utf8');assert(TYPES.includes('export interface CNEReferenceBankItem')&&api.includes("'importCNEReferenceQuestion'")&&api.includes("'searchCNEReferenceQuestions'"),'Typed API unavailable');}},
- {name:'Participant-facing Post-Test never displays more than ten finalized questions',run(){assert(gas.includes('if (sanitizedQuestions.length > 10)')&&gas.includes('if (finalizedCount > 10)')&&gas.includes("errorCode:'POST_TEST_MAXIMUM_EXCEEDED'"),'Max ten missing server enforcement');}} ,{name:'Supplementary material rebinds only missing objective evidence to screened active source',run(){
-    const {ctx}=fixture();ctx.passesClinicalRelevanceGate=()=>true;
-    const objective={objectiveId:'OBJ_2',objective:'Assess safe peripheral IV insertion site selection and infection prevention',evidenceId:'OLD-REMOVED'};
-    const evidence=[{indexId:'CURRENT-101',topic:'Peripheral IV cannulation',sectionHeading:'IV insertion site selection infection prevention',clinicalKeywords:'safe insertion assessment infection prevention',chunkText:'Clinical nursing evidence on peripheral IV site selection and infection prevention.'}];
-    const out=ctx.cneHybridRebindStaleBlueprint_([objective],evidence,'IV Cannulation','CNE-123',session);
-    assert(out.length===1&&out[0].evidenceId==='CURRENT-101'&&objective.evidenceId==='OLD-REMOVED','Unapproved or destructive resumption source mutation');
-  }}
- ,{name:'Unrelated supplementary passage cannot replace missing original clinical source',run(){
-    const {ctx}=fixture();ctx.passesClinicalRelevanceGate=()=>true;
-    const original={objectiveId:'OBJ_2',objective:'Assess safe peripheral IV insertion site selection and infection prevention',evidenceId:'OLD-REMOVED'};
-    const unrelated={indexId:'NEW-BUT-UNRELATED',topic:'Dietary management',sectionHeading:'Nutrition',clinicalKeywords:'vitamins fruits breakfast',chunkText:'Eat a balanced diet rich in vegetables.'};
-    const out=ctx.cneHybridRebindStaleBlueprint_([original],[unrelated],'IV Cannulation','CNE-123',session);
-    assert(out[0].evidenceId==='OLD-REMOVED','Clinical evidence was invented from unrelated material');
-  }}
- ,{name:'Previously approved blueprint evidence stays stable across additional-material upload',run(){
-    const {ctx}=fixture();const original={objectiveId:'OBJ_1',objective:'Assess peripheral intravenous catheter insertion site selection',evidenceId:'SOURCE-OLD'};
-    const out=ctx.cneHybridRebindStaleBlueprint_([original],[{indexId:'SOURCE-OLD',chunkText:'Approved original clinical passage'}],'IV Cannulation','CNE-123',session);
-    assert(out[0].evidenceId==='SOURCE-OLD','Original evidence ID was unexpectedly replaced');
-  }}
- ,{name:'Uncertain partial save retains original blueprint for later authoritative status recovery',run(){
-    assert(gas.includes("{state:'UNCERTAIN',message:'The result of saving requires verification.'}")&& !gas.includes("{state:'UNCERTAIN',objectives:[]}"),'Uncertain write erased recoverable objective slots');
+ {name:'Participant-facing Post-Test never displays more than ten finalized questions',run(){assert(gas.includes('if (sanitizedQuestions.length > 10)')&&gas.includes('if (finalizedCount > 10)')&&gas.includes("errorCode:'POST_TEST_MAXIMUM_EXCEEDED'"),'Max ten missing server enforcement');}}
+ ,{name:'Uncertain save retains authoritative reconciliation state',run(){
+    assert(gas.includes("state:'UNCERTAIN',message:'Save requires reconciliation.'")&&gas.includes('cneAiDeleteCompletedJob_'),'Uncertain write must require reconciliation');
   }}
  ,{name:'Image Description is absent from both Question Bank schemas and all MCQ interfaces',run(){
     const {ctx}=fixture();
@@ -981,13 +686,7 @@ check('WardLevel multi-ward selection is synchronized across all session dropdow
   assert.match(dept,/setRows\(\(prev\) => prev\.map\(\(r\) => \(\{ \.\.\.r, area: primary, participatingWards: next \}\)\)\)/);
   assert.ok(dept.split('onChange={handleWardChange}').length >= 3);
 });
-check('Material verification occurs in backend after Generate click, not popup open', () => {
-  assert.doesNotMatch(ai,/void loadMaterialStatus\(\+\+materialRequestRef\.current, cneId\)/);
-  assert.doesNotMatch(ai,/setMaterialChoice\('confirm'\)/);
-  assert.match(ai,/void handleGenerateAi\(\)/);
-  assert.match(ai,/ApiService\.planCNEAiGeneration/);
-  assert.match(gas,/function cneAiMaterialReadiness_\(/);
-});
+
 check('Failure feedback is consistent, short, and retry icon is only displayed after errors', () => {
   assert.match(retry,/Unable to load\. Click refresh to retry\./);
   assert.match(retry,/if \(!error \|\| loading \|\| !onRetry\) return null/);
@@ -1025,10 +724,10 @@ check('CNE progress has six independent cards including Finalize CNE', () => {
   assert.match(progress, /grid-cols-2 sm:grid-cols-3/);
   assert.ok(!progress.includes('of 6 Ready')&&!progress.includes('animate-pulse'));
 });
-check('Initial AI material failure retries only material check, not Gemini generation', () => {
-  assert.match(ai,/retryAction: 'material-check'/);
-  assert.match(ai,/if \(materialOnly\) void loadMaterialStatus\(\)/);
-  assert.match(ai,/Retry Material Check/);
+check('AI failure requires explicit retry and reconciliation, never material check', () => {
+  assert.doesNotMatch(ai,/Retry Material Check/);
+  assert.match(ai,/reconcileUncertainGeneration/);
+  assert.match(ai,/safeToRetry/);
 });
 check('Code.gs is synchronized with TypeScript backend mirror', () => {
   // The mirror prepends an auto-generated TS ignore comment; compare via sync tool independently.
@@ -1479,7 +1178,7 @@ const suites = [
     originalFilename: "verify-security-and-access.js",
     mode: "module",
     expectedChecks: 30,
-    sha256: "7863d2f0e603101a3442478e1fc14675641bef652c202253bab14217f803f689",
+    sha256: "1440eb4a6ee5422816e6c03a295e848ce24f7ff193a4eb810940ae8d63462a98",
     source: `/**
  * Security & Access Verification Suite
  *
@@ -2137,7 +1836,7 @@ runTest('Completed CNE edits and participant corrections require Admin; material
   // 3. Learning material mutations locked
   const refMatSection = codeGs.substring(
     codeGs.indexOf('function handleSaveReferenceMaterial'),
-    codeGs.indexOf('function cneMaterialIndexSheet_')
+    codeGs.indexOf('function cneRootDriveChildFolder_')
   );
   assert.ok(
     refMatSection.includes("normalizeCNEStatus(record.status) === 'Completed'") &&
@@ -4318,8 +4017,8 @@ console.log('========================================================\\n');
     name: "PDF Resources & Evidence Indexing",
     originalFilename: "verify-pdf-resources-and-indexing.js",
     mode: "module",
-    expectedChecks: 17,
-    sha256: "ef7892aba4b5c1c45ecf718bd60ea99701668f74b943ef33d84f91cd0f1b060a",
+    expectedChecks: 9,
+    sha256: "54a8b4de8d2ca1b3fd4785c652013e91bc290760ac9e57568c7757682c2e0f01",
     source: `/**
  * PDF Learning Resources, Reference Library & Indexing Verification Suite
  *
@@ -4449,42 +4148,7 @@ runTest('PDF signature verification accepts valid PDF and rejects fake/spoofed o
   assert.strictEqual(validatePdfHeader(fakePng).errorCode, 'INVALID_FILE_CONTENT');
 });
 
-runTest('PDF stream text extraction correctly extracts text operands', () => {
-  // Simple PDF text stream parser simulation
-  function parsePdfStreamText(streamText) {
-    const textPieces = [];
-    const tjRegex = /\\(([^)]*)\\)\\s*Tj/g;
-    let m;
-    while ((m = tjRegex.exec(streamText)) !== null) {
-      textPieces.push(m[1]);
-    }
-    const tjArrayRegex = /\\[([^\\]]*)\\]\\s*TJ/g;
-    while ((m = tjArrayRegex.exec(streamText)) !== null) {
-      const inner = m[1];
-      const partRegex = /\\(([^)]*)\\)/g;
-      let p;
-      while ((p = partRegex.exec(inner)) !== null) {
-        textPieces.push(p[1]);
-      }
-    }
-    return textPieces.join(' ').replace(/\\\\([()\\\\])/g, '$1').trim();
-  }
 
-  const sampleStream = \`
-    BT
-    /F1 12 Tf
-    72 712 Td
-    (Peripheral Intravenous Catheterization Procedure) Tj
-    0 -14 Td
-    [(Ensure ) -20 (aseptic ) -20 (technique ) -20 (and ) -20 (vein ) -20 (flashback.)] TJ
-    ET
-  \`;
-
-  const extracted = parsePdfStreamText(sampleStream);
-  assert.ok(extracted.includes('Peripheral Intravenous Catheterization Procedure'));
-  assert.ok(extracted.includes('Ensure'));
-  assert.ok(extracted.includes('flashback'));
-});
 
 // =============================================================================
 // 4. Nursing Reference Library Policy
@@ -4496,7 +4160,7 @@ runTest('Nursing Reference Library is strictly Admin-managed and requires PDF fo
   assert.ok(!fs.existsSync('src/components/cne/LibraryIndexManagementPage.tsx'), 'Retired management page is still present');
   assert.ok(!app.includes('LibraryIndexManagementPage') && !toolbar.includes('admin-library-index-management'), 'Old management route restored');
   assert.ok(!api.includes('getNursingReferenceLibraryHealth('), 'Obsolete library index health API restored');
-  assert.ok(codeGs.includes('function handleReindexLearningResource('), 'Material-specific retry must remain');
+  assert.ok(!codeGs.includes('function handleReindexLearningResource('), 'Retired material retry must be absent');
   assert.ok(learningResPageTs.includes("const isAdmin = user?.role === 'ADMIN';"), 'Learning Resources admin access guard missing');
 });
 
@@ -4545,7 +4209,7 @@ runTest('Educational resources are readable by all authenticated employees witho
 
   const downloadLrSection = codeGs.substring(
     codeGs.indexOf('function handleDownloadLearningResource('),
-    codeGs.indexOf('function extractLearningResourceContentCore(')
+    codeGs.indexOf('function deleteReferenceLibraryResource(')
   );
   assert.ok(
     downloadLrSection.includes("if (!session || !session.employeeId)") &&
@@ -4592,249 +4256,43 @@ runTest('Educational resources are readable by all authenticated employees witho
 
   assert.ok(!learningResPageTs.includes('setConfirmReindex'),
     'Retired index-management controls must not be reintroduced into Learning Resources');
-  assert.ok(codeGs.includes('function handleReindexLearningResource('),
-    'The current uploaded CNE material must remain reindexable');
+  assert.ok(!codeGs.includes('function handleReindexLearningResource('),
+    'The retired indexing endpoint must be absent');
 });
 
-runTest('Office conversion uses structured Docs/Slides without unsafe ZIP parsers; PDF OCR remains', () => {
-  // Office extraction functions must NOT exist
-  assert.ok(!codeGs.includes('function extractTextFromDocx('), 'extractTextFromDocx must be removed from Code.gs');
-  assert.ok(!codeGs.includes('function extractTextFromPptx('), 'extractTextFromPptx must be removed from Code.gs');
-  assert.ok(!codeGs.includes('function extractTextFromPpt('), 'extractTextFromPpt must be removed from Code.gs');
-  assert.ok(!codeGs.includes('function parseWordDocumentXml('), 'parseWordDocumentXml must be removed from Code.gs');
-  assert.ok(!codeGs.includes('function parsePptxSlideXml('), 'parsePptxSlideXml must be removed from Code.gs');
-  assert.ok(!codeGs.includes('function validateOfficeOpenXmlStructure('), 'validateOfficeOpenXmlStructure must be removed from Code.gs');
-  assert.ok(!codeGs.includes('function getZipArchiveEntryNames('), 'getZipArchiveEntryNames must be removed from Code.gs');
 
-  assert.ok(codeGs.includes('function cneConvertOfficeMaterial_(') && codeGs.includes('function cneExtractOfficeMaterial_('),
-    'Office conversion and structured text extraction must exist');
-  assert.ok(codeGs.includes('function cneMaterialDocText_(') && codeGs.includes('function cneMaterialSlideText_('),
-    'Office text and table structure must be retained');
-  // The existing PDF extractor remains, including OCR fallback.
-  assert.ok(codeGs.includes('function extractTextFromPdf('), 'PDF engine must still exist');
-  assert.ok(codeGs.includes('extractTextFromPdf(blob)'), 'extractTextFromPdf must be called for text extraction');
-
-  // Both CNE learning material extraction and Reference Library extraction must use extractTextFromPdf
-  const cneExtractionMatch = codeGs.includes('rawExtracted=extractTextFromPdf(blob)');
-  assert.ok(cneExtractionMatch, 'CNE learning material extraction must use extractTextFromPdf');
-  assert.ok(!codeGs.includes('function extractReferenceLibraryBlob('), 'Retired Library extraction must not be reintegrated');
-});
 
 runTest('Retired library upload and extraction impose no extra indexed-data processing', () => {
   assert.ok(!codeGs.includes('function uploadNursingReferenceResource('), 'Library upload handler must be retired');
   assert.ok(!codeGs.includes('function indexReferenceLibraryResource('), 'Library index handler must be retired');
-  assert.ok(codeGs.includes('function indexLearningResourceContent('), 'CNE material indexing must continue');
+  assert.ok(!codeGs.includes('function indexLearningResourceContent('), 'CNE material indexing must be absent');
   assert.ok(codeGs.includes('var MAX_CNE_LEARNING_MATERIAL_BYTES = 5 * 1024 * 1024'), 'CNE material 5 MB safeguard must be shared by upload and extraction');
 });
 
-runTest('Scanned PDFs use automatic OCR fallback and fail closed if OCR is unavailable', () => {
-  assert.ok(codeGs.includes('function cneExtractPdfWithDriveOcr_('), 'OCR fallback helper must exist');
-  assert.ok(codeGs.includes("'OCR_UNAVAILABLE'") && codeGs.includes("'OCR_INSUFFICIENT'"), 'OCR must distinguish access and quality failures');
-  assert.ok(codeGs.includes('cneMaterialTextReadable_(rawExtracted,16)'), 'Corrupt extracted text must trigger OCR');
-  assert.ok(codeGs.includes("mimeType:'application/vnd.google-apps.document'"), 'OCR must convert to an ephemeral Google Doc');
-});
 
-runTest('OCR converted Doc is cleaned up and content quality is checked before SUCCESS', () => {
-  assert.ok(codeGs.includes('DriveApp.getFileById(temporaryId).setTrashed(true)'), 'Temporary OCR Doc must be trashed');
-  assert.ok(codeGs.includes('cneMaterialEvidenceQuality_(chunks)') && codeGs.includes('cneMaterialTeachingPassage_(text,heading)'), 'AI readiness must reject non-teaching or corrupt index text');
-  assert.ok(codeGs.includes("'INDEX_QUALITY_FAILED'"), 'Existing legacy false-SUCCESS index must be rejected');
-  assert.ok(codeGs.includes('if(forIndex && cleanText.length>250000)'), 'Whole-document index must reject oversized PDFs instead of head/tail truncation');
-});
+
+
 
 // =============================================================================
 // 5. Deterministic Chunking & Indexing Schema (Phase 4A)
 // =============================================================================
-runTest('Only Material_Index is required and header aliases remain disabled', () => {
-  assert.ok(codeGs.includes("'Material_Index': ["), 'Material_Index must be registered in CNE_SHEET_HEADERS');
-  assert.ok(!codeGs.includes("'Library_Index': ["), 'Deleted Library_Index must not be in the schema');
-  assert.ok(!codeGs.includes("getSheetByName('Library_Index')"), 'No backend operation may read the removed index');
-
-  const requiredHeaders = [
-    'Index_ID',
-    'CNE_ID',
-    'Drive_File_ID',
-    'Resource_Title',
-    'Topic',
-    'Section_Heading',
-    'Chunk_Index',
-    'Chunk_Text',
-    'Clinical_Keywords',
-    'Extraction_Status',
-    'Updated_At'
-  ];
-
-  for (const h of requiredHeaders) {
-    assert.ok(codeGs.includes(\`'\${h}'\`), \`Header '\${h}' must be present in Code.gs\`);
-  }
-
-  assert.ok(!codeGs.includes('cneIndexProjectRows_'), 'Unused dual-index projection must remain retired');
-  assert.ok(codeGs.includes('var CNE_HEADER_ALIASES = {};'), 'Legacy sheet header aliases must be absent after migration');
+runTest('Material storage schema has no index tabs and header aliases remain disabled', () => {
+  assert.ok(!codeGs.includes('Material_Index') && !codeGs.includes("'Library_Index': ["));
+  assert.ok(!codeGs.includes("getSheetByName('Library_Index')"));
+  assert.ok(codeGs.includes("'Material_List': ['CNE_ID', 'Topic', 'Reference_Text_Clinical_Guides', 'Updated_At', 'Updated_By', 'Drive_File_ID', 'File_Name', 'File_Type', 'Resource_Person_Name', 'File_Size']"));
+  assert.ok(codeGs.includes('var CNE_HEADER_ALIASES = {};'));
 });
 
-runTest('Deterministic text chunking respects 1,000-1,500 character boundaries and word limits', () => {
-  function splitTextIntoWindows(text, targetSize, overlap) {
-    const result = [];
-    if (!text) return result;
-    if (text.length <= targetSize) {
-      result.push(text);
-      return result;
-    }
-    let pos = 0;
-    while (pos < text.length) {
-      const end = pos + targetSize;
-      if (end >= text.length) {
-        const remaining = text.substring(pos).trim();
-        if (remaining) result.push(remaining);
-        break;
-      }
-      let breakPos = -1;
-      const searchStart = pos + Math.floor(targetSize * 0.7);
-      const searchEnd = Math.min(pos + targetSize + 150, text.length);
-      const searchSlice = text.substring(searchStart, searchEnd);
 
-      const pIdx = searchSlice.lastIndexOf('\\n\\n');
-      if (pIdx !== -1) {
-        breakPos = searchStart + pIdx + 2;
-      } else {
-        const sMatch = searchSlice.match(/[\\.\\?!]\\s+/g);
-        if (sMatch) {
-          const lastS = searchSlice.lastIndexOf(sMatch[sMatch.length - 1]);
-          if (lastS !== -1) {
-            breakPos = searchStart + lastS + sMatch[sMatch.length - 1].length;
-          }
-        }
-      }
-      if (breakPos === -1) {
-        const spaceIdx = searchSlice.lastIndexOf(' ');
-        breakPos = spaceIdx !== -1 ? (searchStart + spaceIdx + 1) : end;
-      }
-      const chunk = text.substring(pos, breakPos).trim();
-      if (chunk) result.push(chunk);
-      pos = Math.max(pos + 1, breakPos - overlap);
-    }
-    return result;
-  }
 
-  let text = 'Clinical nursing procedure guideline. ';
-  for (let i = 0; i < 100; i++) {
-    text += \`Step \${i + 1}: Check vital signs, administer prescribed medication, and monitor patient response. \`;
-  }
 
-  const windows = splitTextIntoWindows(text, 1200, 150);
-  assert.ok(windows.length > 2, 'Long text should produce multiple windows');
-
-  for (let i = 0; i < windows.length; i++) {
-    const w = windows[i];
-    assert.ok(w.length <= 1500, \`Window exceeds max boundary: \${w.length}\`);
-    assert.ok(!w.startsWith(' '), 'Window should not begin with leading whitespace');
-    assert.ok(!w.endsWith(' '), 'Window should not end with trailing whitespace');
-  }
-});
-
-runTest('Replacement and duplicate handling selectively manage index rows without clearContents()', () => {
-  // Ensure NO clearContents calls
-  assert.ok(!codeGs.includes('clearContents()'), 'Code.gs must have ZERO clearContents() calls');
-  assert.ok(!backendGs.includes('clearContents()'), 'backend wrapper must have ZERO clearContents() calls');
-
-  // Surgical bottom-up deletion logic check
-  assert.ok(
-    codeGs.includes('deleteSheetRowsByIndices') || codeGs.includes('cleanUpIndexRowsForCNE'),
-    'Code.gs must implement surgical index row cleanup'
-  );
-});
 
 // =============================================================================
 // 6. Clinical Relevance Retrieval Gate & Procedural Taxonomy (Phase 4D.1)
 // =============================================================================
-runTest('passesClinicalRelevanceGate and CLINICAL_PROCEDURAL_TAXONOMY are present in Code.gs', () => {
-  assert.ok(
-    codeGs.includes('function passesClinicalRelevanceGate('),
-    'passesClinicalRelevanceGate must be defined in Code.gs'
-  );
-  assert.ok(
-    codeGs.includes('CLINICAL_PROCEDURAL_TAXONOMY'),
-    'CLINICAL_PROCEDURAL_TAXONOMY must exist in Code.gs'
-  );
-  assert.ok(codeGs.includes('cneAiTopicBoundEvidence_(cleanTopic, uc)'),
-    'Uploaded CNE material must pass the clinical topic relevance gate');
-});
 
-runTest('Clinical relevance gate filters generic terms and prevents cross-procedural contamination', () => {
-  // Extract taxonomy and gate function from Code.gs
-  const taxonomyMatch = codeGs.match(/var CLINICAL_PROCEDURAL_TAXONOMY = (\\[[\\s\\S]*?\\n\\]);/);
-  assert.ok(taxonomyMatch, 'Could not extract CLINICAL_PROCEDURAL_TAXONOMY from Code.gs');
-  const CLINICAL_PROCEDURAL_TAXONOMY = eval(taxonomyMatch[1]);
 
-  const gateStart = codeGs.indexOf('function passesClinicalRelevanceGate(');
-  const gateEnd = codeGs.indexOf('function retrieveCNETopicEvidence(');
-  assert.ok(gateStart !== -1 && gateEnd !== -1, 'Could not locate gate function boundaries');
-  const gateCode = codeGs.substring(gateStart, gateEnd);
 
-  const passesClinicalRelevanceGate = new Function('CLINICAL_PROCEDURAL_TAXONOMY', \`
-    \${gateCode}
-    return passesClinicalRelevanceGate;
-  \`)(CLINICAL_PROCEDURAL_TAXONOMY);
-
-  // 1. Generic clinical vocabulary alone must FAIL
-  const genericChunk = {
-    resourceTitle: 'General Clinical Nursing Procedures',
-    topic: 'Clinical Skills',
-    sectionHeading: 'General Patient Care Guidelines',
-    clinicalKeywords: 'catheter, sterile, dressing, patient, care, nursing, procedure, infusion, monitoring, access, insertion',
-    chunkText: 'The nurse should adhere to standard sterile technique when performing nursing care and procedures. Proper access and site selection ensures optimal patient management and infusion monitoring.'
-  };
-
-  assert.strictEqual(
-    passesClinicalRelevanceGate('IV Cannulation', genericChunk),
-    false,
-    'Generic clinical terms alone must NOT qualify for IV Cannulation'
-  );
-  assert.strictEqual(
-    passesClinicalRelevanceGate('Foley Catheterization', genericChunk),
-    false,
-    'Generic clinical terms alone must NOT qualify for Foley Catheterization'
-  );
-
-  // 2. Cross-procedural contamination: Foley chunk must NOT qualify for IV Cannulation
-  const foleyChunk = {
-    resourceTitle: 'Nursing Skills Handbook',
-    topic: 'Urinary Catheterization',
-    sectionHeading: 'Foley Catheter Insertion Technique and Balloon Inflation',
-    clinicalKeywords: 'foley catheter, urinary retention, bladder, sterile field, retention balloon, drainage bag, sterile water',
-    chunkText: 'Insert the Foley catheter into the urinary meatus until urine flashback is noted in the tubing. Inflate the retention balloon with 10 mL of sterile water and connect to the gravity drainage bag.'
-  };
-
-  assert.strictEqual(
-    passesClinicalRelevanceGate('IV Cannulation', foleyChunk),
-    false,
-    'Foley catheter chunk must NOT qualify for IV Cannulation'
-  );
-  assert.strictEqual(
-    passesClinicalRelevanceGate('Foley Catheterization', foleyChunk),
-    true,
-    'Foley catheter chunk MUST qualify for Foley Catheterization'
-  );
-
-  // 3. Genuine IV Cannulation chunk
-  const ivChunk = {
-    resourceTitle: 'Clinical Nursing Practice',
-    topic: 'Vascular Access',
-    sectionHeading: 'Peripheral IV Cannulation and Vein Selection',
-    clinicalKeywords: 'iv cannulation, peripheral iv, venipuncture, tourniquet, vein, flashback, cannula gauge, catheter stabilization',
-    chunkText: 'Apply the tourniquet 10-15 cm above the intended venipuncture site. Palpate the vein, clean with chlorhexidine, insert the IV cannula at a 15 to 30-degree angle until blood flashback appears in the chamber, then advance the catheter into the vein.'
-  };
-
-  assert.strictEqual(
-    passesClinicalRelevanceGate('IV Cannulation', ivChunk),
-    true,
-    'Genuine IV Cannulation chunk MUST qualify for IV Cannulation query'
-  );
-  assert.strictEqual(
-    passesClinicalRelevanceGate('Foley Catheterization', ivChunk),
-    false,
-    'IV Cannulation chunk must NOT qualify for Foley Catheterization query'
-  );
-});
 
 console.log('\\n========================================================');
 console.log(\`Passed: \${passedTests}/\${totalTests}\`);
@@ -4851,7 +4309,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "2c12d98d208e5d1cbe62872dc5bfba68238cb2615d24b71d3099dd6def125ee6",
+    sha256: "31322b014573a4ce44b94cb53954d3944e6bc758b67a1ff6b280bf0fa4e5ecb7",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -5289,9 +4747,9 @@ runTest('Gemini architecture (Apps Script caller, Script Properties, no client s
   assert.ok(codeGs.includes("function handleReserveAiQuota("), "Internal handleReserveAiQuota helper must remain intact");
   assert.ok(codeGs.includes("function handleCommitAiQuota("), "Internal handleCommitAiQuota helper must remain intact");
   assert.ok(codeGs.includes("function handleReleaseAiQuota("), "Internal handleReleaseAiQuota helper must remain intact");
-  assert.ok(codeGs.includes("function handleValidateAiQuotaReservation("), "Internal handleValidateAiQuotaReservation helper must remain intact");
-  assert.ok(codeGs.includes("function generateAiQuestionsInternal("), "Internal generateAiQuestionsInternal helper must exist");
-  assert.ok(codeGs.includes("function handleGenerateCNEQuestions("), "handleGenerateCNEQuestions must exist");
+  assert.ok(codeGs.includes("function handleReserveAiQuota("), "Authoritative quota reservation must remain intact");
+  assert.ok(codeGs.includes("function cneTopic35Provider_("), "Topic generation provider must exist");
+  assert.ok(codeGs.includes("function handleGenerateCNETopicQuestions_("), "Topic generation handler must exist");
 
   // 4. Frontend does not call /api/ai/generate-questions
   const frontendFiles = getFilesRecursively('src');
@@ -5380,8 +4838,8 @@ runTest('CNE multi-format upload and Reference Library PDF-only policy', () => {
   assert.ok(uploadLearningResourceSection.includes('cneMaterialMimeForExt_(ext)') &&
     uploadLearningResourceSection.includes('cneMaterialBytesMatchExt_(decoded,ext)'),
     "CNE upload must validate supported extensions, MIME and actual document signatures");
-  assert.ok(codeGs.includes('function cneMaterialSlideText_(') && codeGs.includes('function cneMaterialDocText_('),
-    'Structured Office extraction must remain available');
+  assert.ok(!codeGs.includes('function cneMaterialSlideText_(') && !codeGs.includes('function cneMaterialDocText_('),
+    'Retired Office extraction must remain absent');
 
   // Reference Library: PDF only, Admin-only management
   assert.ok(
@@ -5396,7 +4854,7 @@ runTest('CNE multi-format upload and Reference Library PDF-only policy', () => {
   // CNE-only material indexing; legacy reference library ingestion is retired.
   assert.ok(!codeGs.includes('function indexReferenceLibraryResource('), 'Legacy book indexing must be removed');
   assert.ok(!codeGs.includes("case 'indexNursingReferenceResource':"), 'Legacy library index endpoint must be removed');
-  assert.ok(codeGs.includes('function indexLearningResourceContent(') && codeGs.includes('Material_Index'), 'CNE material indexing must remain');
+  assert.ok(!codeGs.includes('function indexLearningResourceContent(') && !codeGs.includes('Material_Index'), 'CNE material indexing must remain retired');
 
   // Confirm no shared global constant inadvertently applies 3 MB to the reference library
   assert.ok(
@@ -6057,7 +5515,7 @@ runTest('Coordinator Desk and Quick Links use Google Sheet storage, not Script P
   assert.ok(
     codeGs.includes('function getDefaultQuickLinks_()') &&
     codeGs.includes("writeQuickLinkRow_(sheet, seedLinks[i], i + 1, 'SYSTEM_DEFAULT')") &&
-    codeGs.includes("cneAppendHeaderRows_(sheet,CNE_SHEET_HEADERS[\'Portal_Content\']"),
+    codeGs.includes("cneAppendHeaderRows_(sheet,CNE_SHEET_HEADERS['Portal_Content']"),
     'Missing content must seed from built-in defaults, not legacy configuration'
   );
   assert.ok(
@@ -9269,8 +8727,8 @@ console.log('========================================================\\n');
     name: "CNE Read Performance Regression",
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
-    expectedChecks: 40,
-    sha256: "32d4976f46f97454cc3fad4fe338b5b6c2ba41b3b117d1ac370ae78b83e42304",
+    expectedChecks: 28,
+    sha256: "c30f220857e0eb124a88d8289a4bbb3b7fa2a9006870c5d9f271a9c5da5d9875",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -10790,206 +10248,38 @@ runTest('Manual attendance cannot create duplicate confirmed attendees', () => {
 
 // AI Question Generation reliability tests: expand existing performance suite only.
 runTest('AI generation uses exactly one quota-commit persistence path, not a second save', () => {
-  const start = codeGsSource.indexOf('function handleGenerateCNEQuestions(');
+  const start = codeGsSource.indexOf('function handleGenerateCNETopicQuestions_(');
   const end = codeGsSource.indexOf('function normalizeCneId(', start);
   const generation = codeGsSource.substring(start, end);
   assert.ok(generation.includes('handleCommitAiQuota({'));
   assert.ok(!generation.includes('handleSaveCNEQuestions({'), 'Duplicate independent save must not return');
-  assert.ok(generation.includes('if (!commitRes || !commitRes.success)'));
+  assert.ok(generation.includes('if(!committed||!committed.success)') && generation.includes("state:'UNCERTAIN'"));
   assert.ok(codeGsSource.includes("isFinalized: 'NO'"), 'AI questions must remain Draft');
 });
 
-runTest('BLS relevance requires the question stem to test paediatric resuscitation', () => {
-  const env = createFreshTestEnvironment();
-  const topic = 'Paediatric Basic Life Support';
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'When preparing a paediatric child for IV cannulation?',explanation:'Follow child CPR clinical guidelines.'}),true,'CPR word in rationale must not rescue IV cannulation');
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'What topical anaesthetic is used for IV insertion in a child after CPR?',explanation:'Good child CPR care.'}),true,'CPR word in stem must not rescue a question testing IV insertion');
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'Managing grief for a child after CPR during the end-of-life phase?',explanation:'Palliative care.'}),true);
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'Which IV cannula should the nurse select for paediatric vascular access?',explanation:'Paediatric resuscitation includes CPR.'}),true);
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'What should the nurse do for a paediatric patient?',explanation:'Provide rescue breaths and CPR.'}),true,'A generic age-only stem must fail');
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'What is the child CPR chest compression procedure?',explanation:'Follow resuscitation response.'}),false);
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_(topic,{question:'An unresponsive 4-year-old is not breathing. What immediate resuscitation step is indicated?',explanation:'Check breathing and prepare CPR.'}),false);
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_('Wound Dressing',{question:'How should peripheral IV cannulation be performed?',explanation:'Wound dressing reduces infection.'}),true,'Rationale must not rescue an unrelated non-BLS question');
-  assert.strictEqual(env.sandbox.cneAiTopicMismatch_('Wound Dressing',{question:'When should a wound dressing be changed?',explanation:'Follow asepsis.'}),false);
-});
 
-runTest('AI source excerpt must exist in the cited section and support the clinical answer', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const topic = 'Paediatric Basic Life Support';
-  const section = 'Infant Resuscitation';
-  const title = 'Local Paediatric BLS Handbook';
-  const excerpt = 'For an infant in cardiac arrest, begin chest compressions immediately and ensure effective rescue breathing.';
-  const chunks = [{resourceTitle:title,sectionHeading:section,chunkText:'Section 3. '+excerpt+' Call the emergency team.'}, {resourceTitle:title,sectionHeading:'Vascular Access',chunkText:'Peripheral intravenous cannulation uses topical anaesthetics and a correctly fitted tourniquet.'}];
-  assert.strictEqual(check(topic,title+' - '+section,excerpt,'Begin chest compressions','Infant cardiac arrest requires chest compressions.', '',chunks),true,'Exact quote in cited BLS section supports the answer');
-  assert.strictEqual(check(topic,title+' - '+section,'CPR should be done correctly and successfully when preparing for emergencies.','Begin chest compressions','Infant cardiac arrest requires chest compressions.','',chunks),false,'Fabricated quotation rejected');
-  assert.strictEqual(check(topic,title+' - Vascular Access',excerpt,'Begin chest compressions','Infant cardiac arrest requires chest compressions.','',chunks),false,'Correct quote under wrong claimed section rejected');
-  assert.strictEqual(check(topic,title,excerpt,'Begin chest compressions','Infant cardiac arrest requires chest compressions.','',chunks),false,'Section-less source attribution rejected');
-  assert.strictEqual(check(topic,title+' - '+section,excerpt,'Apply topical anaesthetic','Lidocaine cream before IV cannulation.', '',chunks),false,'BLS excerpt cannot support an IV answer merely through a real citation');
-  assert.strictEqual(check(topic,'Verified CNE Session: '+topic,excerpt,'Begin chest compressions','Perform infant chest compressions.','Intro '+excerpt+' End of session notes.',[]),true,'Actual uploaded CNE material may support a quote');
-  assert.strictEqual(check(topic,'Unverified Guideline / Verified CNE Session: '+topic,excerpt,'Begin chest compressions','Perform infant chest compressions.','Intro '+excerpt+' End of session notes.',[]),false,'Fake guideline prefixed to session citation is rejected');
-  assert.strictEqual(check(topic,'Verified CNE Session: '+topic,'Unrelated quoted passage describing intravenous cannulation and topical anaesthesia.','Begin chest compressions','Infant chest compressions.','Intro '+excerpt+' End of session notes.',[]),false,'CNE-title citation alone is insufficient');
-});
 
-runTest('Clinical contradiction gate rejects answer instructions that reverse cited evidence', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const topic = 'Paediatric Basic Life Support';
-  const section = 'Child CPR';
-  const title = 'Local Paediatric BLS Handbook';
-  const citation = title + ' - ' + section;
-  const passage = 'For a child in cardiac arrest, begin CPR immediately and provide chest compressions without delay.';
-  const snippets = [{resourceTitle:title,sectionHeading:section,chunkText:passage}];
-  assert.strictEqual(check(topic,citation,passage,'Begin CPR immediately','Cardiac arrest requires CPR and prompt chest compressions.','',snippets),true);
-  assert.strictEqual(check(topic,citation,passage,'Do not begin CPR even during cardiac arrest','Cardiac arrest does not need chest compressions.','',snippets),false,'Direct reversal must fail despite overlapping CPR vocabulary');
-  assert.strictEqual(check(topic,citation,passage,'Begin CPR immediately','Do not begin CPR in a child with cardiac arrest.','',snippets),false,'Contradiction in rationale must also fail');
-  const suctionQuote = 'For terminal secretions, do not perform routine deep endotracheal suctioning because it may cause distress.';
-  const suctionEvidence = [{resourceTitle:'Palliative Nursing Manual',sectionHeading:'Terminal Secretions',chunkText:suctionQuote}];
-  assert.strictEqual(check('Terminal Secretions','Palliative Nursing Manual - Terminal Secretions',suctionQuote,'Perform routine deep endotracheal suctioning','The guideline says suctioning may be used.','',suctionEvidence),false,'Reversal of explicit suction prohibition must fail');
-  assert.strictEqual(check('Terminal Secretions','Palliative Nursing Manual - Terminal Secretions',suctionQuote,'Do not perform routine deep endotracheal suctioning','Deep suctioning may cause distress.','',suctionEvidence),true,'A correctly worded prohibition remains valid');
-});
 
-runTest('Clinical polarity keeps do-not-delay CPR positive and screens conflicting compression ratios', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const topic = 'Paediatric Basic Life Support';
-  const citation = 'Verified CNE Session: ' + topic;
-  const passage = 'Do not delay CPR when a child is in cardiac arrest; initiate chest compressions immediately.';
-  const material = 'Section: Resuscitation. ' + passage + ' End of topic.';
-  assert.strictEqual(check(topic,citation,passage,'Begin CPR immediately','Resuscitation requires immediate CPR and chest compressions.',material,[]),true,'Do not delay CPR is a positive resuscitation instruction');
-  assert.strictEqual(check(topic,citation,passage,'Do not begin CPR','CPR should be withheld in arrest.',material,[]),false,'Double-negation instructions cannot be reversed');
-  const otherAction = 'Do not delay activating the emergency response team, begin CPR immediately for the unresponsive child.';
-  const otherMaterial = 'Resuscitation teaching excerpt. ' + otherAction + ' End.';
-  assert.strictEqual(check(topic,citation,otherAction,'Begin CPR immediately','Emergency team activation and CPR must not be delayed.',otherMaterial,[]),true,'Negation of one action must not reverse the distinct CPR instruction');
-  const breathingState = 'For a child who is not breathing, begin CPR immediately and deliver chest compressions.';
-  const breathingMaterial = 'Clinical protocol. ' + breathingState + ' End.';
-  assert.strictEqual(check(topic,citation,breathingState,'Begin CPR immediately','The child is not breathing so CPR and chest compressions are needed.',breathingMaterial,[]),true,'Not breathing describes the clinical state, not a CPR prohibition');
-  const ratioQuote = 'For the single rescuer resuscitation scenario, perform child CPR using a chest compression to ventilation ratio of 30:2.';
-  const ratioMaterial = 'Practice guideline. ' + ratioQuote + ' End.';
-  assert.strictEqual(check(topic,citation,ratioQuote,'Use a 15:2 compression to ventilation ratio','For child CPR use the 15:2 ratio.',ratioMaterial,[]),false,'Contradictory compression ratio must fail');
-  assert.strictEqual(check(topic,citation,ratioQuote,'Use a 30:2 compression to ventilation ratio','For child CPR use a 30:2 ratio.',ratioMaterial,[]),true,'Matching ratio remains valid');
-});
 
-runTest('Clinical quantity evidence rejects mismatched medication, oxygen and compression values', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const med = 'Medication Administration';
-  const medSource = 'Verified CNE Session: ' + med;
-  const morphine = 'Administer intravenous morphine 2 mg slowly for postoperative pain as directed by the prescribing physician.';
-  assert.strictEqual(check(med,medSource,morphine,'Administer morphine 2 mg intravenously','Use morphine 2 mg for postoperative pain.',morphine,[]),true);
-  assert.strictEqual(check(med,medSource,morphine,'Administer morphine 20 mg intravenously','Use morphine 20 mg for postoperative pain.',morphine,[]),false,'10-fold overdose cannot pass keyword overlap');
-  assert.strictEqual(check(med,medSource,morphine,'Administer morphine 2 g intravenously','Use morphine 2 g for postoperative pain.',morphine,[]),false,'Same number with different units cannot pass');
-  const oxygen = 'Provide oxygen via nasal cannula at 2 litres per minute and reassess oxygen saturation.';
-  assert.strictEqual(check(med,medSource,oxygen,'Provide oxygen at 20 litres per minute','Reassess oxygen saturation.',oxygen,[]),false,'Unsupported oxygen flow must fail');
-  const bls = 'Paediatric Basic Life Support';
-  const blsSource = 'Verified CNE Session: ' + bls;
-  const compressions = 'Begin child chest compressions at a rate of 100 to 120 per minute during cardiac arrest.';
-  assert.strictEqual(check(bls,blsSource,compressions,'Begin child chest compressions at 40 per minute','Child chest compressions during cardiac arrest.',compressions,[]),false,'Unsupported compression rate must fail');
-  assert.strictEqual(check(bls,blsSource,compressions,'Begin child chest compressions at 120 per minute','Child chest compressions at 120 per minute during cardiac arrest.',compressions,[]),true,'Exact evidenced upper-bound rate allowed');
-});
 
-runTest('Clinical evidence qualifiers reject contrary indications, sequence and speed', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const topic = 'Medication Administration';
-  const source = 'Verified CNE Session: ' + topic;
-  const oxygen = 'Administer oxygen only when the patient has confirmed hypoxaemia and assess oxygen saturation frequently.';
-  assert.strictEqual(check(topic,source,oxygen,'Administer oxygen to every patient regardless of oxygen saturation','Provide oxygen and assess saturation.',oxygen,[]),false,'Only when cannot imply regardless of condition');
-  const morphine = 'Administer morphine slowly by intravenous injection after checking the medical order.';
-  assert.strictEqual(check(topic,source,morphine,'Administer morphine rapidly by intravenous injection','Check the medical order.',morphine,[]),false,'Slowly cannot imply rapidly');
-  assert.strictEqual(check(topic,source,morphine,'Administer morphine slowly after checking the medical order','Follow medication administration order.',morphine,[]),true,'Correct administration and sequence supported');
-  assert.strictEqual(check(topic,source,morphine,'Administer morphine without checking the medical order','The medical order can be skipped.',morphine,[]),false,'Source prerequisite cannot be omitted');
-});
 
-runTest('Clinical quantities bind to the correct treatment within mixed-source excerpts', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const topic = 'Medication Administration';
-  const source = 'Verified CNE Session: ' + topic;
-  const mixed = 'For postoperative pain, administer morphine 2 mg intravenously and give naloxone 20 mg if prescribed for specific circumstances.';
-  assert.strictEqual(check(topic,source,mixed,'Administer morphine 20 mg intravenously','Morphine 20 mg relieves postoperative pain.',mixed,[]),false,'Naloxone dose must never justify morphine dose');
-  assert.strictEqual(check(topic,source,mixed,'Give naloxone 20 mg','Naloxone 20 mg if specifically prescribed.',mixed,[]),true,'Correctly bound naloxone dose remains supported');
-  assert.strictEqual(check(topic,source,mixed,'Administer morphine 2 mg intravenously','Morphine 2 mg for postoperative pain.',mixed,[]),true,'Correctly bound morphine dose remains supported');
-  const oxygen = 'Provide oxygen at 2 L/min via nasal cannula; give intravenous fluids at 20 L/min in the separate exercise.';
-  assert.strictEqual(check(topic,source,oxygen,'Provide oxygen at 20 L/min','Oxygen delivered by nasal cannula.',oxygen,[]),false,'Unrelated fluid flow must not support oxygen flow');
-});
 
-runTest('Clinical prerequisite sequence reversal is rejected', () => {
-  const env = createFreshTestEnvironment();
-  const check = env.sandbox.cneAiEvidenceSupported_;
-  const topic = 'Medication Administration';
-  const source = 'Verified CNE Session: ' + topic;
-  const excerpt = 'Administer morphine 2 mg only after checking the medical order before providing the medication.';
-  assert.strictEqual(check(topic,source,excerpt,'Administer morphine 2 mg before checking the medical order','Morphine is prescribed for pain.',excerpt,[]),false,'Before-checking recommendation reverses after-checking prerequisite');
-  assert.strictEqual(check(topic,source,excerpt,'Administer morphine 2 mg after checking the medical order','Morphine is administered after checking the order.',excerpt,[]),true,'Supported checking sequence remains acceptable');
-});
 
-runTest('Failed clinical evidence generation releases reservation without saving or committing quota', () => {
-  const env = createFreshTestEnvironment();
-  const admin = {employeeId:'EMP-ADM-001',role:'ADMIN',assignedAreas:[]};
-  let commits=0, releases=0, saves=0;
-  env.sandbox.getCNEScheduleRecord = () => ({status:'Scheduled',topic:'Medication Administration'});
-  env.sandbox.checkQuestionManagementAuthorized = () => null;
-  env.sandbox.isCNEQuestionsLocked = () => false;
-  env.sandbox.cneAiMaterialReadiness_ = () => ({hasOwnMaterial:true,driveFileId:'CURRENT_FILE',indexedAt:'INDEX_DATE'});
-  env.sandbox.handleReserveAiQuota = () => ({success:true,data:{reservationToken:'FAILED_EVIDENCE_TOKEN'}});
-  env.sandbox.generateAiQuestionsInternal = () => ({success:false,errorCode:'UNSUPPORTED_SOURCE_EVIDENCE',message:'Unsafe evidence rejected'});
-  env.sandbox.handleCommitAiQuota = () => {commits++;throw new Error('Must never commit an unsupported batch');};
-  env.sandbox.handleSaveCNEQuestions = () => {saves++;throw new Error('Must never save an unsupported batch');};
-  env.sandbox.handleReleaseAiQuota = (params) => {releases++;assert.strictEqual(params.reservationToken,'FAILED_EVIDENCE_TOKEN');return {success:true};};
-  const result = env.sandbox.handleGenerateCNEQuestions({cneId:'CNE-2026-PERF1'},admin);
-  assert.strictEqual(result.success,false);
-  assert.strictEqual(result.errorCode,'UNSUPPORTED_SOURCE_EVIDENCE');
-  assert.strictEqual(commits,0);
-  assert.strictEqual(saves,0);
-  assert.strictEqual(releases,1);
-});
 
-runTest('AI prompt and validation require real source excerpts before any persistence', () => {
-  const source = codeGsSource;
-  const start = source.indexOf('function generateAiQuestionsInternal(');
-  const end = source.indexOf('function cneAiMaterialReadiness_(', start);
-  const generation = source.slice(start, end);
-  assert.ok(generation.includes('evidenceQuote'), 'Gemini schema must request the source quotation');
-  assert.ok(generation.includes('cneAiEvidenceSupported_('), 'Quotation and correct-answer support must be checked before saving');
-  assert.ok(generation.indexOf('cneAiEvidenceSupported_(') < generation.indexOf('validatedQuestions.push('), 'Evidence check precedes staging question');
-  assert.ok(generation.includes("errorCode:'UNSUPPORTED_SOURCE_EVIDENCE'"));
-});
 
-runTest('No uploaded material requires explicit consent before any reservation', () => {
-  const env = createFreshTestEnvironment();
-  const admin = {employeeId:'EMP-ADM-001',role:'ADMIN',assignedAreas:[]};
-  env.sandbox.getCNEScheduleRecord = () => ({status:'Scheduled',topic:'Paediatric Basic Life Support',cneId:'CNE-2026-PERF1'});
-  env.sandbox.checkQuestionManagementAuthorized = () => null;
-  env.sandbox.isCNEQuestionsLocked = () => false;
-  env.sandbox.cneAiMaterialReadiness_ = () => ({hasOwnMaterial:false,status:'NOT_UPLOADED',message:'Upload material'});
-  env.sandbox.handleReserveAiQuota = () => {throw new Error('Reservation must be blocked');};
-  const r = env.sandbox.handleGenerateCNEQuestions({cneId:'CNE-2026-PERF1'},admin);
-  assert.strictEqual(r.success,false);
-  assert.strictEqual(r.errorCode,'MATERIAL_NOT_INDEXED');
-});
 
-runTest('Generation persists through commit once, returns 5 unfinalized questions', () => {
-  const env = createFreshTestEnvironment();
-  const admin = {employeeId:'EMP-ADM-001',role:'ADMIN',assignedAreas:[]};
-  const five = Array.from({length:5},(_,i)=>({id:'q_ai_'+i,question:'Which child CPR protocol is indicated for scenario '+i+'?',options:{A:'One',B:'Two',C:'Three',D:'Four'},correctOption:'A',explanation:'Resuscitation protocol',authoritativeSource:'Verified CNE Session: Paediatric Basic Life Support',isFinalized:false}));
-  let commits=0;
-  env.sandbox.getCNEScheduleRecord = () => ({status:'Scheduled',topic:'Paediatric Basic Life Support'});
-  env.sandbox.checkQuestionManagementAuthorized = () => null;
-  env.sandbox.isCNEQuestionsLocked = () => false;
-  env.sandbox.cneAiMaterialReadiness_ = () => ({hasOwnMaterial:true,driveFileId:'CURRENT_FILE',indexedAt:'INDEX_DATE'});
-  env.sandbox.handleReserveAiQuota = () => ({success:true,data:{reservationToken:'ONE_TOKEN'}});
-  env.sandbox.generateAiQuestionsInternal = () => ({success:true,data:five});
-  env.sandbox.handleSaveCNEQuestions = () => {throw new Error('Legacy duplicate save must never be called');};
-  env.sandbox.handleCommitAiQuota = (params) => {commits++; assert.strictEqual(params.questions.length,5); return {success:true};};
-  env.sandbox.handleGetCNEQuestions = () => ({success:true,data:five});
-  env.sandbox.logAuditAction = () => {};
-  const res = env.sandbox.handleGenerateCNEQuestions({cneId:'CNE-2026-PERF1'},admin);
-  assert.strictEqual(res.success,true);
-  assert.strictEqual(res.data.length,5);
-  assert.strictEqual(commits,1);
-  assert.ok(res.data.every(q=>q.isFinalized===false));
-});
+
+
+
+
+
+
+
+
+
+
+
+
 
 // -----------------------------------------------------------------------------
 // SUMMARY REPORT
@@ -11073,14 +10363,14 @@ async function runPerformanceFirstChecks() {
   const add=(name,values)=>tables[name].push(tables[name][0].map(h=>values[h]??''));
   add('CNE_Schedule',{CNE_ID:'ACTIVE'});add('Deleted_Archive',{CNE_ID:'ARCHIVED'});
   add('CNE_Participants',{Participant_ID:'P1',CNE_ID:'ACTIVE'});add('CNE_Participants',{Participant_ID:'P2',CNE_ID:'ARCHIVED'});
-  add('Material_List',{CNE_ID:'ARCHIVED',Indexing_Status:'PENDING'});add('Material_List',{CNE_ID:'ACTIVE',Indexing_Status:'FAILED'});
+  add('Material_List',{CNE_ID:'ARCHIVED',File_Name:'archived.pdf'});add('Material_List',{CNE_ID:'ACTIVE',File_Name:'active.pdf'});
   const ss={getSheetByName(name){sheetReads++;const rows=tables[name];if(!rows)return null;return {getName:()=>name,getLastRow:()=>rows.length,getLastColumn:()=>rows[0].length,getRange(r,c,h,w){return {getValues:()=>rows.slice(r-1,r-1+h).map(row=>row.slice(c-1,c-1+w))};}};}};
   ctx.getSpreadsheet=()=>{opens++;return ss;};
   ctx.PropertiesService={getScriptProperties:()=>({getProperty:()=> 'TEST_SECRET_DO_NOT_RETURN'})};
   ctx.MailApp={getRemainingDailyQuota:()=>123};
   await test('System Health is server-admin-only; denied requests do not open Sheet',()=>{assert.equal(ctx.handleGetSystemHealth_({},null).errorCode,'UNAUTHORIZED');assert.equal(ctx.handleGetSystemHealth_({full:true},{employeeId:'E1',role:'EMPLOYEE'}).errorCode,'FORBIDDEN');assert.equal(opens,0);});
   await test('Basic System Health opens database but reads no worksheet',()=>{const r=ctx.handleGetSystemHealth_({full:false},{employeeId:'E1',role:'ADMIN'});assert(r.success);assert.equal(opens,1);assert.equal(sheetReads,0);assert(r.data.checks.some(x=>x.status==='NOT_CHECKED'));});
-  await test('Full System Health keeps archived materials separate and secrets out',()=>{const r=ctx.handleGetSystemHealth_({full:true},{employeeId:'E1',role:'ADMIN'});assert(r.success);const checks=Array.from(r.data.checks);assert.equal(checks.find(x=>x.name==='Schema').status,'OK');assert.equal(checks.find(x=>x.name==='Attendance references').status,'OK');assert(checks.find(x=>x.name==='Archived material').detail.includes('Historical pending/review: 1'));assert(checks.find(x=>x.name==='Material processing').detail.includes('active failed: 1'));assert(checks.find(x=>x.name==='Email quota').detail.includes('123'));assert.equal(checks.find(x=>x.name==='Backup status').status,'NOT_CHECKED');assert(!JSON.stringify(r).includes('TEST_SECRET_DO_NOT_RETURN'));assert(!JSON.stringify(r).includes('P1'));});
+  await test('Full System Health does not treat legacy indexes as active processing; secrets stay out',()=>{const r=ctx.handleGetSystemHealth_({full:true},{employeeId:'E1',role:'ADMIN'});assert(r.success);const checks=Array.from(r.data.checks);assert.equal(checks.find(x=>x.name==='Schema').status,'OK');assert.equal(checks.find(x=>x.name==='Attendance references').status,'OK');assert(!checks.some(x=>x.name==='Archived material'));assert(checks.find(x=>x.name==='Material processing').detail.includes('Learning resource storage only'));assert(checks.find(x=>x.name==='Email quota').detail.includes('123'));assert.equal(checks.find(x=>x.name==='Backup status').status,'NOT_CHECKED');assert(!JSON.stringify(r).includes('TEST_SECRET_DO_NOT_RETURN'));assert(!JSON.stringify(r).includes('P1'));});
   const cache=await loadTs('src/services/memoryCache.ts');
   const timing=await loadTs('src/services/apiTiming.ts');
   const deferred=()=>{let resolve;let promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
@@ -11537,12 +10827,8 @@ if (specialSuiteName === 'performance-first') {
   await runPerformanceFirstChecks();
   process.exit(0);
 }
-if (specialSuiteName === 'material-ai') {
-  runGeminiMaterialReviewChecks();
-  process.exit(0);
-}
 if (specialSuiteName === 'gemini-rotation') {
-  runGeminiModelRotationChecks();
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip36-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   process.exit(0);
 }
 if (specialSuiteName === 'smart-hybrid') {
@@ -11690,50 +10976,21 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     }
     if(gas.includes('Library_Index'))throw Error('Deleted Library_Index reference returned');
   });
-  focusCheck('IV synonym: peripheral intravenous catheter insertion accepted', () => {
-    if (sandbox.cneAiTopicMismatch_(iv, {questionText:'What is the recommended method for peripheral intravenous catheter insertion?'}) !== false) throw Error('Valid IV equivalent rejected');
-  });
-  focusCheck('IV synonym: venous access, vein selection and catheter gauge accepted', () => {
-    for (const stem of ['Which vein selection should be preferred for peripheral IV access?', 'How is a catheter gauge chosen for a peripheral intravenous catheter?']) {
-      if (sandbox.cneAiTopicMismatch_(iv,{question:stem}) !== false) throw Error('Valid IV stem rejected: ' + stem);
-    }
-  });
-  focusCheck('IV unrelated question rejected despite relevant rationale', () => {
-    if (sandbox.cneAiTopicMismatch_(iv,{question:'Which intervention best supports a grieving family?',explanation:'IV cannulation is in the clinical rationale.'}) !== true) throw Error('Unrelated question accepted');
-  });
-  focusCheck('Existing BLS question-stem specificity preserved', () => {
-    if (sandbox.cneAiTopicMismatch_('Paediatric Basic Life Support',{question:'Which catheter should be selected for IV cannulation in a child?',explanation:'CPR'}) !== true) throw Error('BLS cross-topic question accepted');
-  });
-  focusCheck('Index readability accepts clinical text and refuses noise', () => {
-    if (sandbox.cneReferenceChunkReadable_(source) !== true) throw Error('Clinical reference rejected');
-    if (sandbox.cneReferenceChunkReadable_('xref endobj stream /FlateDecode _x001f_e') !== false) throw Error('PDF noise accepted');
-  });
-  focusCheck('Readable OpenRN passage with isolated PDF artefacts stays eligible', () => {
-    const partial = source.replace('peripheral IV cannulation', 'peripheral IV _x001f_cannulation');
-    if (!sandbox.cneReferenceChunkReadable_(partial)) throw Error('Minor PDF artefacts should not exclude readable clinical evidence');
-  });
-  focusCheck('Index keywords must derive from actual passage only', () => {
-    const keywords = sandbox.cneMaterialClinicalKeywords_(source);
-    if (!keywords.includes('peripheral IV catheter') || !keywords.includes('phlebitis')) throw Error('Missing grounded clinical keywords');
-    if (keywords.includes('CPR') || keywords.includes('blood transfusion')) throw Error('Invented clinical keywords');
-  });
-  focusCheck('Bounded evidence selection preserves primary-source ordering', () => {
-    const records = Array.from({length: 45},(_,i)=>({sourceType: i < 8 ? 'UPLOADED_CNE' : 'LOCAL_REFERENCE_LIB', chunkText: source+' Passage '+i, indexId:'IDX-'+i, resourceTitle:'OpenRN'}));
-    const chosen = sandbox.cneAiSelectTopicEvidence_(records,true);
-    if (chosen.length !== 8 || chosen.some(x=>x.sourceType!=='UPLOADED_CNE') || chosen[0].indexId !== 'IDX-0') throw Error('Evidence budget/priority failure');
-  });
-  focusCheck('Old damaged SUCCESS chunks excluded from retrieval before AI', () => {
-    if (!gas.includes("status !== 'SUCCESS' || !cneMaterialCurrentIndexId_(row[idCol])")) throw Error('Failed/legacy material index rows not filtered');
-    if (!gas.includes('cneAiSelectTopicEvidence_(scoredUploaded, true, cleanTopic)')) throw Error('Material retrieval is not bounded');
-  });
-  focusCheck('Reference reindex verifies replacement and refuses false SUCCESS', () => {
-    if (!gas.includes('INDEX_REPLACEMENT_INCOMPLETE') || !gas.includes('verifiedCount !== rowsToInsert.length')) throw Error('Index replacement does not verify counts');
-  });
-  focusCheck('Popup prefetches Question Bank and opens AI evidence setup on Generate', () => {
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  focusCheck('Popup prefetches Question Bank and opens topic AI setup on Generate', () => {
     const init=ui.slice(ui.indexOf('  useEffect(() => {'),ui.indexOf('  const loadQuestions = async'));
     if (init.includes('loadMaterialStatus(') || !init.includes('searchCNEReferenceQuestions(cneId') || !init.includes('void loadQuestions(') || !init.includes('void loadQuota('))
       throw Error('Popup must prefetch bank questions without requesting material status');
-    if (ui.includes("setMaterialChoice('confirm')") || !ui.includes('void openAiGenerationSetup();'))
+    if (ui.includes("setMaterialChoice('confirm')") || !ui.includes('setShowAiSetup(true)'))
       throw Error('AI setup must be on-demand and must not trigger PLAN from the question header');
   });
   // Run the real Generate click handler in an isolated sandbox. Opening the
@@ -11763,7 +11020,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
         searchBank: async () => {},
         setMaterialChoice: (choice) => {events.popup.push(choice);},
         handleGenerateAi: async (allowed) => {events.generate.push(allowed);},
-        openAiGenerationSetup: async () => {events.popup.push('ai-evidence-setup');}
+        hasUnsavedQuestionEdits:()=>scenario.unsaved===true, error:()=>{}, setShowAiSetup:v=>{if(v)events.popup.push('ai-evidence-setup');}
       };
       (async () => {
         const fn = vm.runInNewContext(${JSON.stringify(handler + '\nrequestAiGeneration')}, ctx);
@@ -11775,31 +11032,31 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       cwd: ROOT_DIR, encoding: 'utf8', timeout: 10000
     }));
   }
-  focusCheck('Generate click opens evidence setup, not a background PLAN or hidden material check', () => {
+  focusCheck('Generate click opens topic setup, not background AI or material check', () => {
     const events=exerciseMaterialClick({serverMaterial:true});
     if (events.check!==0 || events.generate.length!==0 || events.popup.join(',')!=='ai-evidence-setup')
       throw Error('AI Generate button must open the evidence setup without consuming quota');
   });
-  focusCheck('Material check inside AI setup does not replace authoritative PLAN validation', () => {
+  focusCheck('AI setup is available without material and does not auto-start generation', () => {
     const events=exerciseMaterialClick({serverMaterial:false});
     if(events.check || events.generate.length!==0 || events.popup.length!==1)throw Error('AI setup bypassed or auto-started generation');
-    if(!ui.includes('MATERIAL_NOT_INDEXED')||!gas.includes('cneAiMaterialReadiness_('))throw Error('Backend missing indexing enforcement');
+    if(ui.includes('MATERIAL_NOT_INDEXED')||!gas.includes('output = handleGenerateCNETopicQuestions_(params, session);'))throw Error('Topic route missing or material gate remains');
   });
-  focusCheck('Cached material state cannot bypass server readiness after Continue', () => {
+  focusCheck('Cached material state is irrelevant and topic is bound on save', () => {
     for (const cachedMaterial of [true,false]) {
       const events=exerciseMaterialClick({cachedMaterial,serverMaterial:null});
       if(events.check || events.generate.length!==0 || events.popup.length!==1)
         throw Error('Cached material state bypassed AI evidence setup');
     }
-    if(!gas.includes('afterGeminiReadiness.driveFileId !== readiness.driveFileId')) throw Error('Material replacement must invalidate generation');
+    if(!gas.includes('expectedTopic:topic')) throw Error('Topic must be bound at save');
   });
-  focusCheck('Unknown material status still uses the backend and never assumes library permission', () => {
+  focusCheck('Unknown material status does not block setup or permit library use', () => {
     const events=exerciseMaterialClick({serverMaterial:null});
     if(events.check || events.generate.length!==0 || events.popup.length!==1)throw Error('Unknown status bypassed evidence setup');
     if(ui.includes('allowLibraryOnly')||gas.includes('allowLibraryOnly'))throw Error('Library-only fallback returned');
   });
   focusCheck('Repeated Generation click is blocked during busy state and for exhausted quota', () => {
-    for (const scenario of [{checking:true},{canInteract:false},{used:true},{unavailable:true},{setup:true},{setupLoading:true},{pending:true}]) {
+    for (const scenario of [{checking:true},{canInteract:false},{used:true},{unavailable:true},{setup:true},{unsaved:true},{pending:true}]) {
       const events=exerciseMaterialClick({...scenario,serverMaterial:true});
       if (events.check || events.generate.length || events.popup.length) throw Error('AI setup opened during a guarded state '+JSON.stringify(scenario));
     }
@@ -11822,25 +11079,25 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   focusCheck('Approved AI generation has visible progress without redundant old badges',()=>{
     for(const phrase of ['AI: Generating','1 AI generation allowed per CNE','Need 5 valid finalized questions before QR. Ready:','Synthesize exactly 5 clinical MCQs grounded strictly'])
       assert(!ui.includes(phrase),'Redundant old text remains: '+phrase);
-    assert(ui.includes('Generating 5 Topic-Specific Questions')&&ui.includes('<ProcessingSteps'),'Busy progress must remain visible');
-    assert(!ui.includes('aria-label={materialChoice ===')&&ui.includes("'MATERIAL_NOT_INDEXED'")&&!ui.includes('LIBRARY_CONSENT_REQUIRED'));
+    assert(ui.includes('Generating 5 Topic-Specific Questions')&&ui.includes('aria-live="polite"'),'Busy progress must remain visible');
+    assert(!ui.includes('aria-label={materialChoice ===')&&!ui.includes("'MATERIAL_NOT_INDEXED'")&&!ui.includes('LIBRARY_CONSENT_REQUIRED'));
 
   });
-  focusCheck('Generation quota and backend material/evidence validation remain mandatory', () => {
+  focusCheck('Generation quota and backend topic validation remain mandatory', () => {
     if(!ui.includes('isAiGenerationUsed') || !ui.includes('isAiGenerationUnavailable') || !ui.includes('quotaInfo') ||
-       !gas.includes('cneAiMaterialReadiness_(') || !gas.includes('MATERIAL_NOT_INDEXED')) throw Error('Quota or backend material safeguards lost');
+       !gas.includes('handleReserveAiQuota({cneId:cneId,generationSource:') || !gas.includes('cneTopic35Validate_(v.data,true,a.data)')) throw Error('Quota or topic validation safeguards lost');
   });
   focusCheck('Manual question remains blocked during material checking and generation',()=>{
-    const handler=ui.substring(ui.indexOf('const handleAddManualQuestion'),ui.indexOf('const handleReplaceQuestion'));
+    const handler=ui.substring(ui.indexOf('const handleAddManualQuestion'),ui.indexOf('const handleUpdateQuestion'));
     assert(handler.includes('canInteractWithQuestionTools')&&handler.includes('materialCheckRef.current')&&handler.includes('generatingRef.current'));
-    assert(ui.includes('const canInteractWithQuestionTools = canModify && isPageReady && !checkingMaterial && !materialCheckRef.current && !isGenerating && !generatingRef.current && !isSaving'));
+    assert(ui.includes('const canInteractWithQuestionTools = canModify && isPageReady && !materialCheckRef.current && !isGenerating && !generatingRef.current && !isSaving'));
     assert(ui.includes('onClick={() => setShowManualTypePicker(open => !open)} disabled={!canInteractWithQuestionTools || !!importingBankId}'), 'Manual picker must be blocked while material checking, AI generation, import or saving is active');
     assert(ui.includes('showManualTypePicker && canInteractWithQuestionTools'), 'Question type picker must also be guarded');
     assert(ui.includes("onClick={() => handleAddManualQuestion('TEXT')}") && ui.includes("onClick={() => handleAddManualQuestion('IMAGE')}"), 'TEXT/IMAGE creation actions must be present');
 
   });
   focusCheck('Loading failure, contextual popup and uncertain-outcome recovery exist', () => {
-    if (!ui.includes('Unable to Load Questions') || !ui.includes('reconcileUncertainGeneration') || !ui.includes('AI Questions Did Not Pass Validation') || !ui.includes('Recheck Saved Questions & Quota')) throw Error('Failure UI/recovery missing');
+    if (!ui.includes('Unable to Load Questions') || !ui.includes('reconcileUncertainGeneration') || !ui.includes('AI Generation Could Not Be Confirmed') || !ui.includes('Recheck Saved Questions & Quota')) throw Error('Failure UI/recovery missing');
   });
   // Retired Library Index Management tests are replaced by material-only safety tests.
   // The Learning Resources library remains readable but is never Gemini evidence.
@@ -11866,7 +11123,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     const ctx=freshLibrarySandbox();
     if(Object.prototype.hasOwnProperty.call(ctx.CNE_SHEET_HEADERS,'Library_Index'))throw Error('Verify Sheets would recreate deleted Library_Index');
     if(gas.includes('Library_Index') || libraryApi.includes('Library_Index') || learningUi.includes('Library_Index'))throw Error('Deleted index is still referenced by runtime source');
-    if(!Object.prototype.hasOwnProperty.call(ctx.CNE_SHEET_HEADERS,'Material_Index') || ctx.CNE_SHEET_HEADERS['Material_Index'].length!==11)throw Error('Required Material_Index schema missing');
+    if(Object.prototype.hasOwnProperty.call(ctx.CNE_SHEET_HEADERS,'Material_Index') || ctx.CNE_SHEET_HEADERS.Material_List.length!==10)throw Error('Retired Material_Index schema restored');
   });
   focusCheck('Reference catalog deletion has no index side effects or obsolete UI claims',()=>{
     const section=gas.slice(gas.indexOf('function deleteReferenceLibraryResource('),gas.indexOf('function listNursingReferenceResources('));
@@ -11878,21 +11135,17 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     if(!appUi.includes('LearningResourcesPage') || !appUi.includes('QuizPage'))throw Error('Core pages removed');
     if(!libraryApi.includes('searchCNEReferenceQuestions'))throw Error('Question Bank API lost');
   });
-  focusCheck('Uploaded material retry endpoint is authorized and routed',()=>{
-    if(!gas.includes("case 'reindexLearningResource':") || !gas.includes('function handleReindexLearningResource('))throw Error('Material indexing retry backend missing');
-    if(!libraryApi.includes('static async reindexLearningResource('))throw Error('Material reindex API missing');
-    const materialModal=readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
-    if(!materialModal.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted,'))throw Error('Material retry button not connected to the uploader declaration.');
+  focusCheck('Retired uploaded-material retry endpoint fails closed and has no active UI',()=>{
+    const action=gas.slice(gas.indexOf("case 'reindexLearningResource':"),gas.indexOf("case 'runGeminiMaterialReviewBatch':"));
+    assert(!gas.includes("case 'reindexLearningResource':")&&!gas.includes("case 'runGeminiMaterialReviewBatch':"));
+    assert(!readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8').includes('ApiService.reindexLearningResource'));
   });
   focusCheck('Library consent and generation flags are prohibited everywhere',()=>{
     for(const x of [gas,ui,libraryApi])if(x.includes('allowLibraryOnly')||x.includes('LIBRARY_CONSENT_REQUIRED'))throw Error('Library generation flag restored');
     const retrieval=gas.slice(gas.indexOf('function retrieveCNETopicEvidence('),gas.indexOf('function extractTextFromPdf('));
     if(retrieval.includes("getSheetByName('Library_Index')") || retrieval.includes('LOCAL_REFERENCE_LIB'))throw Error('Library source in AI retrieval');
   });
-  focusCheck('Material-only prompt explicitly prohibits library sources',()=>{
-    const generation=gas.slice(gas.indexOf('function generateAiQuestionsInternal('),gas.indexOf('function cneAiMaterialReadiness_('));
-    if(generation.includes('use the approved library') || generation.includes('Retry with the library') || generation.includes('SESSION_CNE]'))throw Error('Library or synthetic evidence in Gemini prompt');
-  });
+  
   focusCheck('Ward-Level CNE Outcome remains Admin-only in Reports & Analysis',()=>{
     const staff=toolbarUi.slice(toolbarUi.indexOf('const mainItems:'),toolbarUi.indexOf('const reportItems:'));
     const center=toolbarUi.slice(toolbarUi.indexOf('const reportItems:'),toolbarUi.indexOf('const preferenceKey'));
@@ -11903,48 +11156,10 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
        !appUi.includes("activeView === 'admin-ward-level-cne-outcome' && user?.role === 'ADMIN'"))throw Error('Outcome admin route lost');
   });
   // Clinical grounding and controlled correction regressions for the IV Cannulation incident.
-  focusCheck('Evidence IDs bind a real quote to the exact indexed section', () => {
-    const ctx = freshLibrarySandbox();
-    const passage = 'Nurses select a peripheral intravenous catheter for cannulation based on the intended therapy and the assessed vessel size before insertion.';
-    const entry = {indexId:'IDX_IV_24',resourceTitle:'OpenRN_Nursing_Advanced_Skills',sectionHeading:'Initiate IV Therapy',chunkText:passage};
-    const citation = entry.resourceTitle + ' - ' + entry.sectionHeading;
-    const test = (id,src,q=passage) => ctx.cneAiEvidenceSupportDiagnostic_('IV Cannulation',src,q,'Select an IV catheter based on vessel size','Catheter selection depends on therapy and vein size.','',[entry],id);
-    if (!test('IDX_IV_24',citation).supported) throw Error('Verified indexed quote rejected');
-    if (test('IDX_IV_25',citation).code !== 'SOURCE_MISMATCH') throw Error('Fabricated evidence ID accepted');
-    if (test('IDX_IV_24',entry.resourceTitle + ' - Paediatric Resuscitation').code !== 'SOURCE_MISMATCH') throw Error('Wrong section accepted');
-    if (test('IDX_IV_24',citation,'The hospital recommends several completely different practices unknown to the original reference passage.').supported) throw Error('Fabricated quote accepted');
-  });
-  focusCheck('PDF apostrophe glyph artefacts normalize only for actual quoted passages', () => {
-    const ctx = freshLibrarySandbox();
-    const stored = 'Nurses must consider the purpose for venous access along with assessment of the client_x0092_s vessel size when selecting a catheter for cannulation.';
-    const corrected = stored.replace('client_x0092_s', "client's");
-    const entry = {indexId:'IDX_IV_FONT',resourceTitle:'OpenRN Nursing Advanced Skills',sectionHeading:'Initiate IV Therapy',chunkText:stored};
-    const test = q => ctx.cneAiEvidenceSupportDiagnostic_('IV Cannulation',entry.resourceTitle + ' - ' + entry.sectionHeading,q,'Select a catheter based on vessel size','The choice of venous access depends on vessel size.','',[entry],'IDX_IV_FONT');
-    if (!test(corrected).supported) throw Error('Safe typographic normalization failed');
-    if (test(corrected.replace('vessel size','medication dose')).supported) throw Error('Altered clinical meaning incorrectly verified');
-  });
-  focusCheck('Synonymous clinical phrasing is permitted only with verified indexed evidence', () => {
-    const ctx = freshLibrarySandbox();
-    const passage = 'Nurses select a peripheral IV catheter according to the purpose of venous access and the vessel size for cannulation.';
-    const entry = {indexId:'IDX_IV_SYN',resourceTitle:'OpenRN',sectionHeading:'IV Therapy',chunkText:passage};
-    const diagnostic = ctx.cneAiEvidenceSupportDiagnostic_('IV Cannulation','OpenRN - IV Therapy',passage,
-      'Choose a cannula based on vein diameter','The catheter is selected for the intended venous therapy.','',[entry],'IDX_IV_SYN');
-    if (!diagnostic.supported) throw Error('Safe IV synonyms rejected: ' + diagnostic.code);
-    if (ctx.cneAiEvidenceSupportDiagnostic_('IV Cannulation','OpenRN - IV Therapy',passage,
-      'Give morphine 20 mg','Morphine is recommended for treatment.','',[entry],'IDX_IV_SYN').supported) throw Error('Irrelevant treatment was accepted');
-  });
-  focusCheck('Clinical contradiction and unsupported doses still fail after source ID matches', () => {
-    const ctx = freshLibrarySandbox();
-    const passage = 'For a child in cardiac arrest, begin CPR immediately and provide chest compressions without delay.';
-    const evidence = [{indexId:'IDX_CPR_1',resourceTitle:'Resuscitation Manual',sectionHeading:'Child CPR',chunkText:passage}];
-    const check = (answer) => ctx.cneAiEvidenceSupportDiagnostic_('Paediatric Basic Life Support','Resuscitation Manual - Child CPR',passage,answer,'Child arrest requires chest compressions.','',evidence,'IDX_CPR_1');
-    if (!check('Begin CPR immediately').supported) throw Error('Evidence-supported CPR rejected');
-    if (check('Do not begin CPR during arrest').code !== 'CLINICAL_CONTRADICTION') throw Error('Contradictory CPR recommendation accepted');
-    const dose='Administer morphine 2 mg intravenously slowly according to the prescribed order.';
-    const med=[{indexId:'IDX_MED_1',resourceTitle:'Medication Handbook',sectionHeading:'Morphine',chunkText:dose}];
-    const result=ctx.cneAiEvidenceSupportDiagnostic_('Medication Administration','Medication Handbook - Morphine',dose,'Administer morphine 20 mg','Follow morphine 20 mg protocol.','',med,'IDX_MED_1');
-    if (result.supported || (result.code !== 'NUMERIC_MISMATCH' && result.code !== 'CLINICAL_CONTRADICTION')) throw Error('Unsafe quantity accepted');
-  });
+  
+  
+  
+  
   // Blueprint-guided evidence-first generation: behavioral mock-Gemini regressions.
   function mockBlueprintScenario(config={}) {
     const ctx=freshLibrarySandbox();
@@ -12012,158 +11227,29 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     }};
     return {ctx, calls, plan, evidence, question};
   }
-  focusCheck('Five-objective plan is source-bound and reserves an evidence ID for every clinical objective',()=>{
-    const run=mockBlueprintScenario();
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || result.data.length!==5) throw Error('Five-objective generation failed '+JSON.stringify(result));
-    if(run.calls.length!==2 || run.calls.map(c=>c.role).join(',')!=='plan,generate') throw Error('Planner and question-writing stages not distinct');
-    if(result.data.some(q=>q.isFinalized!==false || q.status!=='ACTIVE')) throw Error('Individual educator review bypassed');
-    if(!run.calls[1].prompt.includes('OBJ_5') || !run.calls[1].prompt.includes('IV_EVID_5')) throw Error('Blueprint was not sent to writer');
-  });
-  focusCheck('Uploaded CNE teaching material is the only Gemini generation path',()=>{
-    const run=mockBlueprintScenario({ownMaterial:true});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || result.data.length!==5 || run.calls.length!==2) throw Error('Own teaching-material generation regressed '+JSON.stringify(result));
-    if(!run.calls[0].prompt.includes('IV_EVID_1') || !run.calls[1].prompt.includes('IV_EVID_5') || run.calls[0].prompt.includes('LOCAL_REFERENCE_LIB')) throw Error('Only indexed uploaded content may be used');
-  });
-  focusCheck('Exact duplicate question is repaired with one-question schema, not another five-question prompt',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{qs[1].questionText=qs[0].questionText;}});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || result.data.length!==5 || run.calls.length!==3) throw Error('Duplicate not repaired '+JSON.stringify(result));
-    if(run.calls[2].role!=='repair'||!run.calls[2].prompt.includes('CORRECTIVE GENERATION')||run.calls[2].prompt.includes('Generate exactly FIVE questions')) throw Error('Repair reused five-question prompt');
-    if(new Set(result.data.map(q=>q.questionText)).size!==5) throw Error('Duplicate accepted');
-  });
-  focusCheck('Wrong evidence quotation is replaced without saving an unsupported question',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{qs[0].evidenceQuote='A fabricated unrelated clinical passage with no verified evidence';}});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || run.calls.length!==3) throw Error('Citation repair failed '+JSON.stringify(result));
-  });
-  focusCheck('Repair never accepts incorrect objective-to-source binding',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{qs[2].evidenceId='IV_EVID_1';}});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || run.calls.length!==3) throw Error('Incorrect source binding was not repaired');
-  });
-  focusCheck('Nonexistent blueprint evidence ID prevents all generation and persistence',()=>{
-    const run=mockBlueprintScenario({mutatePlan:plan=>{plan.objectives[2].evidenceId='FABRICATED_INDEX';}});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(result.success || result.errorCode!=='AI_BLUEPRINT_FAILED'||run.calls.length!==1 || result.data) throw Error('Fabricated blueprint was accepted');
-  });
-  focusCheck('Duplicated learning objectives are rejected before any MCQ generation',()=>{
-    const run=mockBlueprintScenario({mutatePlan:plan=>{plan.objectives[1].objective=plan.objectives[0].objective;}});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(result.success||result.errorCode!=='AI_BLUEPRINT_FAILED'||run.calls.length!==1) throw Error('Duplicate clinical blueprint accepted');
-  });
-  focusCheck('Repeated unsupported evidence discards invalid objective but retains other validated Drafts',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{qs[0].evidenceQuote='Fabricated clinical quote that never appeared in teaching material';},makeRepair:(i,q)=>q(i,{evidenceQuote:'Another invented passage that was never supplied by the library'})});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || !result.partial || result.data.length!==4 ||
-       result.data.some(q=>q.objectiveId==='OBJ_1') ||
-       !result.failures.some(f=>f.objectiveId==='OBJ_1' && f.validationReason==='QUOTE_NOT_FOUND') ||
-       run.calls.length!==4) throw Error('Unverified objective entered partial Draft set or retry was unbounded '+JSON.stringify(result));
-  });
-  focusCheck('Clinical contradiction and unsupported quantities still fail against actual cited passage',()=>{
-    const ctx=freshLibrarySandbox();
-    const source='For a child in cardiac arrest, begin CPR immediately and provide chest compressions without delay.';
-    const entry={indexId:'BLS_1',resourceTitle:'Nursing CPR',sectionHeading:'Child CPR',chunkText:source};
-    if(ctx.cneAiEvidenceSupported_('Paediatric Basic Life Support','Nursing CPR - Child CPR',source,'Do not begin CPR during cardiac arrest','Avoid chest compressions entirely.','',[entry],'BLS_1')) throw Error('Contradiction accepted');
-  });
-  focusCheck('New generation preserves evidence validation and quota reservation without library consent',()=>{
-    const source=gas.slice(gas.indexOf('function generateAiQuestionsInternal('),gas.indexOf('function cneAiMaterialReadiness_('));
-    if(!source.includes('handleValidateAiQuotaReservation(') || !source.includes('cneAiEvidenceSupported_(') || source.includes('params.allowLibraryOnly')) throw Error('Material-only quota or evidence validation weakened');
-    const commit=gas.slice(gas.indexOf('function handleGenerateCNEQuestions('),gas.indexOf('function normalizeCneId('));
-    if(!commit.includes('handleCommitAiQuota(')||!commit.includes('ONLY handleCommitAiQuota persists')) throw Error('Authoritative save-path safeguard altered');
-  });
-  focusCheck('Short paraphrases of an IV question are rejected, but distinct complications remain separate',()=>{
-    const ctx=freshLibrarySandbox();
-    if(!ctx.cneAiNearDuplicate_('What is the best site for IV cannulation?', 'Which site is best for IV cannulation?')) throw Error('Rephrased duplicate missed');
-    if(ctx.cneAiNearDuplicate_('Which signs indicate peripheral IV infiltration?', 'Which signs indicate peripheral IV phlebitis?')) throw Error('Different complications collapsed');
-  });
-  focusCheck('New structured output uses objective binding and a separate one-question repair schema',()=>{
-    const ctx=freshLibrarySandbox();
-    const all=ctx.cneAiQuestionSchema_(false), one=ctx.cneAiQuestionSchema_(true);
-    if(!all.properties.questions || !one.properties.objectiveId || one.properties.questions) throw Error('Repair JSON schema not independent');
-    const schema=ctx.cneAiBlueprintSchema_();
-    if(!schema.properties.objectives.items.required.includes('evidenceId')) throw Error('Evidence binding not required');
-  });
-  focusCheck('Gemini correctOption enum constrains all four accepted answer keys',()=>{
-    const ctx=freshLibrarySandbox();
-    const schema=ctx.cneAiQuestionSchema_(false).properties.questions.items.properties.correctOption;
-    const one=ctx.cneAiQuestionSchema_(true).properties.correctOption;
-    if(JSON.stringify(schema.enum)!=='["A","B","C","D"]'||JSON.stringify(one.enum)!=='["A","B","C","D"]') throw Error('Model schema does not constrain A-D selection');
-  });
-  focusCheck('Correct-option formatting is normalized only when unambiguous',()=>{
-    const ctx=freshLibrarySandbox();
-    const opts={A:'Hand hygiene before insertion',B:'Observe the IV site',C:'Use sterile equipment',D:'Document the findings'};
-    const test=(v)=>ctx.cneAiNormalizeCorrectOption_(v,opts);
-    for(const [v,expected] of [['b','B'],['Option B','B'],['(B)','B'],['B)','B'],['B. Observe the IV site','B'],['Observe the IV site','B'],['Option B: Observe the IV site','B']]){
-      if(test(v)!==expected) throw Error('Safe answer format rejected '+v);
-    }
-    for(const v of ['Option Z','Option B: Unrelated intervention','Incorrect answer','A and B','B. Use sterile equipment','']){
-      if(test(v)!=='') throw Error('Ambiguous or conflicting answer was accepted '+v);
-    }
-  });
-  focusCheck('Authoritative library citation can use indexed title alone, but not a false title/section',()=>{
-    const ctx=freshLibrarySandbox();
-    const ev={indexId:'EV12',resourceTitle:'OpenRN Nursing Advanced Skills',sectionHeading:'Initiate IV Therapy',chunkText:'Clinical text'};
-    const map={EV12:ev};
-    const canonical='OpenRN Nursing Advanced Skills - Initiate IV Therapy';
-    for(const v of ['',ev.resourceTitle,canonical,'OpenRN Nursing Advanced Skills: Initiate IV Therapy']) {
-      const r=ctx.cneAiBoundSource_(v,'EV12',map,'IV Cannulation','');
-      if(!r.success || r.source!==canonical) throw Error('Verifiable source falsely rejected '+v);
-    }
-    for(const v of ['OpenRN Nursing Advanced Skills - CPR','Fake Clinical Guide - Initiate IV Therapy','https://fiction.example/source','Wikipedia']){
-      const r=ctx.cneAiBoundSource_(v,'EV12',map,'IV Cannulation','');
-      if(r.success) throw Error('False or informal source falsely accepted '+v);
-    }
-    if(ctx.cneAiBoundSource_(ev.resourceTitle,'MADE_UP',map,'IV Cannulation','').success) throw Error('Invented evidence ID accepted');
-  });
-  focusCheck('Formatting-only answer correction and title-only source succeed without a Gemini repair',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{
-      qs[0].correctOption='Option A';qs[0].authoritativeSource='OpenRN Nursing Advanced Skills';
-    }});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || run.calls.length!==2 || result.data[0].correctOption!=='A') throw Error('Pure formatting discrepancy triggered regeneration '+JSON.stringify(result));
-    if(result.data[0].authoritativeSource!=='OpenRN Nursing Advanced Skills - IV Care 1') throw Error('Indexed citation not persisted');
-  });
-  focusCheck('Latest audit sequence: fabricated source rejected and corrected answer letter accepted',()=>{
-    const run=mockBlueprintScenario({
-      mutateInitial:qs=>{qs[0].authoritativeSource='Fabricated External Source - IV Care 1';},
-      makeRepair:(i,q)=>q(i,{authoritativeSource:'OpenRN Nursing Advanced Skills',correctOption:'Option A'})
-    });
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || run.calls.length!==3 || result.data[0].correctOption!=='A') throw Error('Source/selector repair failed '+JSON.stringify(result));
-    if(!run.calls[2].prompt.includes('REQUIRED FIX:') || !run.calls[2].prompt.includes('source label')) throw Error('No source-specific repair guidance');
-  });
-  focusCheck('Invalid correctOption rejected while retaining separately verified objectives',()=>{
-    const run=mockBlueprintScenario({
-      mutateInitial:qs=>{qs[0].correctOption='B or A';},
-      makeRepair:(i,q)=>q(i,{correctOption:'Option Q'})
-    });
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || !result.partial || result.data.length!==4 ||
-       result.data.some(q=>q.objectiveId==='OBJ_1') ||
-       !result.failures.some(f=>f.validationReason==='INVALID_CORRECT_OPTION') ||
-       run.calls.length!==4) throw Error('Invalid answer was committed into partial set or retry was unbounded '+JSON.stringify(result));
-  });
-  focusCheck('Backend repair guidance is issue-specific for all five logged failure codes',()=>{
-    const ctx=freshLibrarySandbox();
-    const reasons=['SOURCE_MISMATCH','INVALID_CORRECT_OPTION','NUMERIC_MISMATCH','OFF_TOPIC_QUESTION','DUPLICATE_QUESTION'];
-    const advice=reasons.map(reason=>ctx.cneAiRepairGuidance_(reason));
-    if(new Set(advice).size!==5 || advice.some(x=>!x||x.length<30)) throw Error('Missing targeted correction');
-    if(!advice[2].includes('supported quantities')||!advice[3].includes('CNE topic')) throw Error('Clinical guard repair weakened');
-  });
-  focusCheck('Unsupported clinical quantities and fabricated quotations still fail closed',()=>{
-    const ctx=freshLibrarySandbox();
-    const quote='During peripheral IV insertion nurses clean the site using skin antisepsis and allow the skin to dry.';
-    const entry={indexId:'IVSAFE',resourceTitle:'OpenRN Nursing Advanced Skills',sectionHeading:'Insertion',chunkText:quote};
-    const source='OpenRN Nursing Advanced Skills - Insertion';
-    const mismatch=ctx.cneAiEvidenceSupportDiagnostic_('IV Cannulation',source,quote,'Administer 200 mg of medication','The correct action is to administer 200 mg intravenously.','',[entry],'IVSAFE');
-    if(mismatch.supported) throw Error('Unsupported medication quantity accepted');
-    if(ctx.cneAiEvidenceSupported_('IV Cannulation',source,'Made up passage falsely asserting medical safety precautions which did not appear', 'Skin antisepsis', 'Use aseptic technique','',[entry],'IVSAFE')) throw Error('Fabricated quote accepted');
-  });
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
   focusCheck('UI displays specific validation errors without repeatedly telling users to upload material',()=>{
     const page=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
-    if(!page.includes('validationFailure')||!page.includes('UNVERIFIED_SOURCE')||!page.includes('`${msg} [${code}] ${materialAdvice}`')) throw Error('Missing specific validation error context');
+    if(!page.includes('AI_INVALID_RESPONSE')||!page.includes('retrySafe')||!page.includes('`${msg} ${advice}`')) throw Error('Missing specific validation error context');
     if(page.includes('`${msg} No question batch was accepted.')) throw Error('Duplicated generic failure message remains');
   });
   // Gemini HTTP resilience and answer-key-only correction: live incident regressions.
@@ -12187,82 +11273,20 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       {cneId:'TEST_CNE',employeeId:'ADMIN',stage:'BLUEPRINT',deadlineMs:Date.now()+100000});
     return {ctx,waits,log,requests,send};
   }
-  focusCheck('Gemini 503 overload recovers after bounded exponential backoff without reissuing saved questions',()=>{
-    const run=mockGeminiTransport([{status:503,body:{error:{message:'Model overloaded'}}},
-      {status:503,body:{error:{message:'Model overloaded'}}},{data:{ok:true}}]);
-    const result=run.send();
-    if(!result.success||run.requests.length!==3||run.waits.length!==2 || run.waits[0]<750 || run.waits[0]>1500 || run.waits[1]<1500 || run.waits[1]>3000) throw Error('503 jittered backoff failed '+JSON.stringify({result,waits:run.waits}));
-    if(run.log.filter(x=>x.action==='AI_QUESTION_GEMINI_RETRY').length!==2) throw Error('Retry audit missing');
-    if(run.log.some(x=>x.detail.includes('mock:gemini'))) throw Error('Endpoint logged');
+  focusCheck('Gemini 503 returns a clear failure for the next eligible model, without sleeping',()=>{
+    const run=mockGeminiTransport([{status:503,body:{error:{message:'Model overloaded'}}}]);
+    const r=run.send();if(r.success||r.errorCode!=='AI_TEMPORARILY_UNAVAILABLE'||run.requests.length!==1||run.waits.length)throw Error('503 single-attempt contract failed');
+    if(!run.log.some(x=>x.action==='AI_QUESTION_GEMINI_ATTEMPT_FAILED')||run.log.some(x=>x.detail.includes('mock:gemini')))throw Error('Unsafe or missing attempt audit');
   });
-  focusCheck('Gemini 429 respects bounded Retry-After and correctly identifies rate limit',()=>{
-    const run=mockGeminiTransport([{status:429,headers:{'Retry-After':'3'},body:{error:{message:'Rate limit exceeded'}}},{data:{ok:true}}]);
-    if(!run.send().success || run.waits[0]!==3000) throw Error('429 Retry-After ignored');
-    if(run.ctx.cneAiGeminiFailureType_(429,'Rate limit exceeded')!=='AI_RATE_LIMITED') throw Error('429 misclassified');
+  focusCheck('Gemini 429 exposes Retry-After to model cooldown and classifies quota',()=>{
+    const run=mockGeminiTransport([{status:429,headers:{'Retry-After':'3'},body:{error:{message:'Rate limit exceeded'}}}]);
+    const r=run.send();if(r.success||r.retryAfterMs!==3000||r.errorCode!=='AI_RATE_LIMITED'||run.requests.length!==1)throw Error('429 Retry-After contract failed');
+    const daily=mockGeminiTransport([{status:429,body:{error:{message:'Free tier quota exceeded, daily limit reached'}}}]);if(daily.send().errorCode!=='AI_QUOTA_LIMITED'||daily.requests.length!==1)throw Error('Daily quota misclassified');
   });
-  focusCheck('Gemini daily quota exhaustion does not waste retry attempts',()=>{
-    const run=mockGeminiTransport([{status:429,body:{error:{message:'Free tier quota exceeded, daily limit reached'}}}]);
-    const result=run.send();
-    if(result.success||result.errorCode!=='AI_QUOTA_LIMITED'||run.requests.length!==1||run.waits.length) throw Error('Daily quota unnecessarily retried');
-  });
-  focusCheck('Persistent 503 failure stops after four attempts with a clear overload code',()=>{
-    const run=mockGeminiTransport([{status:503,body:{error:{message:'Model currently overloaded'}}}]);
-    const result=run.send();
-    if(result.success||result.errorCode!=='AI_TEMPORARILY_UNAVAILABLE'||run.requests.length!==4||run.waits.length!==3||run.waits.some((ms,i)=>ms<750*Math.pow(2,i)||ms>1500*Math.pow(2,i))) throw Error('503 exhaustion not bounded');
-    if(run.log.filter(x=>x.action==='AI_QUESTION_GEMINI_FAILED').length!==1) throw Error('Final overload audit missing');
-  });
-  focusCheck('Invalid Gemini API request fails immediately; network interruption can recover',()=>{
-    const invalid=mockGeminiTransport([{status:400,body:{error:{message:'Invalid schema'}}}]);
-    const bad=invalid.send();
-    if(bad.success||bad.errorCode!=='AI_REQUEST_REJECTED'||invalid.requests.length!==1||invalid.waits.length) throw Error('Permanent request error was retried');
-    const net=mockGeminiTransport([{throw:true},{data:{ok:true}}]);
-    if(!net.send().success||net.requests.length!==2||net.waits.length!==1) throw Error('Transient network error not retried');
-  });
-  focusCheck('Malformed structured response is retried but never accepted without JSON',()=>{
-    const run=mockGeminiTransport([{body:{candidates:[{content:{parts:[{text:'not JSON'}]}}]}},
-      {data:{ok:true}}]);
-    if(!run.send().success || run.requests.length!==2) throw Error('Malformed JSON erroneously accepted');
-  });
-  focusCheck('Answer-key-only Gemini schema has no writable clinical stem or source fields',()=>{
-    const ctx=freshLibrarySandbox();
-    const schema=ctx.cneAiAnswerKeySchema_();
-    if(schema.type!=='OBJECT'||Object.keys(schema.properties).join(',')!=='correctOption'||
-       schema.properties.correctOption.enum.join(',')!=='A,B,C,D') throw Error('Key-only repair schema not limited to A-D');
-    const prompt=ctx.cneAiAnswerKeyRepairPrompt_('IV Cannulation','Select venous access',{questionText:'Question',optionA:'Correct',optionB:'Wrong',optionC:'Wronger',optionD:'Worst',explanation:'Rationale'},'Source','Verified evidence text');
-    if(!prompt.includes('NOT rewrite')||!prompt.includes('Verified source text')) throw Error('Answer repair prompt can rewrite evidence');
-  });
-  focusCheck('Safe answer-field normalization accepts labels but never guesses ambiguous answers',()=>{
-    const ctx=freshLibrarySandbox(), o={A:'Select vein',B:'Assess site',C:'Stop',D:'Document'};
-    for (const value of ['Correct answer: B','Answer is B','Choice B','B) Assess site'])
-      if(ctx.cneAiNormalizeCorrectOption_(value,o)!=='B') throw Error('Unambiguous label rejected: '+value);
-    for (const value of ['B or C','Either A/B','Any of the above','B) Wrong clinical text','B and D'])
-      if(ctx.cneAiNormalizeCorrectOption_(value,o)) throw Error('Ambiguous/wrong answer guessed: '+value);
-  });
-  focusCheck('Invalid answer-key is repaired without modifying question, options, rationale or source',()=>{
-    let original;
-    const run=mockBlueprintScenario({mutateInitial:qs=>{
-      qs[0].correctOption='A or B';original={...qs[0]};
-    },makeRepair:()=>({correctOption:'A'})});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success||result.data.length!==5||run.calls.length!==3) throw Error('Key-only repair failed '+JSON.stringify(result));
-    const schema=run.calls[2].schema;
-    if(schema.properties.questionText||!schema.properties.correctOption||!run.calls[2].prompt.includes('ANSWER-KEY FORMAT REPAIR ONLY')) throw Error('Full rewrite schema used for key repair');
-    const q=result.data[0];
-    if(q.questionText!==original.questionText||q.optionA!==original.optionA||q.explanation!==original.explanation||q.correctOption!=='A') throw Error('Unrelated clinical fields changed');
-  });
-  focusCheck('Answer-key-only repair cannot force invalid objective into partial validated set',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{qs[0].correctOption='A or B';},makeRepair:()=>({correctOption:'D'})});
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(!result.success || !result.partial || result.data.length!==4 ||
-       result.data.some(q=>q.objectiveId==='OBJ_1') ||
-       !result.failures.some(f=>f.objectiveId==='OBJ_1')) throw Error('Unsupported answer key was accepted into partial set');
-    if(run.calls.length>4) throw Error('Repair exceeded per-question limit');
-  });
-  focusCheck('Gemini overload during a question repair preserves the technical error code',()=>{
-    const run=mockBlueprintScenario({mutateInitial:qs=>{qs[0].correctOption='A or B';},transportError:role=>role==='repair'});
-    run.ctx.Utilities={sleep:()=>{}};
-    const result=run.ctx.generateAiQuestionsInternal({cneId:'IV_CNE',reservationToken:'TOKEN'},{employeeId:'ADM'});
-    if(result.success||result.errorCode!=='AI_TEMPORARILY_UNAVAILABLE'||result.data||run.calls.length!==4) throw Error('Repair overload incorrectly reported as invalid answer '+JSON.stringify(result));
+  focusCheck('Permanent error stops; network and malformed JSON return retryable failures',()=>{
+    for(const [item,code] of [[{status:400},'AI_REQUEST_REJECTED'],[{throw:true},'AI_NETWORK_ERROR'],[{body:{candidates:[{content:{parts:[{text:'not JSON'}]}}]}},'AI_INVALID_RESPONSE']]){
+      const run=mockGeminiTransport([item]);const r=run.send();if(r.success||r.errorCode!==code||run.requests.length!==1)throw Error('Wrong transport failure '+code);
+    }
   });
   focusCheck('UI distinguishes Gemini overload, quota exhaustion and configuration problems',()=>{
     const ui=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
@@ -12509,52 +11533,23 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   const checks=[];
   const test=(name,fn)=>checks.push({name,fn});
   const clinical = 'Peripheral intravenous catheter insertion requires appropriate vein selection before the nurse prepares the patient\'s skin and checks for relevant complications and safety measures. '.repeat(11);
-  test('Exact quote IDs resolve only to literal spans in approved evidence',()=>{
-    const spans=ctx.cneAiVerifiedSpans_(clinical,'OBJ_1');
-    if(spans.length<2||spans.length>6) throw Error('Bounded spans missing');
-    for(const span of spans) {
-      if(!clinical.includes(span.quote)||span.quote.split(/\s+/).length<10) throw Error('Non-verbatim or short evidence span');
-    }
-    const selected=ctx.cneAiResolveVerifiedSpan_({quoteId:spans[0].id,evidenceQuote:'FAKE GEMINI QUOTE'}, {objectiveId:'OBJ_1'}, {OBJ_1:spans});
-    if(!selected.success||selected.quote!==spans[0].quote) throw Error('Verified quote ID not authoritative');
-  });
-  test('Fabricated quote IDs fail closed',()=>{
-    const spans=ctx.cneAiVerifiedSpans_(clinical,'OBJ_1');
-    const bad=ctx.cneAiResolveVerifiedSpan_({quoteId:'INVENTED_SPAN',evidenceQuote:clinical},{objectiveId:'OBJ_1'},{OBJ_1:spans});
-    if(bad.success||bad.quote) throw Error('Fabricated quote ID accepted');
-  });
-  test('Existing exact verified quotations remain backward compatible',()=>{
-    const q=ctx.cneAiResolveVerifiedSpan_({evidenceQuote:clinical},{objectiveId:'OBJ_2'},{OBJ_2:[]});
-    if(!q.success||q.quote!==clinical.trim()) throw Error('Real legacy quote blocked');
-  });
-  test('Verified quote must still support the actual clinical answer',()=>{
-    const ev={indexId:'IV1',resourceTitle:'Nursing Advanced Skills',sectionHeading:'Initiate IV Therapy',chunkText:clinical};
-    const span=ctx.cneAiVerifiedSpans_(clinical,'OBJ_1')[0];
-    const citation=ev.resourceTitle+' - '+ev.sectionHeading;
-    const diagnostic=ctx.cneAiEvidenceSupportDiagnostic_('IV Cannulation',citation,span.quote,'Give an unsupported intravenous medication dosage of 900 mg','Give 900 mg intravenously now.','',[ev],'IV1');
-    if(diagnostic.supported||diagnostic.code!=='NUMERIC_MISMATCH') throw Error('Server-owned quote bypassed numeric verification');
-  });
-  test('Two-phase actions wired with independent timeouts and owner-bound status',()=>{
-    for(const code of ["phase: 'PLAN'", "phase: 'FINISH'", "'getCNEAiJobStatus'", "params?.phase === 'PLAN' ? 150000 : 305000"])
-      if(!api.includes(code)) throw Error('Frontend action/timeout missing: '+code);
-    if(!gas.includes("case 'getCNEAiJobStatus':")||!gas.includes("phase==='FINISH'")||!gas.includes("phase==='PLAN'")) throw Error('Backend stage routes missing');
+  
+  
+  
+  
+  test('Topic-only generation and run-bound progress wired with recovery status',()=>{
+    for(const code of ["generationSource: 'TOPIC'",'progressRunId',"'getCNEAiJobStatus'", "'getCNEAiGenerationProgress'"])
+      if(!api.includes(code))throw Error('Frontend route missing: '+code);
+    if(!gas.includes("case 'getCNEAiJobStatus':")||!gas.includes("case 'getCNEAiGenerationProgress':")||!gas.includes('cneAiProgressRunKey_'))throw Error('Backend progress routes missing');
   });
   test('No unattended resubmission after uncertain timeout',()=>{
     if(!ui.includes("ApiService.getCNEAiJobStatus(targetCneId)")||!ui.includes('liveJob &&')||
-       !ui.includes("['NONE','FAILED'].includes(liveJob.state)")) throw Error('Safe retry guard missing');
-    if(!ui.includes('Resume Generation')||!ui.includes('handleGenerateAi(true)')) throw Error('Safe plan resume not exposed');
+       !ui.includes("['NONE','FAILED','STALE'].includes(liveJob.state)")) throw Error('Safe retry guard missing');
+    if(!ui.includes('Recheck Saved Questions & Quota')||!ui.includes('recovered.safeToRetry')) throw Error('Safe reconciliation not exposed');
   });
-  test('Planning and generation do not expose blueprint or token in job status',()=>{
-    const statusSource=gas.split('function handleGetCNEAiJobStatus(params,session) {')[1].split('\n}')[0];
-    if(!statusSource.includes("canResume:state==='PLANNED'")||statusSource.includes('reservationToken:job.')||statusSource.includes('objectives:job.')) throw Error('Job status exposes private state');
-  });
-  test('Generation cannot resubmit unfinished plan or claim without ScriptLock',()=>{
-    if(!gas.includes("['PLANNING','PLANNED','GENERATING','PARTIAL_SUCCESS','UNCERTAIN'].indexOf(savedJob.state)")||
-      !gas.includes('claim.tryLock(8000)')||!gas.includes("['PLANNED','PARTIAL_SUCCESS'].indexOf(current.state)===-1")) throw Error('Idempotent stage claim missing');
-  });
-  test('Generation plan pins the current material file and indexing version',()=>{
-    if(!gas.includes('materialDriveFileId:readiness.driveFileId')||!gas.includes('materialIndexedAt:readiness.indexedAt')||!gas.includes('MATERIAL_CHANGED')) throw Error('Plan is not protected against stale material');
-  });
+  
+  
+  
   test('Versioned frontend HTML is not cached across Cloudflare deployments',()=>{
     if(!cacheHeaders.includes('/index.html')||!cacheHeaders.includes('no-store')||!cacheHeaders.includes('/assets/*')) throw Error('Cache-control headers missing');
   });
@@ -12567,43 +11562,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     if(ctx.cneAiReadJob_('CNE_123',first).state!=='PLANNED') throw Error('Owner cannot resume plan');
     if(ctx.cneAiReadJob_('CNE_123',{employeeId:'EDUCATOR_2'})) throw Error('Another user accessed generation plan');
   });
-  test('Completed AI job property is removed; saved status remains briefly available in cache',()=>{
-    const fresh=vm.createContext({console});vm.runInContext(gas,fresh,{timeout:12000});
-    const props={},cache={};
-    fresh.cneAiProgressKey_=(cneId,employeeId)=>'cne_ai_prog_'+cneId+'_'+employeeId;
-    fresh.PropertiesService={getScriptProperties:()=>({
-      getProperty:key=>props[key]||null,
-      setProperty:(key,value)=>{props[key]=value;},
-      deleteProperty:key=>{delete props[key];},
-      getProperties:()=>({...props})
-    })};
-    fresh.CacheService={getScriptCache:()=>({
-      put:(key,value)=>{cache[key]=value;},get:key=>cache[key]||null
-    })};
-    fresh.sanitizeCellInput=v=>String(v||'');
-    fresh.getCNEScheduleRecord=id=>({cneId:id,status:'Scheduled'});
-    fresh.checkQuestionManagementAuthorized=()=>null;
-    const owner={employeeId:'EDUCATOR_1'}, other={employeeId:'EDUCATOR_2'};
-    const key=fresh.cneAiJobKey_('CNE_123',owner.employeeId);
-    fresh.cneAiWriteJob_('CNE_123',owner,{state:'PLANNED',reservationToken:'TOKEN_1',objectives:[{objectiveId:'OBJ_1'}]});
-    if(fresh.cneAiDeleteCompletedJob_('CNE_123',owner,'TOKEN_1'))throw Error('Incomplete blueprint deleted');
-    fresh.cneAiWriteJob_('CNE_123',owner,{state:'PARTIAL_SUCCESS'});
-    if(fresh.cneAiDeleteCompletedJob_('CNE_123',owner,'TOKEN_1'))throw Error('Partial draft deleted');
-    fresh.cneAiWriteJob_('CNE_123',owner,{state:'UNCERTAIN'});
-    if(fresh.cneAiDeleteCompletedJob_('CNE_123',owner,'TOKEN_1'))throw Error('Uncertain commit deleted');
-    fresh.cneAiWriteJob_('CNE_123',owner,{state:'SAVED',objectives:[]});
-    if(fresh.cneAiDeleteCompletedJob_('CNE_123',owner,'WRONG_TOKEN'))throw Error('Wrong reservation deleted');
-    if(fresh.cneAiDeleteCompletedJob_('CNE_123',other,'TOKEN_1'))throw Error('Other owner deleted job');
-    if(!props[key])throw Error('Valid job missing before cleanup');
-    if(!fresh.cneAiDeleteCompletedJob_('CNE_123',owner,'TOKEN_1'))throw Error('Completed job not removed');
-    if(props[key])throw Error('Script Property survived completed cleanup');
-    if(fresh.cneAiDeleteCompletedJob_('CNE_123',owner,'TOKEN_1'))throw Error('Cleanup not idempotent');
-    const status=fresh.handleGetCNEAiJobStatus({cneId:'CNE_123'},owner);
-    if(!status.success||status.data.state!=='SAVED'||status.data.canResume!==false)throw Error('Completion cache missing');
-    if(fresh.handleGetCNEAiJobStatus({cneId:'CNE_123'},other).data.state!=='NONE')throw Error('Completion disclosed to another employee');
-    delete cache[fresh.cneAiCompletedJobCacheKey_('CNE_123',owner.employeeId)];
-    if(fresh.handleGetCNEAiJobStatus({cneId:'CNE_123'},owner).data.state!=='NONE')throw Error('Expired cache not empty');
-  });
+  
   test('Legacy cleanup removes only SAVED owner-matching job properties',()=>{
     const fresh=vm.createContext({console});vm.runInContext(gas,fresh,{timeout:12000});
     const store={GEMINI_API_KEY:'never-touch'};
@@ -12624,41 +11583,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     if(fresh.cneAiReadJob_('CNE1',owner)||!fresh.cneAiReadJob_('CNE2',owner)||!fresh.cneAiReadJob_('CNE3',owner))throw Error('Incomplete job removed or complete job retained');
     if(store.GEMINI_API_KEY!=='never-touch'||!store['cne_ai_job_corrupt'])throw Error('Unrelated properties modified');
   });
-  test('Two-stage quota reservation commits once, even after a resume or second finish',()=>{
-    const fresh=vm.createContext({console});vm.runInContext(gas,fresh,{timeout:12000});
-    const store={};let reservations=0,commits=0,releases=0;
-    fresh.sanitizeCellInput=v=>String(v||'');
-    fresh.getCNEScheduleRecord=id=>({cneId:id,topic:'IV Cannulation',status:'Scheduled'});
-    fresh.checkQuestionManagementAuthorized=()=>null;
-    fresh.normalizeCNEStatus=()=> 'Scheduled';
-    fresh.isCNEQuestionsLocked=()=>false;
-    fresh.cneAiMaterialReadiness_=()=>({hasOwnMaterial:true,driveFileId:'CURRENT-FILE',indexedAt:'V1',status:'READY'});
-    fresh.cneAiProgressKey_=(id,employee)=>id+'-'+employee;
-    fresh.updateCNEAiProgress_=()=>{};
-    fresh.PropertiesService={getScriptProperties:()=>({getProperty:key=>store[key],setProperty:(key,val)=>{store[key]=val;},deleteProperty:key=>{delete store[key];}})};
-    fresh.LockService={getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})};
-    fresh.handleReserveAiQuota=()=>{reservations++;return{success:true,data:{reservationToken:'only-one-token'}};};
-    fresh.handleReleaseAiQuota=()=>{releases++;return{success:true};};
-    const questions=Array.from({length:5},(_,i)=>({id:'q_ai_'+i,question:'Distinct clinical question '+i,options:{A:'a',B:'b',C:'c',D:'d'},correctOption:'B'}));
-    fresh.generateAiQuestionsInternal=args=>args.planOnly?
-      {success:true,planned:true,data:{objectives:Array.from({length:5},(_,i)=>({objectiveId:'OBJ_'+(i+1),objective:'Clinical objective number '+i,evidenceId:'E'+i}))}}:
-      (args.preparedBlueprint?.length===5?{success:true,data:questions}:{success:false,errorCode:'GENERATION_NOT_READY'});
-    fresh.handleCommitAiQuota=()=>{commits++;return{success:true};};
-    fresh.cneHybridGetSlots_=()=>({success:true,data:[]});
-    fresh.cneHybridSelectedBankContext_=()=>[];
-    fresh.handleGetCNEQuestions=()=>({success:true,data:questions});
-    fresh.logAuditAction=()=>{};
-    const owner={employeeId:'EDUCATOR_1'}, other={employeeId:'EDUCATOR_2'};
-    const plan=fresh.handleGenerateCNEQuestions({cneId:'CNE_123',phase:'PLAN'},owner);
-    if(!plan.success||plan.data.phase!=='PLANNED')throw Error('Blueprint plan failed');
-    if(fresh.handleGetCNEAiJobStatus({cneId:'CNE_123'},owner).data.canResume!==true)throw Error('Recoverable status missing');
-    if(fresh.handleGetCNEAiJobStatus({cneId:'CNE_123'},other).data.state!=='NONE')throw Error('Cross-user job disclosure');
-    const finished=fresh.handleGenerateCNEQuestions({cneId:'CNE_123',phase:'FINISH'},owner);
-    if(!finished.success||finished.data.length!==5)throw Error('Finish did not save five questions');
-    if(store[fresh.cneAiJobKey_('CNE_123',owner.employeeId)])throw Error('Completed generation left a Script Property');
-    if(fresh.handleGenerateCNEQuestions({cneId:'CNE_123',phase:'FINISH'},owner).success)throw Error('Second commit allowed');
-    if(reservations!==1||commits!==1||releases!==0)throw Error('Quota safety regression');
-  });
+  
   console.log('\n>>> Stage recovery and source-bound quote checks');
   for(const item of checks){focusedChecks.push({name:item.name,test:item.fn});try{item.fn();focusedPassed++;console.log('✓ '+item.name);}catch(err){console.error('✗ '+item.name+': '+err.message);}}
 }
@@ -13502,122 +12427,24 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
   ];
   const base=objectives.map((o,i)=>ev(o.evidenceId,'IV cannulation','Clinical unrelated general text for '+o.objectiveId,'Baseline'))
     .concat(Array.from({length:7},(_,i)=>ev('BASE_'+(i+6),'IV cannulation','General cannulation overview','Baseline')));
-  check('Initial PLAN selects evidence only from indexed current CNE material',()=>{
-    const source=gas.slice(gas.indexOf('function retrieveCNETopicEvidence('),gas.indexOf('function extractTextFromPdf('));
-    if(!source.includes('cneAiSelectTopicEvidence_(scoredUploaded, true, cleanTopic)') ||
-       source.includes('scoredLibrary') ||source.includes('Library_Index') ||
-       !gas.includes('if (params.planOnly) return {success:true,data:{objectives:objectives},planned:true}'))
-      throw Error('Initial PLAN must use only the current material index');
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  check('Topic-generation audit identifies CNE and prompt without logging clinical content',()=>{
+    const source=gas.slice(gas.indexOf('function cneAi39Workflow_'),gas.indexOf('function handleListNursingReferenceResources'));
+    if(!source.includes("kind:'workflow'")||!source.includes('runId:session.aiAuditRunId')||source.includes('question:')||!gas.includes("cneAi39Workflow_(session,'SAVED')"))throw Error('Unsafe or missing workflow audit');
   });
-  check('Objective expansion is capped at ten extra passages, never a whole textbook',()=>{
-    const ctx=fixture();
-    const more=[];
-    for(let i=0;i<5;i++)for(let j=0;j<10;j++)
-      more.push(ev('EXP_'+i+'_'+j,'IV cannulation',objectives[i].objective+' '+(j%2?'site selection':'complication management'),'Book '+(j%3)));
-    const result=ctx.cneAiExpandObjectiveEvidence_(base,more,objectives);
-    if(result.evidence.length>22||result.addedCount>10||result.evidence.length!==base.length+result.addedCount)
-      throw Error('Excessive evidence passed to generation');
-    for(let i=0;i<5;i++)if((result.perObjective['OBJ_'+(i+1)]||[]).length>2)
-      throw Error('Objective exceeds two extra chunks');
-  });
-  check('All twelve initial evidence IDs remain eligible through FINISH',()=>{
-    const ctx=fixture(),extra=objectives.map((o,i)=>ev('X'+i,'IV cannulation',o.objective));
-    const result=ctx.cneAiExpandObjectiveEvidence_(base,extra,objectives);
-    for(const b of base)if(!result.evidence.some(item=>item.indexId===b.indexId))
-      throw Error('A PLAN evidence ID was dropped');
-  });
-  check('Duplicate source IDs and copied source text cannot pad the retrieval budget',()=>{
-    const ctx=fixture(),repeated=Array.from({length:10},(_,i)=>({...ev('DUP'+i,'IV cannulation',objectives[0].objective),
-      chunkText:text('IV cannulation',objectives[0].objective)}));
-    const outcome=ctx.cneAiExpandObjectiveEvidence_(base,repeated,objectives);
-    if(outcome.addedCount>1)throw Error('Same source content added multiple times');
-  });
-  check('Weak one-word lexical overlap does not qualify as objective evidence',()=>{
-    const ctx=fixture(),topic=ev('WEAK','IV cannulation','Peripheral IV catheter hygiene');
-    if(ctx.cneAiObjectiveEvidenceScore_('Assess site',topic)!==0)
-      throw Error('Single word match was accepted');
-  });
-  check('Better objective evidence may be rebound but unknown evidence never is',()=>{
-    const ctx=fixture(),
-      poor={...ev('BASE_1','IV cannulation','Unrelated introduction'),chunkText:text('IV','general')},
-      strong=ev('NEW','IV cannulation',objectives[0].objective),
-      low=ev('WEAK','IV cannulation','General nursing');
-    const chosen=ctx.cneAiChooseObjectiveEvidence_([objectives[0]],[poor,strong,low],{OBJ_1:['NEW','WEAK','FABRICATED']});
-    if(chosen[0].evidenceId!=='NEW')throw Error('Relevant objective source was not selected');
-    const unchanged=ctx.cneAiChooseObjectiveEvidence_([objectives[0]],[poor,strong],{OBJ_1:['FABRICATED']});
-    if(unchanged[0].evidenceId!=='BASE_1')throw Error('Unapproved source replaced original');
-  });
-  check('Source diversity favors a second reference when objective score is comparable',()=>{
-    const ctx=fixture(),o=[objectives[1]];
-    const candidates=[ev('ONE','IV cannulation',o[0].objective,'Baseline'),
-      ev('TWO','IV cannulation',o[0].objective,'New Book')];
-    const chosen=ctx.cneAiExpandObjectiveEvidence_(base,candidates,o);
-    if(chosen.addedCount<1 || !chosen.evidence.some(e=>e.resourceTitle==='New Book'))
-      throw Error('Approved alternate reference ignored');
-  });
-  check('Objective expansion retains clinical passage gate on uploaded material',()=>{
-    const source=gas.slice(gas.indexOf('function retrieveCNETopicEvidence('),gas.indexOf('function extractTextFromPdf('));
-    const gate=source.indexOf('cneAiTopicBoundEvidence_(cleanTopic, uc)');
-    const scoring=source.indexOf('scoredUploaded.push(uc)');
-    if(gate<0||scoring<gate||!source.includes('cneAiExpandObjectiveEvidence_(totalEvidence, scoredUploaded, options.objectives)'))
-      throw Error('Topic gate must apply before uploaded-material evidence is expanded');
-  });
-  check('Objective search excludes other CNE uploads and stale Drive files',()=>{
-    const source=gas.slice(gas.indexOf('function retrieveCNETopicEvidence('),gas.indexOf('function extractTextFromPdf('));
-    if(!source.includes('rowCneId !== upperCneId') ||!source.includes('currentDriveId') ||
-       !source.includes("status !== 'SUCCESS'")||!source.includes("ss.getSheetByName('Material_Index')") ||
-       source.includes('Library_Index')||source.includes('LOCAL_REFERENCE_LIB'))
-      throw Error('Current CNE ID, current Drive file and successful extraction must all be mandatory');
-  });
-  check('PLAN remains 12 chunks; FINISH performs one enhanced index retrieval',()=>{
-    if(!gas.includes('params.preparedBlueprint && Array.isArray(params.preparedBlueprint)')||
-       !gas.includes('retrieveCNETopicEvidence(cneId,record.topic,session,{objectives:params.preparedBlueprint})')||
-       !gas.includes('phase===\'FINISH\'?savedJob.objectives:null'))
-      throw Error('Two-stage bounded expansion is not wired to FINISH');
-  });
-  check('Evidence audit contains Index IDs and source names without storing passages',()=>{
-    const source=gas.slice(gas.indexOf("var audit=valData.evidenceExpansionAudit"),gas.indexOf('var byId={}; retrievedEvidence.forEach',gas.indexOf("var audit=valData.evidenceExpansionAudit")));
-    if(!source.includes("logAuditAction('AI_EVIDENCE_COVERAGE'") || !source.includes('o.evidenceId') ||
-       source.includes('source.chunkText') || source.includes('JSON.stringify(retrievedEvidence)'))
-      throw Error('Evidence coverage audit is unavailable or exposes source text');
-  });
-  check('Evidence-related validation failures may trigger one bounded alternate-source repair',()=>{
-    const start=gas.indexOf('var evidenceRebindUsed={}');
-    const end=gas.indexOf('var errors={INVALID_CORRECT_OPTION',start);
-    const repair=gas.slice(start,end);
-    if(start<0 || !repair.includes('if(needsAlternative && !evidenceRebindUsed[obj.objectiveId])')||
-       !repair.includes('audit.perObjective[obj.objectiveId]') ||
-       !repair.includes('cneAiObjectiveEvidenceScore_(obj.objective,next)<6') ||
-       !repair.includes("cneAiVerifiedSpans_(String(next.chunkText||''),obj.objectiveId)") ||
-       !repair.includes('AI_EVIDENCE_REBIND'))
-      throw Error('Source-related repairs cannot switch once to an approved alternative');
-  });
-  check('Question-repair evidence switch preserves original four-repair budget',()=>{
-    const start=gas.indexOf('function generateAiQuestionsInternal(');
-    const end=gas.indexOf('function cneAiMaterialReadiness_(',start);
-    const src=gas.slice(start,end);
-    if(!src.includes('MAX_CORRECTIONS=4, MAX_CORRECTIONS_PER_QUESTION=2') ||
-       !src.includes('correctionCount<MAX_CORRECTIONS') ||
-       !src.includes('cneAiEvidenceSupported_(') ||
-       !src.includes('validatedQuestions.push(checked.data)'))
-      throw Error('Retry quotas or final clinical check were weakened');
-  });
-  check('Original clinical citation and answer checks still precede question staging',()=>{
-    const src=gas.slice(gas.indexOf('function generateAiQuestionsInternal('),gas.indexOf('function cneAiMaterialReadiness_('));
-    if(!src.includes('cneAiCheckBlueprint_(')||!src.includes('cneAiResolveVerifiedSpan_(')||
-       !src.includes('cneAiEvidenceSupported_(') ||
-       !(src.indexOf('cneAiEvidenceSupported_(')<src.indexOf('validatedQuestions.push(')))
-      throw Error('Clinical verification was weakened');
-  });
-  check('Quota and draft-first commit require material and never allow library consent',()=>{
-    const generate=gas.slice(gas.indexOf('function handleGenerateCNEQuestions('));
-    if(!generate.includes('cneAiMaterialReadiness_(cneId)') ||
-       !generate.includes('MATERIAL_NOT_INDEXED')||
-       !generate.includes('handleCommitAiQuota({') ||
-       !generate.includes("planOnly: phase==='PLAN'")||
-       gas.includes('allowLibraryOnly') || gas.includes('LIBRARY_CONSENT_REQUIRED'))
-      throw Error('Quota, material gate, or draft-first commit is missing or legacy consent returned');
-  });
+  
+  
+  
+  
   console.log('\n>>> Objective-specific indexed evidence expansion checks');
   for(const item of checks){focusedChecks.push(item);try{item.test();focusedPassed++;console.log('✓ '+item.name);}catch(e){console.error('✗ '+item.name+': '+e.message);}}
 }
@@ -13658,31 +12485,10 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     ctx.cneAiSelectTopicEvidence_=(items)=>items.slice(0,12);
     return {ctx,stats,sh,grid};
   };
-  check('Material-only lookup scans CNE IDs, batches relevant rows and avoids loading unrelated passage text',()=>{
-    const {ctx,stats}=setup(),res=ctx.retrieveCNETopicEvidence('CNE-A','IV cannulation',{},{});
-    if(!res.success||res.evidence.length!==12||res.evidence.some(x=>x.sourceType!=='UPLOADED_CNE'))
-      throw Error('Current CNE evidence was not selected');
-    if(stats.full!==0||!stats.reads.some(x=>x.c===2&&x.w===1)||stats.reads.some(x=>x.w>1 && x.n>40))
-      throw Error('Material-only retrieval fetched full history or unrelated CNE text');
-    if(res.evidence.some(x=>x.indexId==='MIDX-V3_163'||x.indexId==='MIDX-V3_164'))
-      throw Error('Stale-file or failed-extraction passages were accepted');
-  });
-  check('No current indexed CNE source fails closed without consulting Library_Index',()=>{
-    const {ctx,stats}=setup(false),res=ctx.retrieveCNETopicEvidence('CNE-A','IV cannulation',{},{});
-    if(res.success||res.errorCode!=='INSUFFICIENT_TOPIC_MATERIAL'||stats.full!==0)
-      throw Error('Unrelated CNE material improperly satisfied retrieval');
-  });
-  check('Unindexed current file fails closed before reading topic passages',()=>{
-    const {ctx}=setup();ctx.cneAiMaterialReadiness_=()=>({hasOwnMaterial:false,status:'INDEXING',message:'Material not indexed'});
-    const res=ctx.retrieveCNETopicEvidence('CNE-A','IV cannulation',{},{});
-    if(res.success||res.errorCode!=='MATERIAL_NOT_INDEXED')throw Error('Index readiness gate bypassed');
-  });
-  check('Semantic clinical windows are bounded and preserve complete sentences',()=>{
-    const {ctx}=setup(false);
-    const windows=ctx.cneMaterialSemanticWindows_('The nurse checks IV site integrity and assesses for infiltration. '.repeat(70));
-    if(windows.length<3||windows.some(w=>w.length>1450)||windows.some(w=>!/[.!?]$/.test(w)))
-      throw Error('Semantic passage splitting dropped clinical sentences or exceeded cap');
-  });
+  
+  
+  
+  
   console.log('\n>>> Current material-only evidence retrieval and semantic chunking');
   for(const item of checks){focusedChecks.push(item);try{item.test();focusedPassed++;console.log('✓ '+item.name);}catch(e){console.error('✗ '+item.name+': '+e.message);}}
 }
@@ -13710,113 +12516,19 @@ References
 http://example.org/
 Textbook of Medical Surgical Nursing
 THANK YOU!`;
-  add('V3 index preserves distinct CKD sections and excludes References/THANK YOU',()=>{
-    const chunks=ctx.chunkExtractedContent(ckd,'PDF','Chronic kidney disease');
-    const names=chunks.map(c=>c.heading.toLowerCase());
-    for(const h of ['definition','risk factors','metabolic changes','nursing management'])
-      assert(names.includes(h),'Missing clinical heading: '+h);
-    assert(!chunks.some(c=>/example\.org|thank you|textbook of medical surgical nursing/i.test(c.text)));
-    assert(chunks.every(c=>!/^chronic kidney disease$/i.test(c.heading)));
+  
+  
+  
+  
+  
+  
+  
+  add('Legacy index is not required or exposed as current readiness',()=>{
+    assert(!modal.includes('needsQualityReindex')&&!modal.includes('Re-extract Current File'));
+    assert(modal.includes('AI questions use the CNE topic only'));
   });
-  add('V3 index detects actual specialty keywords and no invented unrelated topic',()=>{
-    const data='Chronic kidney disease (CKD) may cause hyperkalemia, proteinuria, metabolic acidosis, and uremia. GFR should be assessed before dialysis. Erythropoietin changes may contribute to anemia.';
-    const kws=ctx.cneMaterialClinicalKeywords_(data,'Metabolic changes').toLowerCase();
-    for(const k of ['chronic kidney disease','glomerular filtration rate','hyperkalemia','proteinuria','uremia'])
-      assert(kws.includes(k),'Missing grounded specialty term: '+k);
-    assert(!kws.includes('blood transfusion')&&!kws.includes('iv cannulation'));
-  });
-  add('V3 quality requires more than long generic or single-section text',()=>{
-    const bad=[mk('General Content','This is a general introduction that provides some information. '.repeat(25))];
-    assert.equal(ctx.cneMaterialEvidenceQuality_(bad).success,false);
-    const goodRows=ctx.chunkExtractedContent(ckd,'PDF','Chronic kidney disease');
-    const q=ctx.cneMaterialEvidenceQuality_(goodRows);
-    assert.equal(q.success,true);assert(q.sectionCount>=4);assert(q.validChunks>=4);
-  });
-  add('V3 reindex never reuses earlier chunk count as a quality shortcut',()=>{
-    const section=gas.slice(gas.indexOf('function indexLearningResourceContent('),gas.indexOf('function cneReferenceChunkReadable_('));
-    assert(!section.includes('alreadyIndexedCount >= rowsToInsert.length'));
-    assert(section.includes('cneMaterialContentFingerprint_(extractedText)'));
-    assert(section.includes('INDEX_REPLACEMENT_INCOMPLETE'));
-    assert(section.includes('deleteSheetRowsByIndices(sheet, rowsToDelete)'));
-  });
-  add('V3 index fingerprint and version marker are deterministic',()=>{
-    assert.equal(ctx.cneMaterialContentFingerprint_(ckd),ctx.cneMaterialContentFingerprint_(ckd));
-    assert.notEqual(ctx.cneMaterialContentFingerprint_(ckd),ctx.cneMaterialContentFingerprint_(ckd+'more'));
-    assert(ctx.cneMaterialCurrentIndexId_('IDX_CNE_ABCDEFGH_V3_A1B2C3D4_C1'));
-    assert(!ctx.cneMaterialCurrentIndexId_('IDX_CNE_ABCDEFGH_C1'));
-  });
-  add('Evidence selection covers distinct sections before extra passages',()=>{
-    const candidates=[];
-    for(let i=0;i<8;i++)candidates.push({sourceType:'UPLOADED_CNE',sectionHeading:'Diagnosis',indexId:'D'+i,chunkText:good.repeat(3)+i});
-    for(const label of ['Risk factors','Metabolic changes','Nursing management','Patient education'])
-      candidates.push({sourceType:'UPLOADED_CNE',sectionHeading:label,indexId:label,chunkText:(good+' '+label+'. ').repeat(3)});
-    const picked=ctx.cneAiSelectTopicEvidence_(candidates,true,'CKD');
-    assert.equal(picked.length,12);
-    assert.equal(new Set(picked.slice(0,5).map(c=>c.sectionHeading)).size,5);
-  });
-  add('AI retrieval never falls back to library and prioritizes clinical passage',()=>{
-    const src=gas.slice(gas.indexOf('function retrieveCNETopicEvidence('),gas.indexOf('function extractTextFromPdf('));
-    assert(!src.includes("ss.getSheetByName('Library_Index')"));
-    assert(src.includes('cneMaterialCurrentIndexId_(row[idCol])'));
-    const weak={chunkText:'General information about staff and resources for nurses. '.repeat(6),sectionHeading:'General Content',clinicalKeywords:'',topic:'CKD'};
-    const strong={chunkText:'Hyperkalemia causes cardiac rhythm problems in patients with chronic kidney disease. '.repeat(6),sectionHeading:'Metabolic changes',clinicalKeywords:'hyperkalemia, chronic kidney disease',topic:'CKD'};
-    assert(ctx.cneAiClinicalPassageScore_('CKD',strong,50)>ctx.cneAiClinicalPassageScore_('CKD',weak,500));
-  });
-  add('Legacy index prompts re-extraction instead of falsely displaying AI readiness',()=>{
-      assert(modal.includes('needsQualityReindex')&&modal.includes('Quality reindex required'));
-      assert(modal.includes('older indexing algorithm')&&modal.includes('Re-extract Current File'));
-      assert(modal.includes("!needsQualityReindex")||modal.includes('needsQualityReindex ||'));
-
-  });
-  add('V3 indexing writes then verifies replacement; failed OCR preserves prior rows',()=>{
-    const isolate={console,Date,Math};vm.createContext(isolate);
-    vm.runInContext(gas,isolate,{timeout:15000});
-    const indexHeaders=['Index_ID','CNE_ID','Drive_File_ID','Resource_Title','Topic','Section_Heading','Chunk_Index','Chunk_Text','Clinical_Keywords','Extraction_Status','Updated_At'];
-    const refHeaders=Array.from(isolate.CNE_SHEET_HEADERS['Material_List']);
-    function sheet(rows){return {rows,getName(){return this===ref?'Material_List':'Material_Index';},getLastRow(){return rows.length;},getLastColumn(){return rows[0].length;},
-      getRange(row,col,height=1,width=1){return {
-        getValue(){return rows[row-1]?.[col-1]??'';},
-        getValues(){return Array.from({length:height},(_,i)=>Array.from({length:width},(_,j)=>rows[row-1+i]?.[col-1+j]??''));},
-        setValues(values){values.forEach((r,i)=>r.forEach((v,j)=>{while(rows.length<row+i)rows.push([]);rows[row-1+i][col-1+j]=v;}));}
-      };},deleteRow(at){rows.splice(at-1,1);},deleteRows(at,n){rows.splice(at-1,n);}};}
-    const refRecord={CNE_ID:'CNE-X',Drive_File_ID:'FILE123',Indexing_Status:'SUCCESS',Indexing_Error_Code:'',Indexing_Message:'old',Chunks_Count:1,Indexed_At:'now'};
-    const ref=sheet([refHeaders,refHeaders.map(h=>refRecord[h]??'')]);
-    const idx=sheet([indexHeaders,['IDX_OLD','CNE-X','FILE123','Old','CKD','General Content',1,'Old passage','','SUCCESS','2026']]);
-    const sheets={'Material_List':ref,'Material_Index':idx};
-    isolate.getOrCreateSheet=name=>sheets[name];
-    isolate.getHeaderMap=sh=>Object.fromEntries(sh.rows[0].map((head,i)=>[head.toLowerCase().replace(/[^a-z0-9]/g,''),i]));
-    isolate.cneRequireIndexHeaders_=()=>{};isolate.logAuditAction=()=>{};
-    isolate.findExactRowInColumn_=(sh,col,id)=>sh.rows.findIndex((r,i)=>i>0&&r[col]===id)+1;
-    isolate.cneWriteHeaderRows_=(sh,headers,rows,start)=>rows.forEach((r,i)=>{sh.rows[start+i-1]=r;});
-    isolate.SpreadsheetApp={flush:()=>{}};
-    isolate.LockService={getScriptLock:()=>({waitLock:()=>{},releaseLock:()=>{}})};
-    const passage='Nursing assessment includes monitoring renal function, potassium, edema and blood pressure. ';
-    function material(tail){return 'Definition\nChronic kidney disease may reduce renal function and GFR. '+passage.repeat(7)+
-      '\nRisk factors\nDiabetes mellitus and hypertension may increase CKD risk. '+passage.repeat(7)+
-      '\nMetabolic changes\nHyperkalemia can contribute to abnormal heart rhythms. '+passage.repeat(7)+
-      '\nNursing management\nMonitor fluid intake, daily weight and serum potassium. '+passage.repeat(7)+tail+
-      '\nReferences\nhttps://example.org\nTHANK YOU!';}
-    let text=material('');
-    isolate.extractLearningResourceContentCore=()=>({success:true,data:{extractedText:text}});
-    const run=()=>isolate.indexLearningResourceContent('CNE-X','FILE123','CKD.pdf','PDF','Chronic kidney disease',{employeeId:'USER'},false);
-    const first=run();assert(first.success&&first.indexVersion==='V4');
-    const firstId=idx.rows[1][0],firstCount=first.chunksCount;
-    assert(idx.rows.every((r,i)=>i===0||r[0].includes('_V4_')));
-    text=material(' A revised material note.');
-    const second=run();assert(second.success&&second.chunksCount===firstCount);
-    assert.notEqual(idx.rows[1][0],firstId);
-    assert.equal(idx.rows.length,firstCount+1);
-    const latestId=idx.rows[1][0];
-    isolate.extractLearningResourceContentCore=()=>({success:false,errorCode:'OCR_FAILED',message:'Test OCR failure'});
-    const failed=run();assert.equal(failed.success,false);
-    assert(idx.rows.some(r=>r[0]===latestId),'Last good index must not be erased by failed extraction');
-    assert.equal(ref.rows[1][refHeaders.indexOf('Indexing_Status')],'FAILED','Failed indexing cannot advertise stale evidence as ready');
-  });
-  add('Gemini blueprint requires clinical topic diversity using indexed passages only',()=>{
-    assert(gas.includes('Cover distinct source sections'));
-    assert(gas.includes('Use only UPLOADED_CNE passages'));
-    assert(!gas.includes('allowLibraryOnly'));
-  });
+  
+  
   console.log('\n>>> Clinical evidence indexing V3 checks');
   for(const t of tests){focusedChecks.push(t);try{t.fn();focusedPassed++;console.log('✓ '+t.name);}catch(e){console.error('✗ '+t.name+': '+(e.stack||e.message));}}
 }
@@ -13936,11 +12648,11 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(modal.includes("{activeView === 'bank' ? ("));
       assert(bankPanel.includes('overflow-y-auto') && bankPanel.includes('min-h-0') && bankPanel.includes('flex-1'));
       assert(!bankPanel.includes('max-h-72') && !modal.includes('bankOpen'));
-      assert(!bankPanel.includes('Replaced Questions History') && !bankPanel.includes('setShowManualTypePicker'));
+      assert(!bankPanel.includes('Question History') && !bankPanel.includes('setShowManualTypePicker'));
     }],
     ['My Questions contains AI actions, finalization and Save/Next, separate from Bank', () => {
       assert(modal.includes("{activeView === 'questions' && <div"));
-      assert(mine.includes('Replaced Questions History'));
+      assert(mine.includes('Question History'));
       assert(mine.includes('Generate 5 MCQs with AI')&&mine.includes('onClick={() => setShowManualTypePicker(open => !open)}'));
       assert(modal.includes('onClick={() => void performSaveQuestions(true)}'));
       assert(!bankPanel.includes('setShowManualTypePicker')&&!bankPanel.includes('Save &amp; Next'));
@@ -13952,7 +12664,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(mine.includes('showManualTypePicker && canInteractWithQuestionTools'));
       assert(mine.includes("onClick={() => handleAddManualQuestion('TEXT')}") && mine.includes("onClick={() => handleAddManualQuestion('IMAGE')}"));
       assert(!bankPanel.includes('setShowManualTypePicker'));
-      assert(modal.includes('const canInteractWithQuestionTools = canModify && isPageReady && !checkingMaterial && !materialCheckRef.current && !isGenerating && !generatingRef.current && !isSaving'));
+      assert(modal.includes('const canInteractWithQuestionTools = canModify && isPageReady && !materialCheckRef.current && !isGenerating && !generatingRef.current && !isSaving'));
 
     }],
     ['Imported textbook items show an Imported status and cannot be reimported from the same list', () => {
@@ -13993,7 +12705,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(!section('const requestAiGeneration = async', '  const handleGenerateAi = async').includes('void searchBank('));
     }],
     ['Close and entering Question Bank remain guarded during import/generation', () => {
-      assert(modal.includes('disabled={isSaving || isGenerating || !!importingBankId}'));
+      assert(modal.includes('disabled={isSaving || isGenerating || !!importingBankId || !!uploadingImageId}'));
       assert(modal.includes('if (!canModify || !isPageReady || isGenerating || isSaving || importingBankId) return;'));
       assert(modal.includes('disabled={!canInteractWithQuestionTools || !!importingBankId}'));
 
@@ -14914,7 +13626,7 @@ if (selected.some(item => item.id === 'security' || item.id === 'workflows') && 
       const sections=[
         ['handleSaveReferenceMaterial(',"normalizeCNEStatus(record.status) === 'Completed'"],
         ['handleUploadLearningResource(',"normalizeCNEStatus(record.status) === 'Completed'"],
-        ['handleGenerateCNEQuestions(',"generationStatus === 'Completed'"],
+        ['handleReserveAiQuota(',"lifecycleStatus === 'Completed' || lifecycleStatus === 'Canceled'"],
         ['handleSaveCNEQuestions(',"isCNEClosedForParticipantAccess(record)"],
         ['handleGetQRToken(',"isCNEClosedForParticipantAccess(record)"],
         ['handleGetPostTestQuestions(',"isCNEClosedForParticipantAccess(record)"],
@@ -15519,7 +14231,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(questionsUi.includes('onClick={openQuestionBank}')&&questionsUi.includes('onClick={() => setShowManualTypePicker(open => !open)}'));
       assert(questionsUi.includes('Generate 5 MCQs with AI')&&questionsUi.includes('Manual Question'));
       assert(questionsUi.includes('disabled={!canInteractWithQuestionTools || !!importingBankId}'));
-      assert(questionsUi.includes('Resume interrupted AI generation')&&questionsUi.includes('Finalize all complete drafts'));
+      assert(questionsUi.includes('Previous AI generation requires reconciliation')&&questionsUi.includes('Finalise all complete manual drafts'));
       assert(questionsUi.includes('max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3')&&questionsUi.includes('aria-label="Close CNE Questions"'));
 
     }],
@@ -15750,17 +14462,14 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
     ['CNE bank finds up to 20 matches nonblocking and imports only with review', () => {
       assert(bank.includes('out.slice(0,20)'));
       assert(questions.includes('void ApiService.searchCNEReferenceQuestions(cneId'));
-      assert(questions.includes('window.confirm(`Review the answer and rationale?'));
+      assert(!questions.includes('window.confirm') && questions.includes("requestConfirmation({kind:'import',cneId,questionId:q.questionId})"));
       assert(questions.includes('.slice(0, 20)'));
     }],
-    ['AI setup is on demand and PLAN keeps authoritative material validation', () => {
-      const open = questions.slice(questions.indexOf('useEffect(() => {'),questions.indexOf('const editableQuestionFingerprint'));
-      assert(!open.includes('void loadMaterialStatus('));
-      assert(!questions.includes("setMaterialChoice('confirm')"));
-      assert(!questions.includes('Have you uploaded the learning material'));
-      assert(!questions.includes('allowLibraryOnly'));
-      assert(questions.includes('void openAiGenerationSetup();'));
-      assert(questions.includes('void handleGenerateAi();'));
+    ['AI setup is on demand and uses topic-only generation', () => {
+      const open=questions.slice(questions.indexOf('useEffect(() => {'),questions.indexOf('const editableQuestionFingerprint'));
+      assert(!open.includes('ApiService.generateCNEQuestions'));
+      assert(questions.includes('setShowAiSetup(true)')&&questions.includes('void handleGenerateAi();'));
+      assert(!questions.includes('ApiService.planCNEAiGeneration')&&!questions.includes('ApiService.getCNEAiMaterialStatus'));
     }],
     ['CNE question popup uses phone viewport and scrollable content', () => {
       assert(questions.includes('h-[100dvh]'));
@@ -15838,11 +14547,11 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(admin.includes('<AdminAreas user={user} />'));
       assert(admin.includes('<AdminTeachingModes user={user} />'));
     }],
-    ['Only CNE material indexing is exposed; library PDFs remain readable', () => {
+    ['Both retired indexing engines absent', () => {
       assert(!bank.includes("case 'indexNursingReferenceResource':"));
       assert(!bank.includes('function indexReferenceLibraryResource('));
-      assert(bank.includes('function indexLearningResourceContent('));
-      assert(upload.includes('Only material uploaded for this specific CNE'));
+      assert(!bank.includes('function indexLearningResourceContent('));
+      assert(!upload.includes('ApiService.reindexLearningResource')&&!bank.includes("case 'reindexLearningResource':"));
     }],
     ['Loading bars display genuine record counts or indeterminate state', () => {
       const progress=readFileSync(join(ROOT_DIR,'src/components/common/LoadingProgress.tsx'),'utf8');
@@ -15918,12 +14627,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8').includes('getSharedSchedule()'));
       assert(cal.includes('const getIndiaCalendarDate') && cal.includes('eventsByDay'));
     }],
-    ['CNE index uses clinical keywords and narrowed retrieval', () => {
-      assert(bank.includes('cneMaterialClinicalKeywords_(chunkText,chunks[c].heading)'));
-      const fn=bank.slice(bank.indexOf('function retrieveCNETopicEvidence('), bank.indexOf('function cneAiMaterialReadiness_('));
-      assert(fn.includes('idValues = materialIndexSheet.getRange('));
-      assert(!fn.includes('materialIndexSheet.getDataRange().getValues()'));
-    }]
+    
   ];
   console.log('\n>>> Approved CNE improvements verification');
   for (const [name,test] of checks) {
@@ -15970,104 +14674,26 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
   ctx.cneAiClinicalPassageScore_ = (_, __, score) => score;
   const session = { employeeId: 'USER-1' };
   const checks = [
-    ['Current successfully indexed material is ready', () => {
-      assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial, true);
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    ['Upload is storage-only and cannot launch OCR/indexing', () => {
+      const material=readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
+      const additional=readFileSync(join(ROOT_DIR,'src/components/cne/AddResourceModal.tsx'),'utf8');
+      assert(!material.includes('deferIndexing')&&!additional.includes('deferIndexing'));
+      assert(!material.includes('ApiService.reindexLearningResource')&&!additional.includes('ApiService.reindexLearningResource'));
+      const upload=code.slice(code.indexOf('function handleUploadLearningResource('),code.indexOf('function handleDeleteLearningResource('));
+      assert(!upload.includes('Indexing_Status')&&!upload.includes('indexLearningResourceContent(')&&upload.includes('File_Size:fileSize'));
     }],
-    ['Legacy SUCCESS without uploader responsibility cannot bypass indexing guard', () => {
-      const approved=ref.rows[1][3];ref.rows[1][3]='Clinical material indexed (V3)';
-      try {const state=ctx.cneAiMaterialReadiness_('CNE-1');
-        assert.equal(state.hasOwnMaterial,false);
-        assert.equal(state.status,'NEEDS_REVIEW');
-        assert.equal(state.errorCode,'UPLOADER_REINDEX_REQUIRED');
-      } finally {ref.rows[1][3]=approved;}
-    }],
-    ['Evidence excludes a different Drive file even for the same CNE', () => {
-      const result = ctx.retrieveCNETopicEvidence('CNE-1', 'Sepsis', session);
-      assert.equal(result.success, true);
-      assert.equal(result.evidence.length, 2);
-      assert.equal(result.evidence[0].indexId, 'IDX_CNE-1_FILE-A_V3_1234ABCD_C1');
-    }],
-    ['Legacy false-SUCCESS index requires an explicit V3 rebuild', () => {
-      const currentId=index.rows[2][0];index.rows[2][0]='IDX-LEGACY';
-      const otherId=index.rows[3][0];index.rows[3][0]='IDX-LEGACY-2';
-      try {const result=ctx.cneAiMaterialReadiness_('CNE-1');
-        assert.equal(result.hasOwnMaterial,false);
-        assert.equal(result.errorCode,'INDEX_UPGRADE_REQUIRED');}
-      finally {index.rows[2][0]=currentId;index.rows[3][0]=otherId;}
-    }],
-    ['Material replacement invalidates old index', () => {
-      ref.rows[1][1] = 'FILE-NEW';
-      try {
-        assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial, false);
-        assert.equal(ctx.retrieveCNETopicEvidence('CNE-1', 'Sepsis', session).success, false);
-      } finally { ref.rows[1][1] = 'FILE-A'; }
-    }],
-    ['Failed indexing disables AI generation', () => {
-      ref.rows[1][2] = 'FAILED';
-      try { assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').status, 'FAILED'); }
-      finally { ref.rows[1][2] = 'SUCCESS'; }
-    }],
-    ['Missing successful index prevents AI generation', () => {
-      const current = index.rows.pop();
-      try { assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial, false); }
-      finally { index.rows.push(current); }
-    }],
-    ['Corrupt PDF bytes cannot be accepted as a successful clinical index', () => {
-      const corrupt = 'u\u00e1v>v\u009b\u00f8wVw\u00b3xxnx\u00ccy*y\u0089y\u00e7zFz\u00a5{{c'.repeat(20);
-      assert.equal(ctx.cneMaterialTextReadable_(corrupt,8), false);
-      const row = index.rows[2]; const previous = row[7];
-      row[7] = corrupt;
-      try {
-        const state = ctx.cneAiMaterialReadiness_('CNE-1');
-        assert.equal(state.hasOwnMaterial,false);
-        assert.equal(state.status,'FAILED');
-      } finally { row[7] = previous; }
-    }],
-    ['Extraction success without completed Gemini review cannot ground Post-Test questions', () => {
-      const original=ref.rows[1][3];
-      ref.rows[1][3]=original.replace(/ \| GEMINI_REVIEW=COMPLETE[^|]*/, '').replace(/ \| REVIEWED=\d+/, '').replace(/ \| TOTAL=\d+/, '');
-      try {
-        const notReady=ctx.cneAiMaterialReadiness_('CNE-1');
-        assert.equal(notReady.hasOwnMaterial,false);
-        assert.equal(notReady.errorCode,'GEMINI_REVIEW_REQUIRED');
-      } finally {ref.rows[1][3]=original;}
-    }],
-    ['Valid indexed passages remain usable after screening', () => {
-      assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial,true);
-    }],
-    ['Upload and OCR are explicit, separate material stages', () => {
-      const material = readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
-      const additional = readFileSync(join(ROOT_DIR,'src/components/cne/AddResourceModal.tsx'),'utf8');
-      assert(material.includes('deferIndexing: true') && material.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted,'));
-      assert(additional.includes('deferIndexing:true') && additional.includes('ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted,'));
-      assert(code.includes('cneExtractPdfWithDriveOcr_') && code.includes('ocrLanguage=en'));
-      assert(code.includes('forIndex:true') && code.includes('DOCUMENT_TOO_LONG'));
-    }],
-    ['OCR fallback converts scanned PDF and deletes temporary Google Doc', () => {
-      let trashed=false;
-      ctx.Utilities={getUuid:()=>'TESTUUID',newBlob:(v)=>({getBytes:()=>Array.from(Buffer.from(String(v),'utf8'))})};
-      ctx.ScriptApp={getOAuthToken:()=>'FAKE_TOKEN'};
-      ctx.UrlFetchApp={fetch:(url,options)=>{
-        assert(url.includes('uploadType=multipart') && url.includes('ocrLanguage=en'));
-        assert(options.headers.Authorization==='Bearer FAKE_TOKEN');
-        return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({id:'TEMP_DOC'})};
-      }};
-      ctx.DocumentApp={openById:()=>({getBody:()=>({getText:()=>('Chronic kidney disease nursing teaching includes fluid balance monitoring, careful renal assessments and evaluation of electrolyte abnormalities. ').repeat(12)})})};
-      ctx.DriveApp={getFileById:(id)=>({setTrashed:(value)=>{assert(id==='TEMP_DOC' && value===true);trashed=true;}})};
-      const result=ctx.cneExtractPdfWithDriveOcr_({getBytes:()=>[37,80,68,70,45]});
-      assert.equal(result.success,true);
-      assert.equal(result.method,'DRIVE_OCR');
-      assert.equal(trashed,true);
-    }],
-    ['OCR fallback refuses unreadable text without leaving temp Docs', () => {
-      let trashed=false;
-      ctx.DocumentApp={openById:()=>({getBody:()=>({getText:()=>('\u0088\u0099~\u0081').repeat(200)})})};
-      ctx.DriveApp={getFileById:()=>({setTrashed:()=>{trashed=true;}})};
-      const result=ctx.cneExtractPdfWithDriveOcr_({getBytes:()=>[37,80,68,70,45]});
-      assert.equal(result.success,false);
-      assert.equal(result.errorCode,'OCR_INSUFFICIENT');
-      assert.equal(trashed,true);
-    }],
+    
+    
     ['Library-only generation and consent flags are absent', () => {
       assert.equal(code.includes('allowLibraryOnly'), false);
       assert.equal(code.includes('LIBRARY_CONSENT_REQUIRED'), false);
@@ -16092,27 +14718,13 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
   const cneImage = readFileSync(join(ROOT_DIR, 'src/components/cne/CNEQuestionImage.tsx'), 'utf8');
   const quiz = readFileSync(join(ROOT_DIR, 'src/components/QuizPage.tsx'), 'utf8');
   const checks = [
-    ['Material evidence mobile UI uses a single scroll area and diagnoses stay private', () => {
-      const mobile = readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
-      const stages = readFileSync(join(ROOT_DIR,'src/components/cne/MaterialIndexStages.tsx'),'utf8');
-      const flags = readFileSync(join(ROOT_DIR,'src/components/cne/MaterialReviewFlags.tsx'),'utf8');
-      const questions = readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
-      const api = readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
-      const gas = readAppsScriptSource();
-      assert.equal((mobile.match(/<MaterialIndexStages/g)||[]).length,1,'Only one visible progress panel');
+    ['Material mobile scroll safety; no material AI or source-image disclosure', () => {
+      const mobile=readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
+      const questions=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
       assert(mobile.includes('h-[100dvh]')&&mobile.includes('overscroll-contain'));
-      assert(!mobile.includes('max-h-[36dvh]'),'Never create a competing 36dvh progress scrollbar');
-      assert(stages.includes('Review extracted text for NCLEX V2.1 CNE Post-Test evidence'));
-      assert(stages.includes('aria-valuenow')&&stages.includes('<ProcessingSteps')&&stages.includes("stage==='idle'||stage==='done'"));
-      const shared=readFileSync(join(ROOT_DIR,'src/components/cne/ProcessingSteps.tsx'),'utf8');
-      assert.equal((shared.match(/animate-spin/g)||[]).length,1);
-      assert(questions.includes('<ProcessingSteps')&&!questions.includes('generationStage?.subtitle'));
-      assert(shared.includes('detail.currentModel')&&shared.includes('detail.questionStates'));
-      assert(flags.includes('decodeURIComponent')&&flags.includes('source chunk(s) need clarification'));
-      assert(questions.includes('<MaterialReviewFlags message={materialFlagMessage}/>'));
-      assert(questions.includes('alt="Selected source image preview"'),'Source captions may contain the answer');
-      assert(api.includes("action === 'runGeminiMaterialReviewBatch'"),'Mobile network timeout must exceed 95-second indexing budget');
-      assert(gas.includes("result.errorCode='GEMINI_REVIEW_REQUIRED'"),'Unreviewed source must never be AI-ready');
+      assert(!mobile.includes('max-h-[36dvh]')&&!mobile.includes('<MaterialIndexStages'));
+      assert(!questions.includes('ApiService.getCNEAiMaterialImages')&&!questions.includes('ApiService.getCNEAiMaterialStatus'));
+      assert(questions.includes('Uploaded materials are not sent')&&questions.includes('uploadCNEQuestionImage'));
     }],
     ['Material metadata loading uses one spinner while indexing progress is conditional', () => {
       // Whitespace and JSX parentheses may change with formatting; require a real, accessible loader.
@@ -16123,7 +14735,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       const display=material.slice(start,end);
       assert(display.includes('Loader2')&&display.includes('animate-spin')&&display.includes('Loading learning material'));
       assert(!display.includes('h-1.5 rounded-full')&&!display.includes('animate-pulse'));
-      assert(material.includes('uploadInProgress && <MaterialIndexStages')&&material.includes("setMaterialStage('ai')"));
+      assert(material.includes('uploadInProgress && <div role="status"')&&!material.includes('<MaterialIndexStages'));
 
     }],
     ['Approved responsive question cards replace obsolete tab/header arrangement', () => {
@@ -17151,27 +15763,17 @@ if (selected.some(item => item.id === 'workflows' || item.id === 'performance') 
     assert.equal(row[header.indexOf('Area')],'ICU');
     assert.equal(row[header.indexOf('Unrelated_Extra')],'PRESERVE_ME');
   });
-  check('Shuffled Material_List metadata changes use Drive ID and indexing headers',()=>{
+  check('Shuffled Material_List metadata changes use Drive ID and file name headers',()=>{
     const material=shuffled('Material_List',ctx.CNE_SHEET_HEADERS['Material_List'],{CNE_ID:'CNE-HEADER-001'});
     ctx.cneRequireMutationHeaders_(material,'Material_List');
-    ctx.cneUpdateHeaderFields_(material,2,{Drive_File_ID:'FILE-NEW',Indexing_Status:'PENDING',Updated_At:'2026-11-15'});
+    ctx.cneUpdateHeaderFields_(material,2,{Drive_File_ID:'FILE-NEW',File_Name:'NEW.pdf',Updated_At:'2026-11-15'});
     const headers=material.rows[0],row=material.rows[1];
     assert.equal(row[headers.indexOf('Drive_File_ID')],'FILE-NEW');
-    assert.equal(row[headers.indexOf('Indexing_Status')],'PENDING');
+    assert.equal(row[headers.indexOf('File_Name')],'NEW.pdf');
     assert.equal(row[headers.indexOf('Updated_At')],'2026-11-15');
     assert.equal(row[headers.indexOf('Unrelated_Extra')],'PRESERVE_ME');
   });
-  check('Shuffled Material_Index cleanup deletes only the matching CNE ID',()=>{
-    const names=[...ctx.CNE_SHEET_HEADERS['Material_Index']].reverse();names.splice(1,0,'Extra_Field');
-    const make=id=>names.map(h=>h==='CNE_ID'?id:h==='Index_ID'?'IDX-'+id:h==='Extra_Field'?'KEEP':'');
-    const index=new MockSheet('Material_Index',[names,make('CNE-OTHER'),make('CNE-TARGET'),make('CNE-SECOND')]);
-    ctx.getSpreadsheet=()=>({getSheetByName:name=>name==='Material_Index'?index:null});
-    ctx.cneMaterialIndexSheet_=()=>index;
-    ctx.cleanUpIndexRowsForCNELocked_('CNE-TARGET');
-    assert.equal(index.rows.length,3);
-    const idCol=names.indexOf('CNE_ID');
-    assert.deepEqual(Array.from(index.rows.slice(1),r=>r[idCol]),['CNE-OTHER','CNE-SECOND']);
-  });
+  
   check('Required header missing in user mutation fails before any Sheets write',()=>{
     const required=Array.from(ctx.CNE_SHEET_HEADERS['CNE_Schedule']);
     const sh=new MockSheet('CNE_Schedule',[required.filter(h=>h!=='Topic')]);
@@ -17237,18 +15839,15 @@ if (selected.some(item => item.id === 'workflows' || item.id === 'performance') 
   });
   check('Canonical header validation remains read-only after legacy wrapper removal',()=>{
     const env=freshSchemaEnv();const area=env.add('Material_List',['CNE_ID']);
-    const index=env.add('Material_Index',[]);
     const schedule=env.add('CNE_Schedule',['CNE_ID']);
     const news=env.add('News_Events',['Event_ID']);
     for(const action of [
       ()=>env.sandbox.cneHeaderLayout_(area,env.sandbox.CNE_SHEET_HEADERS.Material_List),
-      ()=>env.sandbox.cneRequireIndexHeaders_(index,env.sandbox.CNE_SHEET_HEADERS.Material_Index),
       ()=>env.sandbox.cneHeaderLayout_(schedule,env.sandbox.CNE_SHEET_HEADERS.CNE_Schedule),
       ()=>env.sandbox.ensureParticipatingWardsHeader_(schedule),
       ()=>env.sandbox.cneHeaderLayout_(news,env.sandbox.CNE_SHEET_HEADERS.News_Events)
     ])assert.throws(action,/MISSING_HEADER/);
     assert.deepEqual(Array.from(area.rows[0]),['CNE_ID']);
-    assert.deepEqual(Array.from(index.rows[0]),[]);
     assert.deepEqual(Array.from(schedule.rows[0]),['CNE_ID']);
     assert.deepEqual(Array.from(news.rows[0]),['Event_ID']);
   });
@@ -17502,20 +16101,11 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     assert.equal(result.activeAiCount,2);assert.equal(result.hasPersistedBatch,false);
     assert.equal(result.primaryToken,'');
   });
-  check('Recovery slot lookup uses target CNE rows and retains duplicate-slot protection',()=>{
-    const ctx=env(),headers=Array.from(ctx.CNE_SHEET_HEADERS.Post_Test_Questions);
-    const sheet=makeSheet(headers,[row('CNE-OTHER','q_ai_TOK_OBJ_1','ACTIVE','[AI:TOK]'),row('CNE-123','q_ai_TOK_OBJ_1','ACTIVE','[AI:TOK]')]);
-    ctx.getQuestionsSheet=()=>sheet;
-    let result=ctx.cneHybridGetSlots_('CNE-123','TOK');
-    assert.equal(result.success,true);assert.equal(result.data.length,1);
-    sheet.table.push(headers.map(h=>row('CNE-123','q_ai_TOK_OTHER_OBJ_1','ACTIVE','[AI:TOK]')[h]??''));
-    result=ctx.cneHybridGetSlots_('CNE-123','TOK');
-    assert.equal(result.errorCode,'DUPLICATE_AI_SLOT');
-  });
-  check('AI commit and partial write retain locking, global-ID collision checks, readback and quota USED verification',()=>{
+  
+  check('AI commit retains locking, global-ID collision checks, readback and quota USED verification',()=>{
     const commit=source.slice(source.indexOf('function handleCommitAiQuota('),source.indexOf('function handleReleaseAiQuota('));
-    const partial=source.slice(source.indexOf('function cneHybridPersistPartial_('),source.indexOf('function handleGenerateCNEQuestions('));
-    for(const text of [commit,partial]){
+    
+    for(const text of [commit]){
       assert(text.includes('LockService.getScriptLock()'),'Missing ScriptLock');
       assert(text.includes('cneAiQuestionSnapshot_('),'Missing global-ID/CNE snapshot');
       assert(text.includes('cneQuestionRowsByCne_('),'Missing fresh CNE-only readback');
@@ -17523,7 +16113,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(text.includes('SpreadsheetApp.flush()'),'Durability flush lost');
     }
     assert(commit.includes('verifiedTagCount === 5')&&commit.includes('quotaCommitSuccess'));
-    assert(partial.includes('QUESTION_ID_COLLISION')&&partial.includes('QUOTA_COMMIT_UNCERTAIN'));
+    assert(commit.includes('allExistingSheetQIds[qId.toLowerCase()]')&&commit.includes('seenInBatch[qId.toLowerCase()]')&&commit.includes("errorCode: 'QUOTA_COMMIT_FAILED'"));
   });
 }
 
@@ -17743,74 +16333,18 @@ if (selected.some(item => item.id === 'pdf') && passed === selected.length) {
     assert(!ctx.cneMaterialBytesMatchExt_(zipped('word/document.xml'), 'pptx'));
     assert(!ctx.cneMaterialBytesMatchExt_(bytes(Buffer.from('image')), 'ppt'));
   });
-  check('Word table extraction preserves drug-to-property pairing and explicit headings',()=>{
-    const paragraph=(value,heading='NORMAL')=>({getType:()=> 'PARAGRAPH',getText:()=>value,getHeading:()=>heading});
-    const table={getType:()=> 'TABLE',getNumRows:()=>3,getRow:r=>({getNumCells:()=>2,getCell:c=>({getText:()=>[
-      ['Drug','Effect'],['Mafenide acetate','May cause metabolic acidosis'],['Bacitracin','Topical antimicrobial']][r][c]})})};
-    ctx.DocumentApp={openById:()=>({getBody:()=>({getNumChildren:()=>3,getChild:i=>[
-      paragraph('Management of Burn Wounds','HEADING1'),table,
-      paragraph('Nursing care includes regular reassessment, observation of wound depth, monitoring vital signs and protecting the patient from infection. This is clinically relevant educational teaching material and supports appropriate nursing interventions.')][i]})})};
-    const text=ctx.cneMaterialDocText_('D1');
-    assert(text.includes('MANAGEMENT OF BURN WOUNDS'));
-    assert(text.includes('Drug: Mafenide acetate | Effect: May cause metabolic acidosis'));
-    assert(text.includes('Drug: Bacitracin | Effect: Topical antimicrobial'));
-    assert(text.indexOf('Mafenide acetate')<text.indexOf('Bacitracin'));
-  });
-  check('Source data rows are retained when a clinical Word/PPT table has no header',()=>{
-    const output=ctx.cneMaterialTableText_([
-      ['Mafenide acetate','May cause metabolic acidosis'],
-      ['Bacitracin','Topical antimicrobial']]);
-    assert(output.includes('Mafenide acetate | May cause metabolic acidosis'));
-    assert(output.includes('Bacitracin | Topical antimicrobial'));
-  });
-  check('PowerPoint extraction preserves slide order, tables and named treatments',()=>{
-    const shape=t=>({getPageElementType:()=> 'SHAPE',asShape:()=>({getText:()=>({asString:()=>t})})});
-    const table={getPageElementType:()=> 'TABLE',asTable:()=>({getNumRows:()=>2,getNumColumns:()=>2,
-      getCell:(r,c)=>({getText:()=>({asString:()=>[['Product','Action'],['Biobrane','Temporary synthetic burn dressing']][r][c]})})})};
-    ctx.SlidesApp={openById:()=>({getSlides:()=>[
-      {getPageElements:()=>[shape('Clinical burn wound management requires patient assessment, burn depth evaluation, protection of the airway and circulation, and patient monitoring throughout the treatment.'),table]},
-      {getPageElements:()=>[shape('Burn wound management also requires aseptic technique, thermal protection, appropriate dressing changes and ongoing assessment of clinical healing outcomes for patient safety.')]}]})};
-    const result=ctx.cneMaterialSlideText_('S1');
-    assert.equal(result.success,true);
-    assert(result.text.includes('Slide 1')&&result.text.includes('Slide 2'));
-    assert(result.text.includes('Product: Biobrane | Action: Temporary synthetic burn dressing'));
-  });
-  check('Significant image-only slides fail closed instead of creating misleading clinical evidence',()=>{
-    const img=()=>({getPageElementType:()=> 'IMAGE'});
-    const shape=t=>({getPageElementType:()=> 'SHAPE',asShape:()=>({getText:()=>({asString:()=>t})})});
-    ctx.SlidesApp={openById:()=>({getSlides:()=>[
-      {getPageElements:()=>[img()]},{getPageElements:()=>[img()]},
-      {getPageElements:()=>[shape('Clinical burn assessment and resuscitation procedures require ongoing patient observation, monitoring and careful documentation throughout management.')]}]})};
-    const result=ctx.cneMaterialSlideText_('S2');
-    assert.equal(result.errorCode,'VISUAL_SLIDES_REQUIRE_REVIEW');
-    assert.equal(result.success,false);
-  });
-  check('Temporary Google Docs conversion is trashed after successful extraction and after errors',()=>{
-    let trashed=[],uploads=[];
-    ctx.Utilities={getUuid:()=> 'U-123',newBlob:content=>({getBytes:()=>typeof content==='string'?bytes(Buffer.from(content)):content}),sleep:()=>{}};
-    ctx.ScriptApp={getOAuthToken:()=> 'TEST-OAUTH'};
-    ctx.UrlFetchApp={fetch:(url,options)=>{uploads.push({url,options});return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({id:'TEMP-CNE'})};}};
-    ctx.DriveApp={getFileById:id=>({setTrashed:()=>trashed.push(id)})};
-    ctx.DocumentApp={openById:()=>({getBody:()=>({getNumChildren:()=>1,getChild:()=>({getType:()=> 'PARAGRAPH',getText:()=>
-      'Burn management includes repeated wound assessments, protection from infection, maintaining appropriate temperature, careful pain control and monitoring for systemic complications in every patient under clinical care.'})})})};
-    const blob={getBytes:()=>bytes(Buffer.from('Office binary test bytes'))};
-    const ok=ctx.cneExtractOfficeMaterial_(blob,'docx');
-    assert.equal(ok.success,true,JSON.stringify(ok));assert.equal(ok.method,'GOOGLE_DOCS_STRUCTURED');
-    assert.deepEqual(trashed,['TEMP-CNE']);assert.equal(uploads.length,1);
-    assert(uploads[0].options.headers.Authorization==='Bearer TEST-OAUTH');
-    assert(uploads[0].options.contentType.includes('multipart/related'));
-    ctx.DocumentApp.openById=()=>{throw Error('permission denied');};
-    const failed=ctx.cneExtractOfficeMaterial_(blob,'doc');
-    assert.equal(failed.errorCode,'OFFICE_CONVERSION_FAILED');
-    assert.deepEqual(trashed,['TEMP-CNE','TEMP-CNE']);
-  });
+  
+  
+  
+  
+  
   check('Frontend shows all five types; Nursing Reference Library remains strictly PDF',()=>{
     for(const source of [addModal,cneModal]) assert(source.includes('.pdf,.doc,.docx,.ppt,.pptx'));
     assert(learningPage.includes('known = [\'pdf\', \'doc\', \'docx\', \'ppt\', \'pptx\']'));
-    const library=gas.slice(gas.indexOf('function listNursingReferenceResources('),gas.indexOf('function handleReindexLearningResource('));
+    const library=gas.slice(gas.indexOf('function listNursingReferenceResources('),gas.indexOf('function handleListNursingReferenceResources('));
     assert(library.includes("var ALLOWED_EXTS = ['pdf']"),'Library PDF-only restriction missing');
     assert(!gas.includes('Library_Index'),'Retired Library_Index must remain absent');
-    assert(gas.includes("'Material_Index':"),'Material_Index schema must remain');
+    assert(!gas.includes("'Material_Index':"),'Material_Index schema must be absent');
   });
 }
 
@@ -17831,48 +16365,20 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
   function scene(){
     const ctx={console,Date,Math,Array,Number,String,Map,Set};
     vm.createContext(ctx);vm.runInContext(gas,ctx,{timeout:16000});
-    const materialHeaders=ctx.CNE_SHEET_HEADERS['Material_List'];
-    const indexHeaders=ctx.CNE_SHEET_HEADERS['Material_Index'];
-    const makeRow=(headers,values)=>headers.map(h=>values[h]??'');
-    const teaching1=('Burn wound care requires regular nursing assessment, skin examination, infection prevention, patient temperature monitoring, wound protection, pain management and clinical documentation. ').repeat(5);
-    const teaching2=('Thermal injury assessment includes burn depth, body surface area estimation, fluid balance monitoring, hemodynamic status and timely escalation when circulation is compromised. ').repeat(5);
-    const approvedMessage='V3 AUTO_INDEXED | FILE=DRIVE_A | UPLOADER=EMP-1 | 2 chunks passed automated text-quality checks; clinical accuracy is uploader responsibility. | GEMINI_REVIEW=COMPLETE | REVIEWED=2 | TOTAL=2';
-    const material={CNE_ID:'CNE-1',Drive_File_ID:'DRIVE_A',Indexing_Status:'SUCCESS',Indexing_Message:approvedMessage,Indexing_Error_Code:'',Chunks_Count:2,Indexed_At:'now'};
-    const rows=[indexHeaders,
-      makeRow(indexHeaders,{Index_ID:'IDX_CNE-1_DRIVE_A_V3_AABBCCDD_C1',CNE_ID:'CNE-1',Drive_File_ID:'DRIVE_A',Section_Heading:'Burn Assessment',Chunk_Index:1,Chunk_Text:teaching1,Clinical_Keywords:'wound care, assessment',Extraction_Status:'SUCCESS'}),
-      makeRow(indexHeaders,{Index_ID:'IDX_CNE-1_DRIVE_A_V3_AABBCCDD_C2',CNE_ID:'CNE-1',Drive_File_ID:'DRIVE_A',Section_Heading:'Burn Complications',Chunk_Index:2,Chunk_Text:teaching2,Clinical_Keywords:'fluid balance, monitoring',Extraction_Status:'SUCCESS'}),
-      makeRow(indexHeaders,{Index_ID:'IDX_CNE-OTHER_DRIVE_A_V3_AABBCCDD_C1',CNE_ID:'CNE-OTHER',Drive_File_ID:'DRIVE_A',Section_Heading:'Unrelated',Chunk_Index:1,Chunk_Text:teaching1,Clinical_Keywords:'care',Extraction_Status:'SUCCESS'})];
-    const sheet=rows=>({rows,
-      getLastRow(){return rows.length;},getLastColumn(){return rows[0].length;},
-      getRange(r,c,n=1,w=1){return {
-        getValues(){return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>rows[r-1+i]?.[c-1+j]??''));},
-        getValue(){return rows[r-1]?.[c-1]??'';},
-        setValues(values){values.forEach((row,i)=>row.forEach((v,j)=>{rows[r-1+i][c-1+j]=v;}));return this;}
-      };}
-    });
-    const mat=sheet([materialHeaders,makeRow(materialHeaders,material)]),idx=sheet(rows);
-    const ss={getSheetByName:n=>n==='Material_List'?mat:n==='Material_Index'?idx:null};
-    ctx.getSpreadsheet=()=>ss;
-    ctx.getHeaderMap=sh=>Object.fromEntries(sh.rows[0].map((head,i)=>[String(head).toLowerCase().replace(/[^a-z0-9]/g,''),i]));
-    ctx.cneRequireIndexHeaders_=()=>{};ctx.cneRequireMutationHeaders_=()=>{};ctx.cneHeaderLayout_=()=>{};
-    ctx.findExactRowInColumn_=(sh,c,id)=>{const i=sh.rows.findIndex((r,i)=>i>0&&String(r[c]||'').toUpperCase()===String(id).toUpperCase());return i<0?-1:i+1;};
     ctx.getCNEScheduleRecord=id=>id==='CNE-1'?{cneId:id,status:'Scheduled',topic:'Burn Wound Care'}:null;
     ctx.sanitizeCellInput=value=>String(value||'').trim();
-    ctx.checkQuestionManagementAuthorized=()=>null;
     ctx.checkCNEActionAuthorized=()=>null;
-    ctx.LockService={getScriptLock:()=>({waitLock:()=>{},releaseLock:()=>{}})};
-    ctx.SpreadsheetApp={flush:()=>{}};ctx.logAuditAction=()=>{};
-    const admin={role:'ADMIN',employeeId:'ADMIN-1'},employee={role:'EMPLOYEE',employeeId:'EMP-1'};
-    return {ctx,mat,idx,materialHeaders,indexHeaders,approvedMessage,admin,employee};
+    ctx.getSpreadsheet=ctx.getOrCreateSheet=()=>{throw Error('No index access expected');};
+    return {ctx,admin:{role:'ADMIN',employeeId:'ADMIN-1'}};
   }
   check('CNE material remains 5 MiB and all five formats remain available',()=>{
     assert(add.includes('candidate.size > 5 * 1024 * 1024')&&reference.includes('5 * 1024 * 1024'));
     assert(gas.includes('rawBase64.length > Math.ceil(MAX_CNE_LEARNING_MATERIAL_BYTES / 3) * 4'));
     assert(gas.includes('fileSize > MAX_CNE_LEARNING_MATERIAL_BYTES'));
-    assert(apis.includes('maximum 5 MB')&&gas.includes('file.getSize() > MAX_CNE_LEARNING_MATERIAL_BYTES'));
+    assert(apis.includes('maximum 5 MB')&&gas.includes('cneMaterialBytesMatchExt_(decoded,ext)')); // No index re-extraction size check after retirement.
     assert(gas.includes('3*1024*1024'),'Separate question-image policy must remain');
   });
-  check('5 MiB boundary and explicit uploader declaration enforced by backend',()=>{
+  check('5 MiB boundary enforced without uploader declaration',()=>{
     const {ctx,admin}=scene();
     ctx.getCNEScheduleRecord=()=>({cneId:'CNE-1',topic:'Burn Wound Care',status:'Scheduled'});
     ctx.cneMaterialBytesMatchExt_=()=>true;
@@ -17880,8 +16386,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     let decodedBytes=0;
     ctx.Utilities={base64Decode:()=>({length:decodedBytes})};
     const input={cneId:'CNE-1',fileName:'lecture.pdf',fileType:'application/pdf',base64Data:'QUJD'};
-    assert.equal(ctx.handleUploadLearningResource(input,admin).errorCode,'UPLOADER_DECLARATION_REQUIRED');
-    const accepted={...input,uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'};
+    const accepted=input;
     decodedBytes=3*1024*1024+1;
     assert.equal(ctx.handleUploadLearningResource(accepted,admin).errorCode,'PASSED_SIZE_VALIDATION');
     decodedBytes=5*1024*1024;
@@ -17897,347 +16402,58 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     assert(!gas.includes("case 'getLearningResourceIndexReview':"));
     assert(!apis.includes('approveLearningResourceIndex(')&&!apis.includes('getLearningResourceIndexReview('));
     assert(!learning.includes('Review index')&&!reference.includes('reviewVisitedPages'));
-    assert(add.includes('responsibilityAccepted')&&reference.includes('responsibilityAccepted'));
-    assert(add.includes('uploaderDeclaration:')&&reference.includes('uploaderDeclaration:'));
-    assert(add.includes('ApiService.reindexLearningResource(selectedCneId, responsibilityAccepted,'));
-    assert(reference.includes('ApiService.reindexLearningResource(cneId, responsibilityAccepted,'));
+    assert(!add.includes('responsibilityAccepted')&&!reference.includes('responsibilityAccepted'));
+    assert(!add.includes('uploaderDeclaration:')&&!reference.includes('uploaderDeclaration:'));
+    assert(!add.includes('ApiService.reindexLearningResource('));
+    assert(!reference.includes('ApiService.reindexLearningResource('));
   });
-  check('AI evidence is available after technically successful indexing and uploader attribution',()=>{
-    const {ctx}=scene();const ready=ctx.cneAiMaterialReadiness_('CNE-1');
-    assert(ready.hasOwnMaterial&&ready.status==='READY',JSON.stringify(ready));
-    assert.equal(ready.indexCount,2);
-  });
-  check('Earlier administrator reviewed and unattributed SUCCESS metadata cannot bypass uploader responsibility',()=>{
-    const {ctx,mat,materialHeaders,approvedMessage}=scene();const col=materialHeaders.indexOf('Indexing_Message');
-    for(const message of ['V3 clinical source reviewed against indexed passages by ADMIN A1.','Unattributed success','']){
-      mat.rows[1][col]=message;
-      const ready=ctx.cneAiMaterialReadiness_('CNE-1');
-      assert.equal(ready.status,'NEEDS_REVIEW');assert.equal(ready.errorCode,'UPLOADER_REINDEX_REQUIRED');
-      assert.equal(ready.hasOwnMaterial,false);
-    }
-    mat.rows[1][col]=approvedMessage;
-  });
-  check('Responsibility marker binds exact current source and authenticated employee identity',()=>{
-    const {ctx,mat,materialHeaders,approvedMessage}=scene();
-    const idx=materialHeaders.indexOf('Drive_File_ID');
-    assert(ctx.cneMaterialUploaderAttestedMessage_(approvedMessage,'DRIVE_A'));
-    assert(!ctx.cneMaterialUploaderAttestedMessage_(approvedMessage,'DRIVE_OTHER'));
-    assert(!ctx.cneMaterialUploaderAttestedMessage_('V3 AUTO_INDEXED | FILE=DRIVE_A | UPLOADER= | technical','DRIVE_A'));
-    mat.rows[1][idx]='DRIVE_OTHER';
-    const ready=ctx.cneAiMaterialReadiness_('CNE-1');
-    assert.equal(ready.status,'NEEDS_REVIEW');assert.equal(ready.hasOwnMaterial,false);
-  });
-  check('Reindex requires authorization and uploader confirmation before reading or writing Sheets',()=>{
-    const {ctx,employee}=scene();
-    ctx.checkQuestionManagementAuthorized=()=>({success:false,errorCode:'FORBIDDEN'});
-    assert.equal(ctx.handleReindexLearningResource({cneId:'CNE-1'},employee).errorCode,'FORBIDDEN');
-    ctx.checkQuestionManagementAuthorized=()=>null;
-    assert.equal(ctx.handleReindexLearningResource({cneId:'CNE-1'},employee).errorCode,'UPLOADER_DECLARATION_REQUIRED');
-    assert.equal(ctx.handleReindexLearningResource({cneId:'CNE-1',uploaderDeclaration:'I_REVIEWED_SOURCE_AND_INDEX'},employee).errorCode,'UPLOADER_DECLARATION_REQUIRED');
-    assert(!('reviewFingerprint' in {uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'}));
-  });
-  check('Closed CNE cannot be reindexed even with uploader declaration',()=>{
-    const {ctx,employee}=scene();
-    ctx.getCNEScheduleRecord=()=>({cneId:'CNE-1',status:'Completed'});
-    assert.equal(ctx.handleReindexLearningResource({cneId:'CNE-1',uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'},employee).errorCode,'CNE_CLOSED');
-    ctx.getCNEScheduleRecord=()=>({cneId:'CNE-1',status:'Canceled'});
-    assert.equal(ctx.handleReindexLearningResource({cneId:'CNE-1',uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'},employee).errorCode,'CNE_CLOSED');
-  });
-  check('Fail closed when any same-file chunk is unapproved, legacy, or unreadable',()=>{
-    const {ctx,idx,indexHeaders}=scene();const statusCol=indexHeaders.indexOf('Extraction_Status');
-    const idCol=indexHeaders.indexOf('Index_ID'),textCol=indexHeaders.indexOf('Chunk_Text');
-    idx.rows[2][statusCol]='NEEDS_REVIEW';
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial,false);
-    idx.rows[2][statusCol]='SUCCESS';idx.rows[2][idCol]='IDX-LEGACY';
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').errorCode,'INDEX_UPGRADE_REQUIRED');
-    idx.rows[2][idCol]='IDX_CNE-1_DRIVE_A_V3_AABBCCDD_C2';idx.rows[2][textCol]='...';
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial,false);
-  });
-  check('Duplicate chunk IDs, conflicting fingerprints and incorrect counts disable AI evidence',()=>{
-    const {ctx,idx,mat,indexHeaders,materialHeaders}=scene();
-    const idCol=indexHeaders.indexOf('Index_ID'), countCol=materialHeaders.indexOf('Chunks_Count');
-    const currentId=idx.rows[2][idCol];
-    idx.rows[2][idCol]=idx.rows[1][idCol];
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').errorCode,'INDEX_CONSISTENCY_FAILED');
-    idx.rows[2][idCol]=currentId.replace('AABBCCDD','FFFFFFFF');
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').errorCode,'INDEX_CONSISTENCY_FAILED');
-    idx.rows[2][idCol]=currentId;
-    mat.rows[1][countCol]=3;
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').errorCode,'INDEX_CONSISTENCY_FAILED');
-  });
-  check('Auto indexing writes successful chunk status, source-bound attribution and preserves slide table pairs',()=>{
-    const {ctx}=scene();
-    const indexSource=gas.slice(gas.indexOf('function indexLearningResourceContent('),gas.indexOf('function cneReferenceChunkReadable_('));
-    assert(indexSource.includes("'SUCCESS', nowIso"));
-    assert(indexSource.includes("CNE_MATERIAL_INDEX_VERSION_+' AUTO_INDEXED | FILE='"));
-    assert(indexSource.includes('INDEX_REPLACEMENT_INCOMPLETE'));
-    assert(!indexSource.includes('LEARNING_RESOURCE_INDEX_AWAITING_REVIEW'));
-    const slideText='Slide 1\nBURN DEPTH\n'+('Burn depth determines wound management and assessment. ').repeat(12)+'\nSlide 2\nANTIMICROBIAL SALVES\n'+('Drug: Mafenide | Effect: Metabolic acidosis\n').repeat(12);
-    const chunks=ctx.chunkExtractedContent(slideText,'PPTX','Burn Wound Care');
-    assert(chunks.some(x=>x.heading.includes('Slide 1'))&&chunks.some(x=>x.heading.includes('Slide 2')));
-    assert(chunks.some(x=>x.text.includes('Drug: Mafenide | Effect: Metabolic acidosis')));
-  });
-  check('Real index commit writes SUCCESS chunks and uploader provenance without admin action',()=>{
-    const {ctx,idx,mat,indexHeaders,materialHeaders,employee}=scene();
-    ctx.getOrCreateSheet=n=>n==='Material_Index'?idx:n==='Material_List'?mat:null;
-    ctx.cneWriteHeaderRows_=(sh,headers,rows,at)=>rows.forEach((r,i)=>{
-      sh.rows[at-1+i]=sh.rows[0].map(h=>r[headers.indexOf(h)]??'');
-    });
-    ctx.deleteSheetRowsByIndices=(sh,indices)=>indices.slice().sort((a,b)=>b-a).forEach(r=>sh.rows.splice(r-1,1));
-    const paragraph='Nursing assessment requires regular examination, fluid monitoring, wound care, infection prevention and accurate documentation of deterioration. ';
-    const teaching='Definition\nBurn injuries require nursing assessment and emergency stabilization. '+paragraph.repeat(7)+
-      '\nRisk factors\nThermal, electrical and chemical injuries require different assessments. '+paragraph.repeat(7)+
-      '\nWound care\nBurn dressing selection depends on wound depth and infection risk. '+paragraph.repeat(7)+
-      '\nComplications\nMonitor fluid balance, infection, pain and tissue perfusion closely. '+paragraph.repeat(7);
-    ctx.extractLearningResourceContentCore=()=>({success:true,data:{extractedText:teaching}});
-    const originalUnrelated=idx.rows[3].slice();
-    const result=ctx.indexLearningResourceContent('CNE-1','DRIVE_A','Burns.pptx','PPTX','Burn Wound Care',employee,false);
-    assert(result.success,JSON.stringify(result));
-    assert.equal(result.indexingStatus,'SUCCESS');
-    assert.equal(result.reviewRequired,false);
-    const message=mat.rows[1][materialHeaders.indexOf('Indexing_Message')];
-    assert(ctx.cneMaterialUploaderAttestedMessage_(message,'DRIVE_A'));
-    assert(message.includes('UPLOADER=EMP-1'));
-    assert(idx.rows.some(r=>r[indexHeaders.indexOf('CNE_ID')]==='CNE-OTHER'&&r[indexHeaders.indexOf('Index_ID')]===originalUnrelated[indexHeaders.indexOf('Index_ID')]));
-    const current=idx.rows.slice(1).filter(r=>r[indexHeaders.indexOf('CNE_ID')]==='CNE-1');
-    assert(current.length>=2&&current.every(r=>r[indexHeaders.indexOf('Extraction_Status')]==='SUCCESS'));
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').errorCode,'GEMINI_REVIEW_REQUIRED',
-      'Fresh extraction is not Post-Test-ready until every chunk passes Gemini review');
-  });
-  check('Index extraction failure never becomes AI ready and preserves prior rows',()=>{
-    const {ctx,idx,mat,materialHeaders,employee}=scene();
-    ctx.getOrCreateSheet=n=>n==='Material_Index'?idx:n==='Material_List'?mat:null;
-    ctx.cneWriteHeaderRows_=(sh,headers,rows,at)=>rows.forEach((r,i)=>{
-      sh.rows[at-1+i]=sh.rows[0].map(h=>r[headers.indexOf(h)]??'');
-    });
-    ctx.extractLearningResourceContentCore=()=>({success:false,errorCode:'OCR_INSUFFICIENT',message:'Scanned source has no reliable clinical text.'});
-    const originals=idx.rows.length;
-    const failed=ctx.indexLearningResourceContent('CNE-1','DRIVE_A','Burns.pdf','PDF','Burn Wound Care',employee,false);
-    assert.equal(failed.success,false);
-    assert.equal(idx.rows.length,originals+1,'Previously indexed data should not be lost on extraction failure');
-    assert.equal(mat.rows[1][materialHeaders.indexOf('Indexing_Status')],'FAILED');
-    assert.equal(ctx.cneAiMaterialReadiness_('CNE-1').hasOwnMaterial,false);
-  });
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
 
   // CNE material extraction fidelity: conservative, source-derived layout signals.
   // No Gemini calls or human-admin review are required; unreadable relationships
   // are removed before they can enter the AI evidence pool.
-  check('Burn teaching OCR: orphan Rule of Nines numeric diagram is blocked',()=>{
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  check('Retired index schema absent, no stale warning UI',()=>{
     const {ctx}=scene();
-    const text='Causes of burns and depth evaluation are important.\nESTIMATION OF BURN AREA BY RULE OF NINE\n4.5\n4.5\n18%\nFront 18%\n9%\n14%';
-    assert(ctx.cneMaterialFidelityIssues_(text,'Causes').some(x=>x.includes('body-area diagram')));
-  });
-  check('Burn teaching OCR: drug, soak and dressing tables with detached descriptions are blocked',()=>{
-    const {ctx}=scene();
-    const examples=[
-      ['ANTIMICROBIAL SALVES','Silver sulfadiazine (Silvadene)\nMafenide acetate (Sulfamylon)\nBacitracin\nNeomycin\nBroad-spectrum antimicrobial; painless and easy to use\nBroad-spectrum antimicrobial; penetrates eschar\nEase of application; painless\nEffective in inhibiting microbial growth'],
-      ['ANTIMICROBIAL SOAKS','0.5% Silver nitrate\n5% Mafenide acetate\n0.025% Sodium hypochlorite\n0.25% Acetic acid\nEffective against all microorganisms\nWide antibacterial coverage\nEffective against gram-positive organisms\nEffective against gram-negative organisms'],
-      ['BIOLOGICAL COVERINGS','Xenograft (pig skin)\nProvides a moisture barrier and decreased wound pain\nProvides a wound barrier associated with decreased pain\nProvides a wound barrier and accelerated healing\nProvides complete wound closure\nCompletely closes the wound']
-    ];
-    for(const [heading,text] of examples)
-      assert(ctx.cneMaterialFidelityIssues_(text,heading).some(x=>x.includes('disconnected')),heading);
-  });
-  check('Burn teaching OCR: unpaired graft illustration ratios are blocked',()=>{
-    const {ctx}=scene();
-    const text='Autografting can be used following excision of severe wounds.\nExcised wound bed\n4:1 meshed autograft\n2:1 meshed allograft';
-    assert(ctx.cneMaterialFidelityIssues_(text,'Burn Wound Coverage').some(x=>x.includes('illustration')));
-  });
-  check('Valid editable DOCX/PPTX row-to-property pairs remain safe',()=>{
-    const {ctx}=scene();
-    const text='Drug | Effect\nDrug: Mafenide acetate | Effect: May cause metabolic acidosis\nDrug: Bacitracin | Effect: Topical antimicrobial\nProduct: Biobrane | Action: Temporary synthetic dressing';
-    assert.equal(ctx.cneMaterialFidelityIssues_(text,'ANTIMICROBIAL SALVES').length,0);
-    const rowText=ctx.cneMaterialTableText_([['Drug','Effect'],['Mafenide','Metabolic acidosis'],['Bacitracin','Topical agent']]);
-    assert.equal(ctx.cneMaterialFidelityIssues_(rowText,'ANTIMICROBIAL SALVES').length,0);
-  });
-  check('Screen removes only suspect chunks and reports bounded uploader warnings',()=>{
-    const {ctx}=scene();
-    const safe='Nursing care requires repeated clinical assessment and monitoring of circulation, wound depth, infection risk, patient comfort and accurate documentation. '.repeat(5);
-    const index=ctx.cneMaterialFidelityScreen_([
-      {heading:'Assessment',text:safe},
-      {heading:'Rule of Nines',text:'ESTIMATION OF BURN AREA BY RULE OF NINE\n18%\n9%\n14%\n4.5'},
-      {heading:'Prehospital Care',text:safe}
-    ]);
-    assert.equal(index.excludedCount,1);
-    assert.equal(index.safeChunks.length,2);
-    assert(index.warnings[0].includes('Rule of Nines'));
-    assert(ctx.cneMaterialWarningSummary_(index.warnings).length<300);
-  });
-  check('PowerPoint partial image/chart content creates uploader warnings without fabricated OCR',()=>{
-    const {ctx}=scene();
-    const shape=t=>({getPageElementType:()=> 'SHAPE',asShape:()=>({getText:()=>({asString:()=>t})})});
-    const picture=()=>({getPageElementType:()=> 'IMAGE'});
-    const paragraph='Clinical burn care includes airway examination, appropriate fluid status monitoring, sterile wound dressing and infection prevention in patients with severe injuries.';
-    ctx.SlidesApp={openById:()=>({getSlides:()=>[
-      {getPageElements:()=>[shape(paragraph)]},
-      {getPageElements:()=>[picture(),shape(paragraph)]},
-      {getPageElements:()=>[picture()]},
-      {getPageElements:()=>[shape(paragraph)]},
-      {getPageElements:()=>[shape(paragraph)]}
-    ]})};
-    const res=ctx.cneMaterialSlideText_('SLIDE-WARN');
-    assert(res.success,JSON.stringify(res));
-    assert.equal(res.warnings.length,2);
-    assert(res.warnings.some(x=>x.includes('Slide 3')&&x.includes('no extractable text')));
-    assert(res.warnings.some(x=>x.includes('Slide 2')&&x.includes('not included')));
-    assert(!res.text.includes('Slide 3'));
-  });
-  check('Current SUCCESS index with legacy OCR table ambiguity becomes non-AI-ready',()=>{
-    const {ctx,idx,indexHeaders}=scene();
-    idx.rows[1][indexHeaders.indexOf('Chunk_Text')]=
-      'Mafenide acetate\nBacitracin\nSilver sulfadiazine\nBroad-spectrum antimicrobial; painless\nEase of application\nEffective against infection';
-    idx.rows[1][indexHeaders.indexOf('Section_Heading')]='ANTIMICROBIAL SALVES';
-    const ready=ctx.cneAiMaterialReadiness_('CNE-1');
-    assert.equal(ready.hasOwnMaterial,false);
-    assert.equal(ready.errorCode,'INDEX_FIDELITY_REINDEX_REQUIRED');
-  });
-  check('Reindex excludes ambiguous chunks, preserves other CNE rows and sends warning to uploader',()=>{
-    const {ctx,idx,mat,indexHeaders,materialHeaders,employee}=scene();
-    ctx.getOrCreateSheet=n=>n==='Material_Index'?idx:n==='Material_List'?mat:null;
-    ctx.cneWriteHeaderRows_=(sh,headers,rows,at)=>rows.forEach((r,i)=>{
-      sh.rows[at-1+i]=sh.rows[0].map(h=>r[headers.indexOf(h)]??'');
-    });
-    ctx.deleteSheetRowsByIndices=(sh,indices)=>indices.slice().sort((a,b)=>b-a).forEach(r=>sh.rows.splice(r-1,1));
-    const lesson='Nursing assessment requires ongoing skin checks, fluid monitoring, pain control, wound protection, safe documentation, infection precautions and multidisciplinary escalation. '.repeat(8);
-    ctx.extractLearningResourceContentCore=()=>({success:true,data:{
-      extractedText:lesson.repeat(4),extractionMethod:'DRIVE_OCR',
-      extractionWarnings:['Scanned PDF OCR cannot verify diagram relationships.']}});
-    ctx.chunkExtractedContent=()=>[
-      {heading:'Burn Assessment',text:lesson+' Maintain comfort and timely pain assessment.'},
-      {heading:'Rule of Nines',text:'ESTIMATION OF BURN AREA BY RULE OF NINE\n18%\n9%\n14%\n4.5'},
-      {heading:'Prehospital Care',text:lesson+' Cover exposed wounds to prevent environmental harm.'},
-      {heading:'Infection Prevention',text:lesson+' Maintain aseptic dressings and observe for sepsis.'},
-    ];
-    const unrelated=idx.rows[3][indexHeaders.indexOf('Index_ID')];
-    const res=ctx.indexLearningResourceContent('CNE-1','DRIVE_A','Burns.pdf','PDF','Burn Wound Care',employee,false);
-    assert(res.success,JSON.stringify(res));
-    assert.equal(res.excludedCount,1);
-    assert.equal(res.warningCount,2);
-    assert.equal(res.chunksCount,3);
-    const message=mat.rows[1][materialHeaders.indexOf('Indexing_Message')];
-    assert(message.includes('FIDELITY_WARNINGS=2'));
-    assert(ctx.cneMaterialUploaderAttestedMessage_(message,'DRIVE_A'));
-    assert(idx.rows.some(row=>row[indexHeaders.indexOf('Index_ID')]===unrelated));
-    const same=idx.rows.slice(1).filter(row=>row[indexHeaders.indexOf('CNE_ID')]==='CNE-1');
-    assert.equal(same.length,3);
-    assert(same.every(row=>!row[indexHeaders.indexOf('Chunk_Text')].includes('ESTIMATION OF BURN AREA')));
-    const ready=ctx.cneAiMaterialReadiness_('CNE-1');
-    assert.equal(ready.errorCode,'GEMINI_REVIEW_REQUIRED');
-    assert.equal(ready.hasOwnMaterial,false);
-    assert.equal(res.warningCount,2);
-  });
-  check('Long flattened tables remain excluded after semantic-window splitting',()=>{
-    const {ctx}=scene();
-    const prose='Ongoing nursing teaching includes clinical assessment, infection monitoring and wound protection. ';
-    const flat='ANTIMICROBIAL SALVES\nMafenide acetate\nBacitracin\nSilver sulfadiazine\n'+prose.repeat(16)+
-      '\nBroad-spectrum antimicrobial; penetrates eschar\nEase of application\nEffective against microbial growth\n';
-    const chunks=ctx.chunkExtractedContent(flat,'PDF','Burn Wound Care');
-    const screened=ctx.cneMaterialFidelityScreen_(chunks);
-    assert(chunks.length>=1);
-    assert.equal(screened.safeChunks.length,0,'Section-wide risk must not disappear at chunk boundaries');
-  });
-  check('Material fidelity warnings remain visible without administrator approval dependency',()=>{
-    const {ctx}=scene();
-    assert(learning.includes('View indexing warnings')&&learning.includes('MaterialIndexWarnings'));
     const questions=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
-    assert(questions.includes('materialExcludedCount')&&questions.includes('materialWarningText'));
-    assert(reference.includes('hasFidelityWarnings')&&reference.includes('Extraction warnings (')&&reference.includes('excludedCount={'));
-    assert(reference.includes('Automated comments are not verified clinical corrections.'));
-    assert(add.includes('indexSummary.warnings')&&apis.includes('fidelityWarnings?: string[]'));
+    assert(!learning.includes('View indexing warnings')&&!reference.includes('Extraction warnings ('));
+    assert(!questions.includes('materialWarningText')&&!add.includes('indexSummary.warnings'));
     assert(!reference.includes('approveLearningResourceIndex'));
-    assert.equal(ctx.CNE_SHEET_HEADERS.Material_Index.length,11);
-
+    assert(!ctx.CNE_SHEET_HEADERS.Material_Index&&ctx.CNE_SHEET_HEADERS.Material_List.length===10);
   });
 
 
-  check('Image folders use existing CNE Material Images root and source IDs remain metadata only',()=>{
-    assert(gas.includes("getFoldersByName('CNE Material Images')"));
-    assert(gas.includes("name='CNE_'+id")&&gas.includes('sourceDriveFileId:readiness.driveFileId'));
-    assert(!gas.includes("getFoldersByName(readiness.driveFileId)"));
-    assert.equal(scene().ctx.CNE_SHEET_HEADERS.Material_Index.length,11);
-  });
-  check('Image selection is bounded and empty selection keeps existing text-only generation',()=>{
-    const {ctx}=scene();
-    assert(ctx.cneAiSelectedMaterialImages_('CNE-1',[]).success);
-    assert.equal(ctx.cneAiSelectedMaterialImages_('CNE-1',['a','b','c','d']).errorCode,'INVALID_IMAGE_SELECTION');
-    assert.equal(ctx.cneAiSelectedMaterialImages_('CNE-1',['same','same']).errorCode,'INVALID_IMAGE_SELECTION'===
-      ctx.cneAiSelectedMaterialImages_('CNE-1',['same','same']).errorCode ? 'INVALID_IMAGE_SELECTION':'bad');
-  });
-  check('Manifest-scoped visual selection requires actual matching file bytes',()=>{
-    const {ctx}=scene();
-    ctx.cneMaterialImageList_=()=>({readiness:{hasOwnMaterial:true,driveFileId:'FILE-A'},images:[]});
-    ctx.cneMaterialImageById_=(_c,source,id)=>id==='VISUAL_ID_AAAAAAAA1234567890123456' && source==='FILE-A'?
-      {bytes:[137,80,78,71],mimeType:'image/png',metadata:{sourcePage:6,imageKind:'PPT_SLIDE'}}:null;
-    const selected=ctx.cneAiSelectedMaterialImages_('CNE-1',['VISUAL_ID_AAAAAAAA1234567890123456']);
-    assert(selected.success&&selected.images.length===1);
-    assert.equal(ctx.cneAiSelectedMaterialImages_('CNE-1',['VISUAL_ID_BBBBBBBB1234567890123456']).errorCode,'IMAGE_SOURCE_MISMATCH');
-    assert.equal(ctx.cneAiSelectedMaterialImages_('CNE-1',['VISUAL_ID_AAAAAAAA1234567890123456','VISUAL_ID_AAAAAAAA1234567890123456']).errorCode,'INVALID_IMAGE_SELECTION');
-  });
-  check('Structured Gemini request includes image bytes only for explicitly provided selected images',()=>{
-    const {ctx}=scene();let payload=null;
-    ctx.Utilities={base64Encode:bytes=>Buffer.from(bytes).toString('base64')};
-    ctx.UrlFetchApp={fetch:(_url,opts)=>{payload=JSON.parse(opts.payload);return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({candidates:[{content:{parts:[{text:'{"questions":[]}' }]}}]})};}};
-    const spec={type:'OBJECT',properties:{questions:{type:'ARRAY',items:{type:'OBJECT'}}},required:['questions']};
-    const noImage=ctx.cneAiGeminiStructured_('https://unit.test','test',spec,1,{});
-    assert(noImage.success);assert.equal(payload.contents[0].parts.length,1);
-    const hasImage=ctx.cneAiGeminiStructured_('https://unit.test','test',spec,1,{images:[{bytes:[137,80,78,71],mimeType:'image/png'}]});
-    assert(hasImage.success);assert.equal(payload.contents[0].parts.length,2);
-    assert.equal(payload.contents[0].parts[1].inlineData.data,'iVBORw==');
-  });
-  check('AI image questions remain source-constrained and satisfy existing private image authorization',()=>{
-    assert(gas.includes('if(imageKey && !selectedVisuals.images.some('));
-    assert(gas.includes("cneQuestionImageCheck_(qObj.imageFileId,'MANUAL',cneId)"));
-    assert(gas.includes("cneQuestionImageCheck_(q.imageFileId,'MANUAL',cneId)"));
-    assert(gas.includes('cneAiPromoteMaterialImages_(cneId,validatedQuestions)'));
-    assert(gas.includes('selectedMaterialImageIds:selectedImageIds'));
-    const questionSchema=scene().ctx.cneAiQuestionSchema_(true);
-    assert(questionSchema.properties.imageKey&&questionSchema.required.indexOf('imageKey')===-1);
-  });
-  check('Image extraction demands authenticated uploader responsibility and open CNE',()=>{
-    const {ctx,employee}=scene();
-    assert.equal(ctx.handleExtractCNEMaterialImages({cneId:'CNE-1'},employee).errorCode,'UPLOADER_DECLARATION_REQUIRED');
-    ctx.getCNEScheduleRecord=()=>({cneId:'CNE-1',status:'Completed'});
-    assert.equal(ctx.handleExtractCNEMaterialImages({cneId:'CNE-1',uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'},employee).errorCode,'CNE_CLOSED');
-  });
-  check('CNE image preview denies unauthorized sessions and unknown source images',()=>{
-    const {ctx,employee}=scene();
-    ctx.checkQuestionManagementAuthorized=()=>({success:false,errorCode:'FORBIDDEN'});
-    assert.equal(ctx.handleGetCNEAiMaterialImage({cneId:'CNE-1',imageFileId:'ARBITRARY_IMAGE_ID_ABCDEF123456789'},employee).errorCode,'FORBIDDEN');
-    ctx.checkQuestionManagementAuthorized=()=>null;
-    ctx.cneMaterialImageList_=()=>({readiness:{hasOwnMaterial:true,driveFileId:'LIVE_SOURCE'},images:[]});
-    ctx.cneMaterialImageById_=()=>null;
-    assert.equal(ctx.handleGetCNEAiMaterialImage({cneId:'CNE-1',imageFileId:'ARBITRARY_IMAGE_ID_ABCDEF123456789'},employee).errorCode,'IMAGE_NOT_AUTHORIZED');
-  });
-  check('Validated selected material image is copied privately, and copy failure trashes the orphan',()=>{
-    const {ctx}=scene();let saved=[],trashed=[];
-    ctx.cneAiMaterialReadiness_=()=>({hasOwnMaterial:true,driveFileId:'SOURCE-ID'});
-    ctx.cneMaterialImageById_=()=>({bytes:[137,80,78,71,13,10,26,10],mimeType:'image/png'});
-    const output={getId:()=> 'QUESTION_IMAGE_123456789012345678',setSharing:()=>{},setTrashed:()=>trashed.push('QUESTION_IMAGE')};
-    ctx.cneQuestionImageFolder_=()=>({getFoldersByName:()=>({hasNext:()=>true,next:()=>({createFile:blob=>{saved.push(blob);return output;}})})});
-    ctx.Utilities={newBlob:(bytes,mime,name)=>({bytes,mime,name}),getUuid:()=> 'ID'};
-    ctx.DriveApp={Access:{PRIVATE:'PRIVATE'},Permission:{NONE:'NONE'}};
-    const q={materialImageKey:'SOURCE_IMAGE_123456789012345678'};
-    const promoted=ctx.cneAiPromoteMaterialImages_('CNE-1',[q]);
-    assert(promoted.success);assert.equal(q.questionType,'IMAGE');assert.equal(q.imageFileId,'QUESTION_IMAGE_123456789012345678');
-    assert.equal(saved.length,1);
-    output.setSharing=()=>{throw Error('Policy denies');};
-    const fail=ctx.cneAiPromoteMaterialImages_('CNE-1',[{materialImageKey:'SOURCE_IMAGE_123456789012345678'}]);
-    assert.equal(fail.errorCode,'AI_IMAGE_PROMOTION_FAILED');assert.deepEqual(trashed,['QUESTION_IMAGE']);
-  });
-  check('Selected images retain source authorization without a second consent checkbox',()=>{
-    const page=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
-    assert(!page.includes('visualPrivacyConfirmed')&&!apis.includes('visualPrivacyConfirmed'));
-    assert(!gas.includes('IMAGE_PRIVACY_CONFIRMATION_REQUIRED'));
-    assert(gas.includes('cneAiSelectedMaterialImages_(cneId,selectedImageIds)'));
-    assert(gas.includes('UPLOADER_DECLARATION_REQUIRED'));
-    assert(page.includes('chosenMaterialImageIds'));
-  });
-  check('Uploader-facing warnings and AI generation image preview replace Learning Resources warnings',()=>{
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  check('Topic generation never exposes material warnings or source images',()=>{
     const questions=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
-    assert(questions.includes('materialWarningCount')&&questions.includes('materialExcludedCount'));
-    assert(questions.includes('getCNEAiMaterialImages')&&questions.includes('getCNEAiMaterialImage'));
-    assert(questions.includes('chosenMaterialImageIds')&&questions.includes('select up to 3'));
-    assert(add.includes('indexSummary.warnings')&&add.includes('extractCNEMaterialImages'));
-    assert(learning.includes('MaterialIndexWarnings')&&!questions.includes('CNE material evidence and selected images')); 
+    assert(!questions.includes('getCNEAiMaterialImages')&&!questions.includes('chosenMaterialImageIds'));
+    assert(!add.includes('extractCNEMaterialImages')&&!learning.includes('MaterialIndexWarnings'));
+    assert(questions.includes('Uploaded materials are not sent'));
   });
 
 }
@@ -18246,7 +16462,6 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
 {
   const page=readFileSync(join(ROOT_DIR,'src/components/cne/CNEQuestionsModal.tsx'),'utf8');
   const learning=readFileSync(join(ROOT_DIR,'src/components/cne/LearningResourcesPage.tsx'),'utf8');
-  const parser=readFileSync(join(ROOT_DIR,'src/components/cne/MaterialIndexWarnings.tsx'),'utf8');
   const gas=readAppsScriptSource();
   const api=readFileSync(join(ROOT_DIR,'src/services/api.ts'),'utf8');
   const check=(name,fn)=>{focusedChecks.push({name,test:fn});try{fn();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}};
@@ -18255,61 +16470,34 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     assert(!header.includes('AI learning material:')&&!header.includes('materialWarningText'));
     assert(page.includes('showAiSetup && !isGenerating'));
   });
-  check('Material page extraction warnings remain expandable and grouped by chunk',()=>{
-    assert(learning.includes('<details className=')&&learning.includes('<MaterialIndexWarnings'));
+  check('Historical warning parser and UI removed',()=>{
     const material=readFileSync(join(ROOT_DIR,'src/components/cne/CNEReferenceModal.tsx'),'utf8');
-    assert(material.includes('<details className=')&&material.includes('Extraction warnings (')&&material.includes('<MaterialIndexWarnings'));
-    assert(readFileSync(join(ROOT_DIR,'src/components/cne/AddResourceModal.tsx'),'utf8').includes('<MaterialIndexWarnings'));
-    assert(parser.includes('parseMaterialIndexWarnings')&&parser.includes('grouped.set(key'));
-    assert(parser.includes('row.descriptions.map('));
-
+    assert(!learning.includes('<MaterialIndexWarnings')&&!material.includes('<MaterialIndexWarnings'));
+    assert(!readFileSync(join(ROOT_DIR,'src/components/cne/AddResourceModal.tsx'),'utf8').includes('<MaterialIndexWarnings'));
+    assert(!existsSync(join(ROOT_DIR,'src/components/cne/MaterialIndexWarnings.tsx')));
   });
-  check('AI setup warnings collapse and do not modify manual question workflow',()=>{
-    assert(page.includes('aria-expanded={aiWarningExpanded}')&&page.includes('MaterialIndexWarnings compact'));
-    assert(page.includes("setChosenMaterialImageIds([])"));
-    assert(page.includes('handleAddManualQuestion'));
+  check('Topic AI setup leaves manual question workflow intact',()=>{
+    assert(!page.includes('MaterialIndexWarnings compact')&&!page.includes('setChosenMaterialImageIds'));
+    assert(page.includes('handleAddManualQuestion')&&page.includes('uploadCNEQuestionImage'));
   });
-  check('Separate image consent removed; current-source image scope retained',()=>{
+  check('Material-source image AI removed; manual images preserved',()=>{
     assert(!page.includes('visualPrivacyConfirmed')&&!api.includes('visualPrivacyConfirmed'));
     assert(!gas.includes('IMAGE_PRIVACY_CONFIRMATION_REQUIRED'));
-    assert(gas.includes('cneAiSelectedMaterialImages_(cneId,selectedImageIds)'));
-    assert(page.includes('chosenMaterialImageIds.length>=3'));
+    assert(!gas.includes('cneAiSelectedMaterialImages_(cneId,selectedImageIds)'));
+    assert(!page.includes('chosenMaterialImageIds')&&gas.includes('TOPIC_ONLY_REQUIRED'));
   });
   check('Gemini request has a bounded per-call timeout and sanitized diagnostic model',()=>{
-    assert(gas.includes('timeoutSeconds:networkSeconds')&&gas.includes('safeModel'));
-    assert(gas.includes('Math.random()')&&gas.includes('retryAfter'));
+    assert(gas.includes('timeoutSeconds:Math.min(105')&&gas.includes('decodeURIComponent(modelMatch[1])'));
+    assert(gas.includes('retryAfter')&&gas.includes('AI_GENERATION_DEADLINE'));
     assert(!gas.includes("record('AI_QUESTION_GEMINI_FAILED',endpoint"));
   });
   check('Backend job status exposes terminal error without exposing API credentials',()=>{
     assert(gas.includes('lastErrorCode:job.lastErrorCode'));
-    assert(gas.includes("{state:'FAILED',objectives:[],lastErrorCode:"));
+    assert(gas.includes("lastErrorCode:result.errorCode"));
     assert(api.includes('lastErrorCode?:string'));
   });
-  check('Optional explicit fallback changes model only after two overloads and never increases attempts',()=>{
-    const ctx={console,Date,Math};
-    vm.createContext(ctx);vm.runInContext(gas,ctx,{timeout:16000});
-    const called=[],events=[];
-    ctx.PropertiesService={getScriptProperties:()=>({getProperty:k=>k==='GEMINI_FALLBACK_MODEL'?'gemini-3.6-flash':''})};
-    ctx.logAuditAction=(action,employee,detail)=>events.push({action,detail});
-    ctx.Utilities={sleep:()=>{}};
-    let i=0;
-    ctx.UrlFetchApp={fetch:(url,req)=>{
-      called.push(url);
-      const status=i++<2?503:200;
-      return {getResponseCode:()=>status,getContentText:()=>JSON.stringify(status===503?{error:{message:'overloaded'}}:{candidates:[{content:{parts:[{text:'{\"ok\":true}'}]}}]}),getAllHeaders:()=>({})};
-    }};
-    const result=ctx.cneAiGeminiStructured_('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=PRIVATE','test',{type:'OBJECT',properties:{ok:{type:'BOOLEAN'}}},4,{cneId:'CNE-1',employeeId:'EMP-1',stage:'BLUEPRINT',deadlineMs:Date.now()+100000});
-    assert(result.success);
-    assert.equal(called.length,3);
-    assert(called[0].includes('/gemini-3.8-flash:')&&called[1].includes('/gemini-3.8-flash:')&&called[2].includes('/gemini-3.6-flash:'));
-    assert.equal(events.filter(e=>e.action==='AI_QUESTION_GEMINI_FALLBACK').length,1);
-    assert(!events.some(e=>e.detail.includes('PRIVATE')));
-  });
-  check('Backend progress reports blueprint retries and actual MCQ generation stage',()=>{
-    assert(gas.includes('retrying attempt '));
-    assert(gas.includes("stage==='BLUEPRINT'||stage==='MCQ_GENERATION'?4:5"));
-    assert(gas.includes('Generating five clinical MCQs from the verified blueprint'));
-  });
+  
+  
 }
 
 // Approved 2026-11-21 Material / Post-Test / QR UI source checks.
@@ -18336,33 +16524,23 @@ const approvedUiCases = [
     assert(material.includes('Choose or drop a learning material file') &&
       material.includes('Uploaded File &amp; Status'),
       'Upload or status panel is missing');
-    assert(material.includes('Source indexing summary') &&
-      material.includes('Chunks indexed') && material.includes('Need clarification'),
-      'Compact side-by-side status counters are missing');
+    assert(!material.includes('Source indexing summary') && material.includes('AI questions use the CNE topic only')); 
   }],
-  ['Uploader responsibility remains prechecked but can be unchecked', () => {
-    assert(material.includes('useState(true)'));
-    assert(material.includes('checked={responsibilityAccepted}'));
-    assert(material.includes('setResponsibilityAccepted(e.target.checked)'));
-    assert(material.includes('declarationExpanded'));
-    assert(material.includes("uploaderDeclaration: 'I_ACCEPT_RESPONSIBILITY'"));
+  ['Uploader declaration controls and validation absent', () => {
+    assert(!material.includes('responsibilityAccepted')&&!material.includes('uploaderDeclaration')&&!material.includes('declarationExpanded'));
   }],
-  ['Upload includes file validation and explicit indexing', () => {
+  ['Upload includes file validation and no indexing', () => {
     assert(material.includes('5 * 1024 * 1024'));
-    assert(material.includes('Upload &amp; Index'));
     assert(material.includes('ApiService.uploadLearningResource('));
-    assert(material.includes('ApiService.reindexLearningResource('));
+    assert(!material.includes('ApiService.reindexLearningResource('));
   }],
-  ['Material progress only renders while processing', () => {
-    assert(material.includes('uploadInProgress && <MaterialIndexStages'));
-    assert(material.includes("uploadStep === 'done'"));
+  ['Material upload progress only renders while uploading', () => {
+    assert(material.includes('uploadInProgress && <div role="status"'));
+    assert(material.includes("uploadStep === 'done'")&&!material.includes('<MaterialIndexStages'));
   }],
-  ['Retries and warning details are retained', () => {
-    assert(material.includes('completeCNEMaterialTextReview('));
-    assert(material.includes('extractCNEMaterialImages('));
-    assert(material.includes('Resume Gemini Review'));
-    assert(material.includes('<MaterialReviewFlags'));
-    assert(material.includes('<MaterialIndexWarnings'));
+  ['Upload failure feedback retained; AI indexing retries retired', () => {
+    assert(material.includes("uploadStep === 'failed'")&&material.includes('uploadStepError'));
+    assert(!material.includes('completeCNEMaterialTextReview(')&&!material.includes('extractCNEMaterialImages('));
   }],
   ['Secure material view/download and delete remain', () => {
     assert(material.includes('ApiService.downloadLearningResource('));
@@ -18387,15 +16565,13 @@ const approvedUiCases = [
   ['Post-Test question stem uses a full-width mobile row, not a competing flex item', () => {
     assert(questions.includes('<p className="w-full min-w-0 whitespace-normal break-words'), 'Question stem is not on its own full-width row');
     assert(!questions.includes('flex-1 basis-full break-words'), 'Old narrow question-text flex layout is still present');
-    assert(questions.includes('flex w-full min-w-0 flex-wrap items-center gap-1 sm:w-auto'), 'Question action buttons are not allowed to wrap on mobile');
+    assert(questions.includes('grid w-full grid-cols-3 gap-1.5 sm:w-auto'), 'Question action buttons must occupy a full mobile row');
   }],
-  ['Post-Test loading and AI popup have visible, accessible spinning indicators', () => {
+  ['Post-Test loading and generation have visible accessible indicators', () => {
     assert(questions.includes('const [quotaLoading, setQuotaLoading] = useState(true)'));
-    assert(questions.includes('(loading || quotaLoading)') && questions.includes('Loading Post-Test questions and permissions'));
-    assert(questions.includes('const [aiSetupLoading, setAiSetupLoading] = useState(false)'));
-    assert(questions.includes('Checking learning material and loading source images'));
-    assert(questions.includes('aiSetupLoading || checkingMaterial') && questions.includes('aria-live="polite"'));
-    assert(questions.includes('Generating 5 Topic-Specific Questions') && questions.includes('animate-spin'));
+    assert(questions.includes('(loading || quotaLoading)')&&questions.includes('Loading Post-Test questions and permissions'));
+    assert(questions.includes('showAiSetup && !isGenerating')&&questions.includes('aria-live="polite"'));
+    assert(questions.includes('Generating 5 Topic-Specific Questions')&&questions.includes('animate-spin'));
   }],
   ['Post-Test keeps manual/AI quota guards', () => {
     assert(questions.includes('canInteractWithQuestionTools'));
@@ -18406,9 +16582,9 @@ const approvedUiCases = [
     assert(questions.includes('searchCNEReferenceQuestions('));
     assert(questions.includes('importCNEReferenceQuestion('));
   }],
-  ['Post-Test uses expandable cards without removed My Questions search and status filters', () => {
-    assert(questions.includes('expandedQuestionIds'));
-    assert(questions.includes('aria-expanded={isEditing'));
+  ['Post-Test shows options and rationale directly without removed Eye and Replace actions or My Questions search and status filters', () => {
+    assert(!questions.includes('expandedQuestionIds')&&!questions.includes('handleReplaceQuestion'));
+    assert(questions.includes('✓ Correct')&&questions.includes('Rationale:</strong>'));
     assert(!/\bquestionSearch\b/.test(questions), 'My Questions search must stay removed');
     assert(!/\bquestionFilter\b/.test(questions), 'My Questions status filter must stay removed');
     assert(questions.includes('searchCNEReferenceQuestions('), 'Question Bank clinical search must be retained');
@@ -19688,13 +17864,12 @@ for(const [name,test] of createRequire(import.meta.url)('./zip31-progress-checks
 for(const [name,test] of createRequire(import.meta.url)('./zip33-topic-checks.cjs').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
 }
-for(const [name,test] of createRequire(import.meta.url)('./zip34-material-checks.cjs').makeCases(ROOT_DIR)){
-  focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
-}
 if (focusedChecks.length) console.log(`Focused regression checks: ${focusedPassed}/${focusedChecks.length} passed`);
 if (passed === selected.length && focusedPassed === focusedChecks.length && !wantedSuite) {
-  runGeminiMaterialReviewChecks();
-  runGeminiModelRotationChecks();
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip36-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip37-progress-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip38-review-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip39-model-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

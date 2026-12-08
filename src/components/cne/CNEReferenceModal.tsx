@@ -22,10 +22,6 @@ import { CNERecord, CNELearningResourceMetadata } from '../../types';
 import { ApiService } from '../../services/api';
 import { useToast } from '../Toast';
 import { formatCneDateTimeDisplay } from '../../utils';
-import { MaterialIndexWarnings } from './MaterialIndexWarnings';
-import { MaterialIndexStages, MaterialIndexStage } from './MaterialIndexStages';
-import type { ProcessingProgress } from './ProcessingSteps';
-import { MaterialReviewFlags, parseMaterialReviewFlags } from './MaterialReviewFlags';
 
 interface CNEReferenceModalProps {
   cne: CNERecord;
@@ -50,33 +46,20 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [uploadStep, setUploadStep] = useState<'idle'|'uploading'|'uploaded'|'indexing'|'done'|'failed'>('idle');
+  const [uploadStep, setUploadStep] = useState<'idle'|'uploading'|'done'|'failed'>('idle');
   const [uploadStepError, setUploadStepError] = useState('');
-  const [materialStage,setMaterialStage]=useState<MaterialIndexStage>('idle');
-  const [reviewProgress,setReviewProgress]=useState({done:0,total:0});
-  const [reviewDetail,setReviewDetail]=useState<ProcessingProgress|null>(null);
-  const [indexStartedAt,setIndexStartedAt]=useState(0);
   const savingRef = useRef(false);
 
   // Learning material content
   const [unifiedContent, setUnifiedContent] = useState('');
   const [updatedAt, setUpdatedAt] = useState<string | undefined>(undefined);
   const loadRequestRef = useRef(0);
-  const [indexingInfo, setIndexingInfo] = useState<{
-    status: 'SUCCESS' | 'FAILED' | 'PENDING' | 'NEEDS_REVIEW' | 'UNKNOWN';
-    message?: string;
-    errorCode?: string;
-    chunksCount?: number;
-  } | null>(null);
-
   // Existing Uploaded File Metadata
   const [existingResource, setExistingResource] = useState<CNELearningResourceMetadata | null>(null);
 
   // Newly Selected File for Upload
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [responsibilityAccepted, setResponsibilityAccepted] = useState(true);
   const [notesExpanded, setNotesExpanded] = useState(false);
-  const [declarationExpanded, setDeclarationExpanded] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -93,11 +76,9 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
     setExistingResource(null);
     setSelectedFile(null);
     setNotesExpanded(false);
-    setResponsibilityAccepted(true);
-    setIndexingInfo(null);
     setShowDeleteConfirm(false);
     setLoadError(null);
-    setUploadStep('idle');setMaterialStage('idle');setReviewProgress({done:0,total:0});setReviewDetail(null);setIndexStartedAt(0);
+    setUploadStep('idle');
     setUploadStepError('');
     loadAllReferenceData();
     return () => {
@@ -128,23 +109,9 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
       if (resourceRes.success && resourceRes.data && (resourceRes.data.hasFile || resourceRes.data.driveFileId)) {
         const resource = resourceRes.data;
         setExistingResource(resource);
-        if (resource.indexingStatus) {
-          setIndexingInfo({
-            status: resource.indexingStatus,
-            message: resource.indexingMessage,
-            errorCode: resource.indexingErrorCode,
-            chunksCount: resource.chunksCount
-          });
-        } else {
-          setIndexingInfo({
-            status: 'UNKNOWN',
-            message: 'Indexing metadata was not returned for this previously uploaded material.'
-          });
-        }
       } else {
         setExistingResource(null);
-        setIndexingInfo(null);
-      }
+          }
     } catch (e: any) {
       if (requestId !== loadRequestRef.current) return;
       console.warn('Failed to load reference material or learning resource:', e);
@@ -164,8 +131,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         setShowDeleteConfirm(false);
         setExistingResource(null);
         setSelectedFile(null);
-        setIndexingInfo(null);
-        if (onUpdated) onUpdated();
+            if (onUpdated) onUpdated();
         await loadAllReferenceData();
       } else {
         error(res.message || 'Failed to delete learning resource.');
@@ -258,15 +224,11 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
       error('Please upload a supported CNE learning material or enter educational notes.');
       return false;
     }
-    if (selectedFile && !responsibilityAccepted) {
-      error('Confirm your responsibility for the accuracy of the uploaded clinical material.');
-      return false;
-    }
 
     savingRef.current = true;
-    setIsSaving(true);setIndexStartedAt(Date.now());setReviewDetail(null);setReviewProgress({done:0,total:0});
+    setIsSaving(true);
     setUploadStepError('');
-    setUploadStep(selectedFile ? 'uploading' : 'idle');setMaterialStage(selectedFile?'upload':'idle');
+    setUploadStep(selectedFile ? 'uploading' : 'idle');
 
     try {
       // 1. Upload newly selected file if provided
@@ -278,12 +240,10 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
           fileName: selectedFile.name,
           fileType: selectedFile.type || 'application/octet-stream',
           unifiedContent: unifiedContent.trim() || undefined,
-          deferIndexing: true,
-          uploaderDeclaration: 'I_ACCEPT_RESPONSIBILITY'
         });
 
         if (!uploadRes.success) {
-          setMaterialStage('failed');setUploadStep('failed');
+          setUploadStep('failed');
           setUploadStepError(uploadRes.message || 'Learning material upload failed.');
           error(uploadRes.message || 'Failed to upload learning resource file to Drive.');
           return false;
@@ -291,72 +251,8 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
 
         setExistingResource(uploadRes.data || null);
         setSelectedFile(null);
-        setUploadStep('uploaded');
-        setIndexingInfo({status:'PENDING', message:'Learning material uploaded. Beginning text indexing.', chunksCount:0});
-        // Stage 2: separate authenticated Apps Script execution. The file stays
-        // saved if indexing fails, so the educator can retry without re-uploading.
-        setUploadStep('indexing');setMaterialStage('extract');
-        const indexRes = await ApiService.reindexLearningResource(cneId, responsibilityAccepted, /\.pdf$/i.test(selectedFile.name) && !!uploadRes.data?.driveFileId && window.confirm('Use native Gemini PDF extraction? The entire original PDF will be sent to Google Gemini. Continue ONLY for authorized, non-confidential teaching material without patient identifiers or identifiable images. Cancel uses the existing text/OCR path. Native processing must also be enabled by the administrator.'), uploadRes.data?.driveFileId);
-        if (!indexRes.success) {
-          setUploadStep('failed');setMaterialStage('failed');
-          const detail = indexRes.message || 'No readable CNE content could be indexed.';
-          setUploadStepError(detail);
-          setIndexingInfo({status:'FAILED', message:detail, errorCode:indexRes.errorCode, chunksCount:0});
-          warning('Learning material uploaded, but indexing failed: ' + detail);
-          if (onUpdated) onUpdated();
-          return false;
-        }
-        const chunkCount = Number(indexRes.data?.chunksCount ?? (indexRes as any).chunksCount ?? 0);
-        const warnings = Number(indexRes.data?.warningCount ?? (indexRes as any).warningCount ?? 0);
-        const excluded = Number(indexRes.data?.excludedCount ?? (indexRes as any).excludedCount ?? 0);
-        setMaterialStage('ai');
-        setIndexingInfo({status:'PENDING',message:'Gemini is reviewing the extracted source text.',chunksCount:chunkCount});
-        const reviewed=await ApiService.completeCNEMaterialTextReview(cneId,(done,total)=>setReviewProgress({done,total}),setReviewDetail,indexRes.data);
-        if(!reviewed.success){
-          setUploadStep('failed');setMaterialStage('failed');
-          const detail=reviewed.message||'Gemini text review was interrupted; resume from Material Indexing Status.';
-          setUploadStepError(detail);
-          // The final batch may have persisted NEEDS_REVIEW with detailed flagged
-          // chunks. Do not mislabel it PENDING based only on the wrapper failure.
-          const fresh=await ApiService.getLearningResource(cneId);
-          if(fresh.success&&fresh.data){
-            setExistingResource(fresh.data);
-            setIndexingInfo({status:fresh.data.indexingStatus||'PENDING',message:fresh.data.indexingMessage||detail,
-              errorCode:fresh.data.indexingErrorCode||reviewed.errorCode,chunksCount:fresh.data.chunksCount??chunkCount});
-          }else setIndexingInfo({status:reviewed.data?.status==='NEEDS_REVIEW'?'NEEDS_REVIEW':'PENDING',
-            message:detail,errorCode:reviewed.errorCode,chunksCount:chunkCount});
-          warning('Material saved; Gemini review not complete: '+detail);
-          if(onUpdated)onUpdated();
-          return false;
-        }
-        setMaterialStage('verify');
-        setIndexingInfo({status:'SUCCESS',message:reviewed.message||'All indexed source chunks reviewed by Gemini; educator review remains necessary.',chunksCount:chunkCount});
-        if(warnings) warning('Indexed '+chunkCount+' eligible chunks with '+warnings+' extraction warnings and '+excluded+' excluded ambiguous chunks.');
-        else success('All '+chunkCount+' eligible material chunks received Gemini review. This is not clinical approval.');
-        if(window.confirm('Extract optional teaching images for image-based questions? Text question generation does not need this.')){
-        setMaterialStage('images');
-        try {const images=await ApiService.extractCNEMaterialImages(cneId);
-          if(images.success && images.data){
-            if(images.data.imageCount) success(images.data.imageCount+' teaching image(s) stored privately for AI generation.');
-            if(images.data.warnings?.length)warning(images.data.warnings.join(' '));
-          } else warning(images.message||'Image extraction unavailable; verified text index remains saved.');
-        }catch(e:any){warning(e?.message||'Image extraction could not complete; verified text index remains saved.');}}
-        // Refresh authoritative backend outcome, including NEEDS_REVIEW flags.
-        try {
-          const refreshed = await ApiService.getLearningResource(cneId);
-          if (refreshed.success && refreshed.data) {
-            setExistingResource(refreshed.data);
-            setIndexingInfo({
-              status: refreshed.data.indexingStatus || 'UNKNOWN',
-              message: refreshed.data.indexingMessage,
-              errorCode: refreshed.data.indexingErrorCode,
-              chunksCount: refreshed.data.chunksCount ?? chunkCount
-            });
-          }
-        } catch (refreshError) {
-          console.warn('Could not refresh the material review status:', refreshError);
-        }
-        setMaterialStage('done');setUploadStep('done');
+        setUploadStep('done');
+        success('Learning material uploaded successfully.');
       }
 
       // 2. Save unified textual content if entered
@@ -376,7 +272,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
       if (onUpdated) onUpdated();
       return true;
     } catch (e: any) {
-      if(selectedFile){setMaterialStage('failed');setUploadStep('failed');setUploadStepError(e?.message||'Material processing failed.');}
+      if(selectedFile){setUploadStep('failed');setUploadStepError(e?.message||'Material upload failed.');}
       error(e?.message || 'Error occurred while saving learning resource.');
       return false;
     } finally {
@@ -404,6 +300,10 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
    */
   const handleSaveAndNext = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedFile && !existingResource?.hasFile && !unifiedContent.trim() && canModify && !isSaving && !loading) {
+      onNavigateToQuestions?.();
+      return;
+    }
     const successResult = await performSave();
     if (successResult) {
       success('Learning resource saved. Advancing to Questions stage.');
@@ -417,10 +317,6 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
   const wordCount = unifiedContent.trim() ? unifiedContent.trim().split(/\s+/).length : 0;
 
 
-  const needsQualityReindex = uploadStep !== 'done' && indexingInfo?.status === 'SUCCESS' &&
-    !/^V[34] AUTO_INDEXED \| FILE=/.test(indexingInfo.message || '');
-  const hasFidelityWarnings = !!indexingInfo &&
-    (/FIDELITY_WARNINGS=[1-9][0-9]*/.test(indexingInfo.message || '') || (indexingInfo.message || '').includes('WARNING:'));
   const openCurrentFile = async () => {
     if (!existingResource?.hasFile || isDownloading) return;
     // Open a blank preview tab synchronously, before the async download, to
@@ -460,68 +356,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
     }
   };
 
-  const flagsCount = parseMaterialReviewFlags(indexingInfo?.message || '').length;
-  const extractionWarningsCount = Number((/FIDELITY_WARNINGS=(\d+)/.exec(indexingInfo?.message || '') || [])[1] || 0);
-  const needsClarification = Boolean(existingResource?.hasFile && (indexingInfo?.status === 'NEEDS_REVIEW' || flagsCount > 0 || extractionWarningsCount > 0));
-  const uploadInProgress = isSaving && uploadStep !== 'idle' && uploadStep !== 'done';
-  const statusRequiresAction = Boolean(existingResource?.hasFile && (indexingInfo?.status === 'FAILED' || indexingInfo?.status === 'PENDING' || indexingInfo?.status === 'UNKNOWN' || needsQualityReindex || needsClarification));
-  const statusColor = needsClarification || needsQualityReindex ? 'border-amber-200 bg-amber-50 text-amber-900'
-    : indexingInfo?.status === 'SUCCESS' ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-    : indexingInfo?.status === 'FAILED' ? 'border-rose-200 bg-rose-50 text-rose-800'
-    : 'border-slate-200 bg-slate-50 text-slate-700';
-  const statusText = needsQualityReindex ? 'Quality reindex required' : needsClarification ? 'Needs clarification'
-    : indexingInfo?.status === 'SUCCESS' ? 'Indexed · educator review required'
-    : indexingInfo?.status === 'FAILED' ? 'Processing interrupted'
-    : indexingInfo?.status === 'PENDING' ? 'Indexing pending'
-    : indexingInfo?.status === 'UNKNOWN' ? 'Status unavailable'
-    : 'Not uploaded';
-  // Keep index/review retries separate from the visual layout, preserving the
-  // original authenticated reindex and resumable Gemini review behavior.
-  const handleRetryIndexing = async () => {
-    const resume=indexingInfo?.status==='PENDING' && /GEMINI_REVIEW=(?:PENDING|IN_PROGRESS)/.test(indexingInfo.message||'');
-    if(!resume&&!responsibilityAccepted){warning('Confirm uploader responsibility using the checkbox before re-extracting.');return;}
-    if(savingRef.current)return;savingRef.current=true;setIsSaving(true);setIndexStartedAt(Date.now());setReviewDetail(null);setReviewProgress({done:Number((/REVIEWED=(\d+)/.exec(indexingInfo.message||'')||[])[1]||0),total:Number(indexingInfo.chunksCount||0)});setUploadStep('indexing');setUploadStepError('');setMaterialStage(resume?'ai':'extract');
-    try {
-      let count=Number(indexingInfo?.chunksCount||0);
-      let source:{fileId?:string;indexedAt?:string}|undefined={fileId:existingResource?.driveFileId};
-      if(!resume){
-        const res=await ApiService.reindexLearningResource(cneId, responsibilityAccepted, /\.pdf$/i.test(existingResource?.fileName || '') && !!existingResource?.driveFileId && window.confirm('Use native Gemini PDF extraction? The entire original PDF will be sent to Google Gemini. Continue ONLY for authorized, non-confidential teaching material without patient identifiers or identifiable images. Cancel uses the existing text/OCR path. Native processing must also be enabled by the administrator.'), existingResource?.driveFileId);
-        if(!res.success){
-          setUploadStep('failed');setMaterialStage('failed');setUploadStepError(res.message||'Indexing failed.');
-          setIndexingInfo({status:'FAILED',message:res.message,errorCode:res.errorCode});
-          warning(res.message||'Indexing failed.');return;
-        }
-        count=Number(res.data?.chunksCount ?? (res as any).chunksCount ?? 0);source=res.data;
-      }
-      setMaterialStage('ai');
-      setIndexingInfo({status:'PENDING',message:'Gemini is reviewing extracted text chunks.',chunksCount:count});
-      const reviewed=await ApiService.completeCNEMaterialTextReview(cneId,(done,total)=>setReviewProgress({done,total}),setReviewDetail,source);
-      if(!reviewed.success){
-        setUploadStep('failed');setMaterialStage('failed');setUploadStepError(reviewed.message||'Gemini review interrupted.');
-        const fresh=await ApiService.getLearningResource(cneId);
-        if(fresh.success&&fresh.data){
-          setExistingResource(fresh.data);
-          setIndexingInfo({status:fresh.data.indexingStatus||'PENDING',message:fresh.data.indexingMessage||reviewed.message,
-            errorCode:fresh.data.indexingErrorCode||reviewed.errorCode,chunksCount:fresh.data.chunksCount??count});
-        }else setIndexingInfo({status:reviewed.data?.status==='NEEDS_REVIEW'?'NEEDS_REVIEW':'PENDING',
-          message:reviewed.message,errorCode:reviewed.errorCode,chunksCount:count});
-        warning(reviewed.message||'Gemini review interrupted. Retry from this screen.');return;
-      }
-      setMaterialStage('verify');setIndexingInfo({status:'SUCCESS',message:reviewed.message,chunksCount:count});
-      if(window.confirm('Extract optional teaching images for image-based questions? Text question generation does not need this.')){
-      setMaterialStage('images');
-      try {const visuals=await ApiService.extractCNEMaterialImages(cneId);
-        if(visuals.success&&visuals.data){if(visuals.data.imageCount)success(visuals.data.imageCount+' teaching image(s) extracted.');
-          if(visuals.data.warnings?.length)warning(visuals.data.warnings.join(' '));}
-        else warning(visuals.message||'Image extraction unavailable.');}
-      catch(e:any){warning(e?.message||'Image extraction unavailable.');}}
-      setUploadStep('done');setMaterialStage('done');
-      success('All '+count+' indexed source chunks received Gemini review.');
-      if(onUpdated)onUpdated();
-      await loadAllReferenceData();
-    }catch(err:any){setUploadStep('failed');setMaterialStage('failed');setUploadStepError(err?.message||'Indexing error.');error(err?.message||'Indexing error.');}
-    finally{savingRef.current=false;setIsSaving(false);}
-    };
+  const uploadInProgress = isSaving && uploadStep === 'uploading';
 
   return (
     <div id="cne-material-modal" className="fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-950/65 p-0 sm:items-center sm:p-4 lg:p-6">
@@ -626,59 +461,26 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                   <p className="break-all font-semibold text-teal-950">
                     {existingResource?.hasFile ? 'Selected replacement file: ' : 'Selected file: '}{selectedFile.name}
                   </p>
-                  {existingResource?.hasFile && <p className="mt-1 text-xs text-amber-900">The current material will be replaced only after you confirm Upload &amp; Index.</p>}
+                  {existingResource?.hasFile && <p className="mt-1 text-xs text-amber-900">The current material will be replaced only after you confirm Upload.</p>}
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     <button type="button" onClick={() => setSelectedFile(null)} disabled={isSaving} className="text-[13px] font-semibold text-slate-600 underline">Cancel selection</button>
                     <button
                       type="button"
                       onClick={() => void performSave()}
-                      disabled={!responsibilityAccepted || !canModify || isSaving || loading}
+                      disabled={!canModify || isSaving || loading}
                       className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-teal-800 disabled:opacity-40"
                     >
-                      <Upload className="h-4 w-4" /> {isSaving ? 'Processing…' : 'Upload & Index'}
+                      <Upload className="h-4 w-4" /> {isSaving ? 'Processing…' : 'Upload'}
                     </button>
                   </div>
-                </div>
-              )}
-
-              {canModify && (
-                <div className="rounded-lg border border-teal-100 bg-teal-50/70 px-2.5 py-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <input
-                      id="cne-uploader-responsibility"
-                      type="checkbox"
-                      checked={responsibilityAccepted}
-                      onChange={e => setResponsibilityAccepted(e.target.checked)}
-                      className="h-5 w-5 shrink-0 accent-teal-700"
-                    />
-                    <label htmlFor="cne-uploader-responsibility" className="min-w-0 flex-1 cursor-pointer text-[13px] font-medium leading-snug text-teal-950">
-                      Uploader responsibility — clinical accuracy and permissions confirmed
-                    </label>
-                    <button
-                      type="button"
-                      aria-expanded={declarationExpanded}
-                      aria-controls="cne-uploader-declaration-details"
-                      onClick={() => setDeclarationExpanded(v => !v)}
-                      aria-label={declarationExpanded ? 'Collapse full declaration' : 'Expand full declaration'}
-                      className="shrink-0 rounded-lg p-2 text-teal-800 hover:bg-teal-100"
-                    >
-                      <ChevronDown className={`h-4 w-4 transition-transform ${declarationExpanded ? 'rotate-180' : ''}`} />
-                    </button>
-                  </div>
-                  {declarationExpanded && (
-                    <p id="cne-uploader-declaration-details" className="mt-3 border-t border-teal-200 pt-3 text-[13px] leading-relaxed text-teal-950">
-                      I accept responsibility for the clinical accuracy, drug and treatment details, tables, references and permissions in this material. This confirmation is required when uploading or reindexing. I confirm Gemini may review eligible extracted teaching text under institutional policy, and that no identifiable patient information is present. AI review is not clinical approval.
-                    </p>
-                  )}
-                  {!responsibilityAccepted && <p role="alert" className="mt-2 text-[13px] font-medium text-amber-800">Confirm responsibility to upload or reindex material.</p>}
                 </div>
               )}
 
               {/* Live stage indicator: disappears after the save finishes. */}
-              {uploadInProgress && <MaterialIndexStages stage={materialStage} reviewedCount={reviewProgress.done} totalChunks={reviewProgress.total || indexingInfo?.chunksCount || 0} error={uploadStepError} uploadAlreadyDone={!!existingResource?.hasFile} running={isSaving} detail={reviewDetail} startedAt={indexStartedAt} />}
+              {uploadInProgress && <div role="status" className="flex items-center gap-2 rounded-lg bg-teal-50 p-3 text-sm text-teal-800"><Loader2 className="h-4 w-4 animate-spin"/> Uploading material…</div>}
               {uploadStep === 'done' && !isSaving && (
                 <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[13px] text-emerald-900">
-                  <CheckCircle2 className="h-5 w-5 shrink-0" /> Material processing finished. Review the status on the right.
+                  <CheckCircle2 className="h-5 w-5 shrink-0" /> Material uploaded successfully.
                 </div>
               )}
               {uploadStep === 'failed' && !isSaving && uploadStepError && (
@@ -700,7 +502,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                 </button>
                 {notesExpanded && (
                   <div id="cne-material-notes-panel" className="space-y-2 border-t border-slate-200 px-3 pb-3 pt-2">
-                    <p className="text-[13px] leading-relaxed text-slate-600">Additional learning objectives, teaching points or clinical references. Notes are not used in material indexing.</p>
+                    <p className="text-[13px] leading-relaxed text-slate-600">Additional learning objectives, teaching points or clinical references. Notes are not sent to AI.</p>
                     <textarea
                       value={unifiedContent}
                       onChange={e => setUnifiedContent(e.target.value)}
@@ -710,7 +512,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                       className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-[13px] leading-relaxed text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                      <span>{updatedAt ? `Last saved: ${formatCneDateTimeDisplay(updatedAt)}` : 'Optional · not indexed'}</span>
+                      <span>{updatedAt ? `Last saved: ${formatCneDateTimeDisplay(updatedAt)}` : 'Optional learning material'}</span>
                       <span>{wordCount} words · {charCount} characters</span>
                     </div>
                     {canModify && (
@@ -719,7 +521,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                         onClick={handleSaveOnly}
                         disabled={isSaving || loading || !!selectedFile}
                         className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-[13px] font-semibold text-white hover:bg-teal-800 disabled:opacity-40"
-                        title={selectedFile ? 'Upload & Index the selected file first' : 'Save supplementary notes'}
+                        title={selectedFile ? 'Upload the selected file first' : 'Save supplementary notes'}
                       >
                         <Save className="h-4 w-4" /> Save Notes
                       </button>
@@ -729,7 +531,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
               </div>
             </section>
 
-            {/* RIGHT: current file, indexing result and educator clarification */}
+            {/* RIGHT: current file and educator clarification */}
             <section aria-labelledby="cne-material-status-title" className="min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm sm:p-3">
               <h3 id="cne-material-status-title" className="flex items-center gap-2 rounded-lg bg-teal-50 px-2.5 py-2 text-[13px] font-semibold text-slate-900">
                 <FileText className="h-4 w-4 shrink-0 text-teal-700" /> Uploaded File &amp; Status
@@ -745,7 +547,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                         {existingResource.updatedAt && <> · {formatCneDateTimeDisplay(existingResource.updatedAt)}</>}
                       </p>
                     </div>
-                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusColor}`}>{statusText}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold border-teal-200 bg-teal-50 text-teal-800`}>Uploaded</span>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 sm:pl-[2.75rem]">
                     <button
@@ -791,91 +593,11 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                 <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-center">
                   <FileText className="mx-auto mb-2 h-9 w-9 text-slate-400" />
                   <p className="text-[13px] font-semibold text-slate-700">No learning material uploaded</p>
-                  <p className="mt-1 text-[13px] text-slate-500">Choose a file on the left to begin indexing.</p>
+                  <p className="mt-1 text-[13px] text-slate-500">Choose a file on the left to upload.</p>
                 </div>
               )}
 
-              {existingResource?.hasFile && indexingInfo && !uploadInProgress && (
-                <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <Layers3 className="h-4 w-4 text-teal-700" /> Indexing &amp; Source Review
-                    </h4>
-                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusColor}`}>{statusText}</span>
-                  </div>
-                  {/* Two content-sized counters sharing one row; text may wrap on narrow phones. */}
-                  <div className="grid w-fit max-w-full grid-cols-2 items-stretch gap-2" aria-label="Source indexing summary">
-                    <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2 py-1.5">
-                      <span className="text-base font-bold leading-none tabular-nums text-teal-900">{indexingInfo.chunksCount ?? 0}</span>
-                      <span className="text-[10px] font-medium leading-tight text-teal-950 sm:text-[11px]">Chunks indexed</span>
-                    </div>
-                    <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5">
-                      <span className="text-base font-bold leading-none tabular-nums text-amber-800">{flagsCount}</span>
-                      <span className="text-[10px] font-medium leading-tight text-amber-950 sm:text-[11px]">Need clarification</span>
-                    </div>
-                  </div>
-                  {extractionWarningsCount > 0 && (
-                    <p className="text-[13px] text-amber-900">{extractionWarningsCount} separate text-extraction warning(s) were recorded.</p>
-                  )}
-                  {needsClarification && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[13px] text-amber-950">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
-                        <div>
-                          <p className="font-semibold">Source review needs attention</p>
-                          <p className="mt-1 leading-relaxed">Some source sections need educator clarification or a clearer original file. Automated comments are not verified clinical corrections.</p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  {indexingInfo.status === 'PENDING' && (
-                    <p className="rounded-lg bg-amber-50 p-3 text-[13px] text-amber-900">Review is unfinished. Resume the processing without uploading the file again.</p>
-                  )}
-                  {indexingInfo.status === 'FAILED' && (
-                    <p role="alert" className="rounded-lg bg-rose-50 p-3 text-[13px] text-rose-800">{uploadStepError || indexingInfo.message || 'Processing interrupted; retry indexing.'}</p>
-                  )}
-                  {needsQualityReindex && (
-                    <p className="rounded-lg bg-amber-50 p-3 text-[13px] text-amber-900">This source uses an older indexing algorithm. Re-extract it for the current evidence index.</p>
-                  )}
-                  {canModify && statusRequiresAction && !isSaving && !loading && (
-                    <button
-                      type="button"
-                      onClick={() => void handleRetryIndexing()}
-                      disabled={!responsibilityAccepted && !(indexingInfo.status === 'PENDING' && /GEMINI_REVIEW=(?:PENDING|IN_PROGRESS)/.test(indexingInfo.message || ''))}
-                      className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-[13px] font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-40"
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                      {indexingInfo.status === 'PENDING' && /GEMINI_REVIEW=(?:PENDING|IN_PROGRESS)/.test(indexingInfo.message || '')
-                        ? 'Resume Gemini Review'
-                        : 'Re-extract Current File'}
-                    </button>
-                  )}
-                  {flagsCount > 0 && (
-                    <details className="rounded-lg border border-amber-200 bg-amber-50 p-2">
-                      <summary className="cursor-pointer text-[13px] font-semibold text-amber-950">View flagged source chunks ({flagsCount})</summary>
-                      <div className="mt-3"><MaterialReviewFlags message={indexingInfo.message} /></div>
-                    </details>
-                  )}
-                  {hasFidelityWarnings && (
-                    <details className="rounded-lg border border-amber-200 bg-amber-50 p-2">
-                      <summary className="cursor-pointer text-[13px] font-semibold text-amber-950">Extraction warnings ({extractionWarningsCount})</summary>
-                      <MaterialIndexWarnings
-                        warningText={indexingInfo.message || ''}
-                        warningCount={extractionWarningsCount}
-                        excludedCount={Number((/EXCLUDED_CHUNKS=(\d+)/.exec(indexingInfo.message || '') || [])[1] || 0)}
-                      />
-                    </details>
-                  )}
-                  <details className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-[13px] text-slate-700">
-                    <summary className="cursor-pointer font-semibold">Technical details</summary>
-                    {indexingInfo.errorCode && <p className="mt-2 break-words font-semibold text-rose-700">Error: {indexingInfo.errorCode}</p>}
-                    <p className="mt-2 break-words leading-relaxed">{(indexingInfo.message || '').replace(/\s\|\sGEMINI_FLAGS=[^|]*/g, '').slice(0, 1500)}</p>
-                  </details>
-                </div>
-              )}
-              {existingResource?.hasFile && !indexingInfo && !loading && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-[13px] text-slate-600">Indexing status has not been reported for this file.</div>
-              )}
+              {existingResource?.hasFile && !uploadInProgress && <p className="rounded-lg bg-slate-50 p-3 text-[13px] text-slate-600">Available for learning. AI questions use the CNE topic only.</p>}
             </section>
           </div>
         </main>
@@ -888,7 +610,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                 type="button"
                 onClick={handleSaveOnly}
                 disabled={isSaving || loading || !!selectedFile}
-                title={selectedFile ? 'Upload & Index the selected file first' : 'Save supplementary notes'}
+                title={selectedFile ? 'Upload the selected file first' : 'Save supplementary notes'}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
               >
                 <Save className="h-4 w-4" /> Save
@@ -897,7 +619,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                 type="button"
                 onClick={handleSaveAndNext}
                 disabled={isSaving || loading || !!selectedFile}
-                title={selectedFile ? 'Upload & Index the selected file first' : 'Save notes and proceed to Post-Test Questions'}
+                title={selectedFile ? 'Upload the selected file first' : 'Save notes and proceed to Post-Test Questions'}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-teal-700 px-4 text-[13px] font-semibold text-white hover:bg-teal-800 disabled:opacity-40"
               >
                 <span>Next: Post-Test Questions</span> <ArrowRight className="h-4 w-4 shrink-0" />

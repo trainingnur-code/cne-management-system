@@ -1,3 +1,4 @@
+import { AdminAiPerformance } from './AdminAiPerformance';
 import { CneButton, CneCard, CneStatCard, CneTableShell, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import React, {useEffect, useRef, useState} from 'react';
@@ -83,6 +84,7 @@ export const AdminSystemHealth: React.FC<{user:SessionUser}> = ({user}) => {
       </CneToolbar>
       {securityBusy&&<p role="status" className="text-xs text-slate-600">Revoking sessions…</p>}{securityMessage&&<p role="status" className="text-sm text-slate-700">{securityMessage}</p>}
     </details>
+    <AdminAiPerformance key={sessionKey}/>
     <details className="cne-page-card overflow-hidden"><summary className="cursor-pointer p-3 text-sm font-bold">Diagnostic details</summary><CneTableShell className="cne-table-scroll max-h-[50vh] overflow-auto" role="region" aria-label="Diagnostic details" tabIndex={0}><table className="w-full min-w-[480px] text-left text-xs"><thead className="sticky top-0 bg-teal-100 text-teal-900"><tr><th className="p-2">Check</th><th className="p-2">Status</th><th className="p-2">Details</th></tr></thead><tbody>{(data?.checks||[]).map((x,i)=><tr key={x.name+i} className="border-t border-slate-200"><td className="p-2 font-medium">{x.name}</td><td className="p-2"><span className={`rounded px-2 py-1 ${colors[x.status]}`}>{labels[x.status]}</span></td><td className="p-2">{x.detail}</td></tr>)}</tbody></table></CneTableShell></details>
     <details className="cne-page-card overflow-hidden"><summary className="cursor-pointer p-3 text-sm font-bold">Recent API timings (this browser session)</summary><CneTableShell className="cne-table-scroll max-h-[45vh] overflow-auto" role="region" aria-label="Recent API timings" tabIndex={0}><table className="w-full min-w-[480px] text-left text-xs"><thead className="sticky top-0 bg-teal-100 text-teal-900"><tr><th className="p-2">Action</th><th className="p-2">Browser ms</th><th className="p-2">Backend ms</th><th className="p-2">Result</th></tr></thead><tbody>{recent.slice().reverse().map((x,i)=><tr key={i} className="border-t border-slate-200"><td className="p-2">{x.action}</td><td className="p-2">{x.elapsedMs}</td><td className="p-2">{x.backendMs??'—'}</td><td className="p-2">{x.ok?'Success':'Failed'}</td></tr>)}</tbody></table></CneTableShell><p className="p-3 text-xs text-slate-500">Network requests only; no persistent telemetry. No provider quota estimates or backup guarantees.</p></details>
   </section>;

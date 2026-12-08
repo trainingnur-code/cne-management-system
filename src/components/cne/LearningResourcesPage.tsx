@@ -24,7 +24,6 @@ import {
 import { ApiService } from '../../services/api';
 import { useToast } from '../Toast';
 import { AddResourceModal } from './AddResourceModal';
-import { MaterialIndexWarnings } from './MaterialIndexWarnings';
 import { FilterBarShell } from '../common/FilterBarShell';
 import { formatCneDateDisplay } from '../../utils';
 
@@ -54,10 +53,6 @@ export interface UnifiedResourceItem {
   license?: string;
   version?: string;
   active?: boolean;
-  chunksCount?: number;
-  indexingStatus?: 'SUCCESS' | 'FAILED' | 'PENDING' | 'NEEDS_REVIEW';
-  indexingErrorCode?: string;
-  indexingMessage?: string;
 }
 
 export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
@@ -152,10 +147,6 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
       updatedBy: item.updatedBy,
       cneId: item.cneId,
       driveFileId: item.driveFileId,
-      chunksCount: item.chunksCount,
-      indexingStatus: item.indexingStatus,
-      indexingErrorCode: item.indexingErrorCode,
-      indexingMessage: item.indexingMessage
     })),
 
     // 2. Nursing Reference Library
@@ -171,7 +162,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
         fileName: fileName,
         fileType: item.fileType || 'application/pdf',
         fileSize: matchedDrive?.fileSize,
-        uploadedAt: item.indexedAt || item.updatedAt,
+        uploadedAt: item.updatedAt,
         updatedAt: item.updatedAt,
         driveFileId: item.driveFileId,
         resourceId: item.resourceId,
@@ -208,40 +199,10 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
     };
   };
 
-  const getIndexingDisplay = (item: UnifiedResourceItem) => {
+  const getUploadDisplay = (item: UnifiedResourceItem) => {
     if (item.sourceType !== 'CNE_LEARNING_MATERIAL') return null;
 
-    const status = String(item.indexingStatus || '').trim().toUpperCase();
-    if (status === 'SUCCESS') {
-      return {
-        label: item.chunksCount !== undefined ? `Indexed • ${item.chunksCount} chunks` : 'Indexed',
-        className: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        title: 'Document text indexing completed. Expand the warnings below to inspect excluded material chunks.'
-      };
-    }
-    if (status === 'NEEDS_REVIEW') {
-      return {label:'Uploader reindex required',className:'bg-amber-50 text-amber-700 border-amber-200',
-        title:'An authorized uploader must confirm responsibility and reindex this older learning material; no administrator source review is required.'};
-    }
-    if (status === 'FAILED') {
-      return {
-        label: 'Indexing failed',
-        className: 'bg-rose-50 text-rose-700 border-rose-200',
-        title: [item.indexingErrorCode, item.indexingMessage].filter(Boolean).join(' • ') || 'Document text indexing failed.'
-      };
-    }
-    if (status === 'PENDING') {
-      return {
-        label: 'Indexing pending',
-        className: 'bg-amber-50 text-amber-700 border-amber-200',
-        title: item.indexingMessage || 'Document indexing is pending.'
-      };
-    }
-    return {
-      label: 'Index status not reported',
-      className: 'bg-slate-50 text-slate-600 border-slate-200',
-      title: 'The resource exists, but the list API has not reported its indexing status.'
-    };
+    return {label:'Uploaded',className:'bg-emerald-50 text-emerald-700 border-emerald-200',title:'Learning resource; not used by AI.'};
   };
 
   const base64ToBlob = (base64: string, mimeType: string): Blob => {
@@ -501,7 +462,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
           <p className="text-xs text-slate-500 mt-1 max-w-sm">
             {searchQuery || activeCategory !== 'ALL'
               ? 'No resources match your active search or filter criteria. Try resetting the filters.'
-              : 'No learning resources currently registered. Upload CNE topic learning material to begin material-only indexing.'}
+              : 'No learning resources currently registered. Upload CNE topic learning material.'}
           </p>
           {(searchQuery || activeCategory !== 'ALL') && (
             <CneButton
@@ -524,7 +485,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   <th scope="col" className="sticky top-0 z-20 bg-teal-50 py-3.5 px-4 sm:px-6">Resource Title & Category</th>
-                  <th scope="col" className="sticky top-0 z-20 bg-teal-50 py-3.5 px-4">Indexing / Author</th>
+                  <th scope="col" className="sticky top-0 z-20 bg-teal-50 py-3.5 px-4">Status / Author</th>
                   <th scope="col" className="sticky top-0 z-20 bg-teal-50 py-3.5 px-4">File Format & Size</th>
                   <th scope="col" className="sticky top-0 z-20 bg-teal-50 py-3.5 px-4">Uploaded / Updated</th>
                   <th scope="col" className="sticky top-0 z-20 bg-teal-50 py-3.5 px-4 sm:px-6 text-right">Actions</th>
@@ -534,7 +495,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                 {filteredResources.map((item) => {
                   const badge = getFileTypeBadge(item.fileType, item.fileName);
                   const isBusyDownload = downloadingId === item.id;
-                  const indexingDisplay = getIndexingDisplay(item);
+                  const uploadDisplay = getUploadDisplay(item);
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/60 transition-colors">
@@ -563,28 +524,17 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                         </div>
                       </td>
 
-                      {/* CNE indexing status / Library author */}
+                      {/* CNE upload status / Library author */}
                       <td className="py-4 px-4">
                         {item.sourceType === 'CNE_LEARNING_MATERIAL' ? (
-                          indexingDisplay && (
+                          uploadDisplay && (
                             <div className="space-y-1">
                               <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${indexingDisplay.className}`}
-                                title={indexingDisplay.title}
+                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${uploadDisplay.className}`}
+                                title={uploadDisplay.title}
                               >
-                                {indexingDisplay.label}
+                                {uploadDisplay.label}
                               </span>
-                              {item.indexingStatus === 'SUCCESS' && /FIDELITY_WARNINGS=\d+/.test(item.indexingMessage || '') && (
-                                <details className="max-w-[320px] rounded-lg border border-amber-200 bg-amber-50 p-2">
-                                  <summary className="cursor-pointer text-[11px] font-semibold text-amber-900">View indexing warnings ({Number((/FIDELITY_WARNINGS=(\d+)/.exec(item.indexingMessage || '')||[])[1]||0)})</summary>
-                                  <div className="mt-2"><MaterialIndexWarnings warningText={item.indexingMessage} warningCount={Number((/FIDELITY_WARNINGS=(\d+)/.exec(item.indexingMessage || '')||[])[1]||0)} excludedCount={Number((/EXCLUDED_CHUNKS=(\d+)/.exec(item.indexingMessage || '')||[])[1]||0)}/></div>
-                                </details>
-                              )}
-                              {item.indexingStatus === 'FAILED' && item.indexingMessage && (
-                                <p className="text-[10px] text-rose-600 max-w-[220px] line-clamp-2 break-words [overflow-wrap:anywhere]" title={item.indexingMessage}>
-                                  {item.indexingMessage}
-                                </p>
-                              )}
                             </div>
                           )
                         ) : (
@@ -647,7 +597,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                             <span>Download</span>
                           </CneButton>
 
-                          {/* Admin resource deletion; indexing maintenance lives in Control Center */}
+                          {/* Admin resource deletion */}
                           {isAdmin && (
                             <>
                               <button
@@ -718,7 +668,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               <span className="font-mono">{itemToDelete.fileName}</span>)?
               {itemToDelete.sourceType === 'NURSING_REFERENCE_LIB' && (
                 <span className="block mt-1 text-slate-600 font-medium">
-                  This deactivates the Library catalog entry only. CNE Material_Index and uploaded learning material are not changed.
+                  This deactivates the Library catalog entry only. Uploaded CNE learning material is not changed.
                 </span>
               )}
             </p>

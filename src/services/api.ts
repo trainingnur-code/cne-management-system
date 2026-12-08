@@ -1,8 +1,5 @@
-interface MaterialReviewBatch {
-  done:boolean; status:'PENDING'|'SUCCESS'|'NEEDS_REVIEW'; reviewedCount:number; totalChunks:number;
-  flaggedCount?:number; fileId?:string; indexedAt?:string; retryDelayMs?:number; progress?:ProcessingProgress|null;
-}
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
+import type { TopicGenerationStage, TopicGenerationStageResult } from '../components/cne/topicGenerationStages';
 import { getIndiaTodayIsoDate } from '../utils';
 import { recordApiTiming, getApiTimings, clearApiTimings, apiTimingGeneration } from './apiTiming';
 import { decodeReportResponse, retrieveReportWire } from './reportTransport';
@@ -534,7 +531,6 @@ export class ApiService {
       case 'uploadCNEQuestionImage':
       case 'getCNEQuestionImage':
       case 'generateCNEQuestions':
-      case 'getCNEAiMaterialStatus':
       case 'getCNEAiGenerationProgress':
       case 'getAiQuota':
       case 'saveReferenceMaterial':
@@ -711,12 +707,9 @@ export class ApiService {
         const timeoutMs = (
           action === 'uploadClinicalInsightImage' ||
           action === 'uploadLearningResource' ||
-          action === 'uploadNursingReferenceResource' ||
-          action === 'indexNursingReferenceResource'
-        ) ? 120000 : action === 'runGeminiMaterialReviewBatch'
-          ? 150000 : action === 'reindexLearningResource'
-          ? 180000 : action === 'generateCNEQuestions'
-          ? (params?.phase === 'PLAN' ? 150000 : 305000) : 45000;
+          action === 'uploadNursingReferenceResource'
+        ) ? 120000 : action === 'generateCNEQuestions'
+          ? 305000 : action === 'getCNEAiGenerationProgress' ? 12000 : 45000;
         timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
         const response = await fetch(apiUrl, {
@@ -755,11 +748,11 @@ export class ApiService {
           // Any successful CNE mutation invalidates shared, personally scoped data.
           // This is intentionally conservative: stale attendance / scores are worse
           // than an extra read after an edit. A mutating getQRToken is included.
-          if(result.success){
+          if(result.success && (action!=='generateCNEQuestions' || !params.topicStage || params.topicStage==='SAVE')){
             if(['createCNE','addUnscheduledCNE','updateCNE','addWardLevelSchedule','finalizeCNE','cancelCNE','deleteCNE','addManualParticipants','removeManualParticipant','submitPostTest'].includes(action)) this.invalidateCache('getCNERecords');
-            else if(/^(upload|delete|reindex|save|complete|runGemini|extract).*?(LearningResource|ReferenceMaterial|MaterialReview|MaterialTextReview|MaterialImages)/i.test(action)) publishCacheInvalidation(['getReferenceMaterial','getLearningResource','listLearningResources','getCNEActivityProgress','getCNEScheduleById','getCNEScheduleAll','getHomeDashboard']);
+            else if(/^(upload|delete|save).*?(LearningResource|ReferenceMaterial)/i.test(action)) publishCacheInvalidation(['getReferenceMaterial','getLearningResource','listLearningResources','getCNEActivityProgress','getCNEScheduleById','getCNEScheduleAll','getHomeDashboard']);
             else if(/^(save|generate|import|replace|delete|finalize).*?(CNEQuestions|CNEReferenceQuestion|CNEQuestion)/i.test(action) || (action==='getQRToken'&&!params.checkOnly)) publishCacheInvalidation(['getCNEQuestions','getCNEActivityProgress','getCNEAnalytics','getCNEScheduleAll','getCNEScheduleById']);
-            else if(/^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete|reindex)/i.test(action)&&/(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action))this.invalidateCache('getCNERecords');
+            else if(/^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete)/i.test(action)&&/(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action))this.invalidateCache('getCNERecords');
             if(action==='deleteCNE')publishCacheInvalidation(['getDeletedCNEArchivePage','getDeletedCNEArchiveDetails']);
             if(action==='setupAndVerifyCNESheets')this.clearDataCache();
             if(action==='deleteNursingReferenceResource')this.invalidateCache('listNursingReferenceResources');
@@ -1650,78 +1643,20 @@ export class ApiService {
     return this.executeAction('getCNEQuestionImage', params);
   }
 
-  static async generateCNEQuestions(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
-    return this.executeAction<CNEQuestion[]>('generateCNEQuestions', { cneId });
+  static async generateCNEQuestions(cneId: string, progressRunId:string): Promise<ApiResponse<CNEQuestion[]>> {
+    return this.executeAction<CNEQuestion[]>('generateCNEQuestions', { cneId, generationSource: 'TOPIC',progressRunId });
   }
 
-  // Planning and final generation are deliberately separate network requests.
-  // The server holds the reservation/blueprint; the client never supplies evidence,
-  // answer keys, or the quota reservation token for a resumed job.
-  static async planCNEAiGeneration(cneId: string, selectedMaterialImageIds: string[] = []): Promise<ApiResponse<{phase: string}>> {
-    return this.executeAction<{phase: string}>('generateCNEQuestions', {cneId, phase: 'PLAN', selectedMaterialImageIds});
+  static async runCNETopicGenerationStage(cneId: string, progressRunId: string, topicStage: TopicGenerationStage): Promise<ApiResponse<TopicGenerationStageResult>> {
+    return this.executeAction<TopicGenerationStageResult>('generateCNEQuestions', {cneId, generationSource:'TOPIC', progressRunId, phase:'TOPIC_STAGED_V1', topicStage});
   }
 
-  static async finishCNEAiGeneration(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
-    return this.executeAction<CNEQuestion[]>('generateCNEQuestions', {cneId, phase: 'FINISH'});
-  }
-
-  static async getCNEAiJobStatus(cneId: string): Promise<ApiResponse<{state:string; updatedAt?:number; message?:string; canResume?:boolean; lastErrorCode?:string}>> {
+  static async getCNEAiJobStatus(cneId: string): Promise<ApiResponse<{state:string; updatedAt?:number; message?:string; canResume?:boolean; runId?:string; nextStage?:'VERIFY'|'SAVE'; lastErrorCode?:string}>> {
     return this.executeAction('getCNEAiJobStatus', {cneId});
   }
 
-  static async getCNEAiMaterialStatus(cneId: string): Promise<ApiResponse<{cneId: string; hasOwnMaterial: boolean; status: string; message: string; indexCount: number; warningCount?:number; excludedCount?:number; fidelityWarnings?:string;reviewedCount?:number;totalChunks?:number;flaggedCount?:number;reviewFlagDetails?:string}>> {
-    return this.executeAction('getCNEAiMaterialStatus', { cneId });
-  }
-
-  static async extractCNEMaterialImages(cneId: string): Promise<ApiResponse<{imageCount:number;warnings:string[];sourceDriveFileId:string}>> {
-    return this.executeAction('extractCNEMaterialImages', {cneId,uploaderDeclaration:'I_ACCEPT_RESPONSIBILITY'});
-  }
-
-  static async getCNEAiMaterialImages(cneId: string): Promise<ApiResponse<{images:{imageFileId:string;sourcePage:number;imageKind:string;caption:string;mimeType:string;size:number}[];sourceDriveFileId:string;materialReady:boolean}>> {
-    return this.executeAction('getCNEAiMaterialImages',{cneId});
-  }
-
-  static async getCNEAiMaterialImage(cneId: string,imageFileId:string): Promise<ApiResponse<{mimeType:string;base64Data:string}>> {
-    return this.executeAction('getCNEAiMaterialImage',{cneId,imageFileId});
-  }
-
-  static async reindexLearningResource(cneId: string, uploaderResponsibilityAccepted: boolean, visualPdfConsent=false, expectedVisualFileId?:string): Promise<ApiResponse<{chunksCount?: number; indexingStatus?: 'SUCCESS'|'PENDING'; reviewedCount?:number; totalChunks?:number; warningCount?: number; excludedCount?: number; fidelityWarnings?: string[]; fileId?:string; indexedAt?:string}>> {
-    return this.executeAction('reindexLearningResource', { cneId, requireGeminiReview:true, visualPdfConsent, expectedVisualFileId,
-      uploaderDeclaration: uploaderResponsibilityAccepted ? 'I_ACCEPT_RESPONSIBILITY' : undefined });
-  }
-
-  static async runGeminiMaterialReviewBatch(cneId:string, expectedFileId?:string,expectedIndexedAt?:string): Promise<ApiResponse<MaterialReviewBatch>> {
-    return this.executeAction('runGeminiMaterialReviewBatch',{cneId,expectedFileId,expectedIndexedAt});
-  }
-
-  /** Each request is an independent, bounded execution. Only the server advances
-   * the persistent model cursor. Never retry an uncertain transport outcome blindly. */
-  static async completeCNEMaterialTextReview(cneId:string,onProgress?:(done:number,total:number)=>void,onDetail?:(progress:ProcessingProgress)=>void,source?:{fileId?:string;indexedAt?:string}): Promise<ApiResponse<MaterialReviewBatch>> {
-    let expectedFileId=source?.fileId, expectedIndexedAt=source?.indexedAt, latest=0, reviewed=0;
-    const report=(done:number,total:number)=>{reviewed=Math.max(reviewed,done);onProgress?.(reviewed,total);};
-      for(let n=0;n<250;n++){
-        const result=await this.runGeminiMaterialReviewBatch(cneId,expectedFileId,expectedIndexedAt);
-        if(!result.success)return result;
-        const info=result.data;
-        if(!info)return {success:false,errorCode:'AI_INDEX_INVALID_RESPONSE',message:'Material review returned no progress information.'};
-        expectedFileId=info.fileId||expectedFileId;expectedIndexedAt=info.indexedAt||expectedIndexedAt;
-        report(info.reviewedCount,info.totalChunks);
-        if(info.progress&&Number(info.progress.updatedAt||0)>=latest&&info.progress.fileId===expectedFileId&&info.progress.indexedAt===expectedIndexedAt){latest=Number(info.progress.updatedAt||0);onDetail?.(info.progress);}
-        if(info.done){
-          if(info.status!=='SUCCESS')return {success:false,errorCode:'GEMINI_CLINICAL_CONTENT_UNCERTAIN',message:result.message||'Gemini found uncertain material. Please upload a clearer file.',data:info};
-          return result;
-        }
-        // Long provider cooldowns remain persisted server-side; user can resume
-        // later instead of keeping a modal running indefinitely.
-        const wait=Math.max(0,Number(info.retryDelayMs)||0);
-        if(wait>60000)return {success:false,errorCode:'AI_RATE_LIMITED',message:'Gemini requested a longer cooldown. Reviewed chunks and the next model are saved. Resume later.',data:info};
-        if(wait)await new Promise<void>(resolve=>setTimeout(resolve,wait+100));
-      }
-      return {success:false,errorCode:'AI_INDEX_BATCH_LIMIT',message:'Material review requires more batches than expected. The saved progress is preserved.'};
-  }
-
-  static async getCNEAiGenerationProgress(cneId: string,operation:'AI_QUESTION_GENERATION'|'MATERIAL_INDEXING'='AI_QUESTION_GENERATION'): Promise<ApiResponse<ProcessingProgress>> {
-    return this.executeAction('getCNEAiGenerationProgress', { cneId,operation });
+  static async getCNEAiGenerationProgress(cneId: string,progressRunId:string): Promise<ApiResponse<ProcessingProgress>> {
+    return this.executeAction('getCNEAiGenerationProgress', { cneId,progressRunId });
   }
 
   /**
@@ -1759,8 +1694,6 @@ export class ApiService {
     extension?: string;
     unifiedContent?: string;
     referenceText?: string;
-    deferIndexing?: boolean;
-    uploaderDeclaration: 'I_ACCEPT_RESPONSIBILITY';
   }): Promise<ApiResponse<CNELearningResourceMetadata>> {
     return this.executeAction<CNELearningResourceMetadata>('uploadLearningResource', params);
   }
@@ -1838,7 +1771,7 @@ export class ApiService {
    * Strictly Admin-only.
    */
   // Library PDF browsing/download remains available. Its historical AI indexing
-  // and upload endpoints have been retired; only uploaded CNE material is indexed.
+  // and upload endpoints have been retired; learning materials are storage-only.
   static async deleteNursingReferenceResource(params: {
     driveFileId: string;
   }): Promise<ApiResponse<{
