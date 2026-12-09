@@ -1,5 +1,5 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import React, { useEffect, useRef, useState } from 'react';
-import { useAccessibleDialog } from '../common/useAccessibleDialog';
 import {
   AlertCircle,
   AlertTriangle,
@@ -92,7 +92,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
   const scrollContentToTop = () => {
     requestAnimationFrame(() => {
       if (contentRef.current) {
-        contentRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+        contentRef.current.scrollIntoView({ block: 'start', behavior: 'smooth' });
       }
     });
   };
@@ -566,11 +566,12 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
   const answeredCount = questions.filter((q) => Boolean(answers[q.id])).length;
 
-  const dialogRef = useAccessibleDialog({ isOpen: true, onRequestClose: onClose, canClose: !isSubmitting && !checkingSavedSubmission });
+  // Workspace navigation protects unfinished assessment and submission.
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="cne-posttest-dialog-title" tabIndex={-1} className="bg-white rounded-xl sm:rounded-2xl w-full sm:w-[92vw] max-w-[1440px] max-h-[calc(100dvh-1.5rem)] sm:max-h-[88dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+    <WorkspacePage title={'Post-Test Evaluation'} onBack={onClose} busy={isSubmitting || checkingSavedSubmission || verificationLoading} dirty={!submissionResult && !alreadySubmitted && (Object.keys(answers).length > 0 || Boolean(otpChallengeId || externalName.trim() || externalEmail.trim() || otpCode.trim() || internalEmployeeId !== (user?.employeeId || '')))}>
+    <div className="cne-workspace-surface fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+      <div role="region"  aria-labelledby="cne-posttest-dialog-title" tabIndex={-1} className="cne-workspace-frame bg-white rounded-xl sm:rounded-2xl w-full sm:w-[92vw] max-w-[1440px] max-h-[calc(100dvh-1.5rem)] sm:max-h-[88dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header */}
         <div className="px-6 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/70">
           <div className="flex items-center gap-3">
@@ -585,7 +586,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestWorkspaceBack}
             disabled={isSubmitting || checkingSavedSubmission}
             aria-label="Close Post-Test"
             className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 cursor-pointer disabled:opacity-40 transition-colors"
@@ -595,7 +596,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div ref={contentRef} className="p-3 sm:p-6 overflow-y-auto min-h-0 flex-1 bg-slate-50/40 text-sm">
+        <div ref={contentRef} className="cne-workspace-body p-3 sm:p-6 overflow-y-auto min-h-0 flex-1 bg-slate-50/40 text-sm">
           {(checkingSavedSubmission || submissionUncertain) && !submissionResult && (
             <div className="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-wrap items-center gap-3" role="status">
               {checkingSavedSubmission ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <AlertTriangle className="w-5 h-5 shrink-0" />}
@@ -1094,5 +1095,6 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
       </div>
     </div>
+    </WorkspacePage>
   );
 };

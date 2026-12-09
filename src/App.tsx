@@ -1,3 +1,4 @@
+import { WorkspaceHost, canLeaveWorkspace, hasWorkspace, requestWorkspaceBack } from './components/common/WorkspacePage';
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { ViewMode, SessionUser } from './types';
@@ -105,6 +106,8 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const handleLocationChange = () => {
       const next = readViewFromUrl();
+      if (hasWorkspace() && next === activeView) return;
+      if (hasWorkspace() && (rootQrToken || !canLeaveWorkspace())) { writeViewToUrl(activeView, true); return; }
       if (ADMIN_VIEWS.includes(next) && user?.employeeId && user.role !== 'ADMIN') {
         info('This section requires administrator access.', 'Access Restricted');
         writeViewToUrl('dashboard', true);
@@ -125,7 +128,7 @@ const AppContent: React.FC = () => {
       window.removeEventListener('popstate', handleLocationChange);
       window.removeEventListener('hashchange', handleLocationChange);
     };
-  }, [user?.employeeId, user?.role, rootQrToken, info]);
+  }, [user?.employeeId, user?.role, rootQrToken, info, activeView]);
 
   // Deep links into staff pages require login; public QR post-tests are allowed.
   useEffect(() => {
@@ -176,6 +179,7 @@ const AppContent: React.FC = () => {
   };
 
   const handleLogout = () => {
+    if (hasWorkspace() && !canLeaveWorkspace()) return;
     void ApiService.signOut().then(result => {
       if (!result.success && !ApiService.getSessionUser()) info('Local sign-out completed. Server invalidation was not confirmed; use emergency logout if needed.', 'Session Security');
     }).catch(() => {
@@ -193,6 +197,9 @@ const AppContent: React.FC = () => {
 
   const handleNavigate = (view: ViewMode) => {
     const destination = view === 'home' ? 'dashboard' : view;
+    if (hasWorkspace() && rootQrToken) { info('Return from the Post-Test before navigating.', 'Post-Test'); return; }
+    if (hasWorkspace() && destination === activeView) { requestWorkspaceBack(); return; }
+    if (hasWorkspace() && !canLeaveWorkspace()) { info('Finish the current operation or save your changes before navigating.', 'Workspace'); return; }
     if (!user?.employeeId && destination !== 'dashboard') {
       // Every staff-only Quick Link, not just Calendar and Schedule, can be resumed.
       setPendingGuestView(destination);
@@ -216,6 +223,7 @@ const AppContent: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const openFullCneDetailsFromCalendar = (cneId: string, context: CalendarViewState) => {
+    if (hasWorkspace() && !canLeaveWorkspace()) return;
     if (!user?.employeeId) return;
     setCalendarReturnState(context);
     setRequestedFullCneId(cneId);
@@ -252,7 +260,7 @@ const AppContent: React.FC = () => {
         <div className="flex-1 w-full min-w-0 px-3 sm:px-4 lg:px-5 2xl:px-6 pt-3 sm:pt-4 pb-24 md:pb-7">
         {/* Main Content Area */}
         <main className="cne-main-content w-full min-w-0" data-cne-view={user?.employeeId ? activeView : 'dashboard'}>
-          <Suspense fallback={<PageLoadingFallback />}>
+          <WorkspaceHost><Suspense fallback={<PageLoadingFallback />}>
           {(!user || !user.employeeId || activeView === 'dashboard') && (
             <CneHomePage
               user={user}
@@ -312,7 +320,7 @@ const AppContent: React.FC = () => {
           {activeView === 'admin-ward-level-cne-outcome' && user?.role === 'ADMIN' && (
             <AdminWardLevelCneOutcome user={user} />
           )}
-          </Suspense>
+          </Suspense></WorkspaceHost>
         </main>
       </div>
 

@@ -1,0 +1,46 @@
+/* Presentation only; no changes to API calls, cache policy, or Quiz. */
+.cne-workspace-base[hidden], .cne-workspace-page[hidden] { display:none !important; }
+.cne-workspace-host, .cne-workspace-page { width:100%; min-width:0; max-width:100%; }
+.cne-workspace-host:empty { display:none; }
+.cne-workspace-heading { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .9rem; padding:.25rem 0 .75rem; color:#18343f; }
+.cne-workspace-heading h1 { font-size:1rem; font-weight:700; overflow-wrap:anywhere; margin:0; }
+.cne-workspace-back { display:inline-flex; align-items:center; gap:.4rem; min-height:44px; max-width:100%; padding:.4rem .75rem; border:1px solid #99c8c9; border-radius:.65rem; color:#075e63; background:white; font-size:.8rem; font-weight:600; text-align:left; }
+.cne-workspace-back:disabled { opacity:.5; cursor:not-allowed; }
+.cne-workspace-busy { font-size:.75rem; color:#64748b; }
+/* Only the former top-level modal shells become page surfaces. Nested small
+   dialogs, lightboxes, QR presentations and table scroll regions are untouched. */
+.cne-workspace-page > .cne-workspace-surface { position:static !important; display:block !important; inset:auto !important; z-index:auto !important; padding:0 !important; width:100% !important; height:auto !important; max-height:none !important; overflow:visible !important; background:transparent !important; backdrop-filter:none !important; }
+.cne-workspace-page > .cne-workspace-surface > .cne-workspace-frame { width:100% !important; max-width:none !important; min-width:0 !important; height:auto !important; max-height:none !important; overflow:visible !important; box-shadow:none !important; border-radius:.75rem !important; animation:none !important; }
+.cne-workspace-page .cne-workspace-frame > :is(form, .cne-workspace-body), .cne-workspace-page .cne-workspace-frame > form > .cne-workspace-body { min-width:0; max-width:100%; height:auto !important; max-height:none !important; overflow:visible !important; }
+.cne-workspace-page .cne-workspace-frame > .cne-workspace-body { overflow:visible !important; }
+.cne-workspace-page .cne-workspace-frame :is(input, select, textarea, img) { max-width:100%; }
+.cne-workspace-page .cne-workspace-frame :is(h2,h3,h4,p) { overflow-wrap:anywhere; }
+.cne-workspace-page .cne-workspace-frame .cne-table-scroll { max-width:100%; overflow:auto; }
+.cne-workspace-page .cne-workspace-inline { margin:.75rem; border:1px solid #dce7e8; border-radius:.75rem; background:#fff; }
+.cne-workspace-page .cne-workspace-inline > div { max-width:none !important; max-height:none !important; overflow:visible !important; box-shadow:none !important; }
+@media (max-width: 767px) {
+  .cne-workspace-heading { gap:.35rem .65rem; padding-bottom:.5rem; }
+  .cne-workspace-heading h1 { font-size:.95rem; }
+  .cne-workspace-page { padding-bottom:env(safe-area-inset-bottom,0px); }
+  .cne-workspace-page .cne-workspace-frame :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { font-size:16px; }
+  .cne-workspace-page .cne-workspace-frame > .cne-workspace-body, .cne-workspace-page .cne-workspace-frame > form > .cne-workspace-body { padding-inline:.75rem; }
+  .cne-workspace-page .cne-workspace-frame > form > div:last-child { padding-inline:.75rem; }
+  .cne-workspace-page .cne-workspace-frame > header { padding-top:.75rem; }
+}
+@media print { .cne-workspace-heading { display:none !important; } }
+.cne-workspace-tabs { display:flex; align-items:center; gap:.3rem; overflow-x:auto; max-width:100%; padding:.3rem; margin-bottom:.75rem; background:#dceced; border-radius:.65rem; scrollbar-width:thin; }
+.cne-workspace-tabs button { flex:none; white-space:nowrap; min-height:40px; border:1px solid transparent; border-radius:.45rem; padding:.3rem .65rem; color:#075e63; font-size:.8rem; font-weight:600; }
+.cne-workspace-tabs button[aria-current="page"] { background:#087e80; color:#fff; }
+.cne-workspace-tabs button:disabled { opacity:.45; cursor:not-allowed; }
+.cne-workspace-page .cne-workspace-frame > form > div.overflow-y-auto { overflow:visible !important; max-height:none !important; }
+@media(max-width:767px) { .cne-workspace-tabs button { min-height:44px; } }
+@media print { .cne-workspace-tabs { display:none !important; } }
+/* Keep existing save actions within reach while allowing normal document scroll. */
+.cne-workspace-page .cne-workspace-actions { position:sticky !important; bottom:0; z-index:15; background:#fff; }
+@media(max-width:767px) {
+  .cne-workspace-page .cne-workspace-actions { bottom:calc(60px + env(safe-area-inset-bottom,0px)); }
+  .cne-workspace-page .cne-workspace-actions :is(button, a) { min-height:44px; }
+  .cne-workspace-page .cne-workspace-actions > div { min-width:0; flex-wrap:wrap; }
+  .cne-workspace-page .cne-workspace-actions > div > div { flex-wrap:wrap; }
+  .cne-workspace-page .cne-workspace-frame :is(input,textarea,select) { scroll-margin-bottom:160px; }
+}

@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CNEActivityProgress, CNERecord, SessionUser, Employee } from '../../types';
 import { Loader2, X } from 'lucide-react';
@@ -152,17 +153,18 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
   };
 
   if (!verified) return (
+    <WorkspacePage title={'CNE Details'} onBack={onClose} busy={false} dirty={false}>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
-      role="dialog"
-      aria-modal="true"
+      className="cne-workspace-surface fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      role="region"
+      
       aria-labelledby="calendar-cne-loading-title"
       aria-describedby="calendar-cne-loading-message"
     >
-      <section className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white px-6 py-8 text-center shadow-xl sm:px-8">
+      <section className="cne-workspace-frame relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white px-6 py-8 text-center shadow-xl sm:px-8">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestWorkspaceBack}
           aria-label="Close CNE details"
           title="Close"
           className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
@@ -195,6 +197,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
         )}
       </section>
     </div>
+    </WorkspacePage>
   );
 
   return <>

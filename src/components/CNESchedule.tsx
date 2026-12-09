@@ -1,3 +1,4 @@
+import { WorkspacePage, WorkspaceOverlay, requestWorkspaceBack } from './common/WorkspacePage';
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneEmptyState, CneInput, CneModalShell, CnePagination, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
@@ -472,7 +473,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       setLoading(false);
       return;
     }
-    setCurrentPage(1);
+    // Preserve the selected list page when returning from the CNE workspace.
     void loadData();
     return () => { dataRequestRef.current += 1; };
   }, [sessionKey, isScheduleMainPage]);
@@ -1445,8 +1446,9 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
       {/* Modal: Admin Schedule Class */}
       {isAddClassOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+        <WorkspacePage title={'Schedule CNE'} onBack={() => setIsAddClassOpen(false)} busy={isSubmitting} dirty={true}>
+    <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
             {/* Header */}
             <div className="px-3 py-3 sm:px-5 sm:py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/70">
               <div className="flex items-center gap-3">
@@ -1464,7 +1466,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </div>
 
               <button
-                onClick={() => setIsAddClassOpen(false)}
+                onClick={requestWorkspaceBack}
                 disabled={isSubmitting}
                 className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-40 cursor-pointer transition-colors"
               >
@@ -1473,7 +1475,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
             </div>
 
             <form onSubmit={handleCreateCNE} className="flex flex-col flex-1 overflow-hidden">
-              <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+              <div className="cne-workspace-body p-6 overflow-y-auto flex-1 space-y-4 text-xs">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   {/* Column 1: Classification & Topic */}
                   <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
@@ -1734,7 +1736,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </div>
 
               {/* Sticky Footer */}
-              <div className="px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
+              <div className="cne-workspace-actions px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
                 <CneButton
                   type="submit"
                   disabled={isSubmitting}
@@ -1753,6 +1755,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
             </form>
           </CneModalShell>
         </div>
+    </WorkspacePage>
       )}
 
       {/* Part 2 Modals */}
@@ -1800,8 +1803,9 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
       {/* Modal: Edit CNE (Wide Horizontal Layout) */}
       {editingCne && (
-        <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-          <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+        <WorkspacePage title={'Edit CNE'} onBack={() => setEditingCne(null)} busy={isEditSubmitting} dirty={true}>
+    <div className="cne-workspace-surface fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
             {/* Header */}
             <div className="px-3 py-3 sm:px-5 sm:py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/70">
               <div className="flex items-center gap-3">
@@ -1827,7 +1831,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </div>
 
               <button
-                onClick={() => setEditingCne(null)}
+                onClick={requestWorkspaceBack}
                 disabled={isEditSubmitting}
                 className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-40 cursor-pointer transition-colors"
               >
@@ -1836,7 +1840,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
             </div>
 
             <form onSubmit={handleUpdateClassSubmit} className="flex flex-col flex-1 overflow-hidden">
-              <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+              <div className="cne-workspace-body p-6 overflow-y-auto flex-1 space-y-4 text-xs">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   {/* Column 1: Classification & Topic */}
                   <CneCard className="cne-modal-card space-y-3 bg-slate-50/60 p-3 rounded-xl border border-slate-200">
@@ -2116,7 +2120,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </div>
 
               {/* Sticky Footer */}
-              <div className="px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
+              <div className="cne-workspace-actions px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
                 <CneButton
                   type="submit"
                   disabled={isEditSubmitting}
@@ -2135,6 +2139,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
             </form>
           </CneModalShell>
         </div>
+    </WorkspacePage>
       )}
       <Suspense fallback={null}>
       {activeReferenceCne && (
@@ -2229,6 +2234,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       )}
 
       {cancelTargetCne && (
+        <WorkspaceOverlay>
         <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/65 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
           <div className="w-full max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] min-h-0 flex flex-col bg-white rounded-2xl border border-rose-200 shadow-2xl overflow-hidden">
             <div className="px-4 sm:px-5 py-3 sm:py-4 shrink-0 border-b border-slate-200 bg-rose-50/70 flex items-center justify-between gap-3">
@@ -2281,9 +2287,11 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </CneToolbar>
           </div>
         </div>
+        </WorkspaceOverlay>
       )}
 
       {deleteTargetCne && (
+        <WorkspaceOverlay>
         <DeleteCneModal
           cne={deleteTargetCne}
           user={user}
@@ -2302,6 +2310,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           }}
           onConfirmDelete={handleDeleteCne}
         />
+        </WorkspaceOverlay>
       )}
 
       {isDeptScheduleOpen && (

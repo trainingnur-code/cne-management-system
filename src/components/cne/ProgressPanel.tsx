@@ -52,10 +52,10 @@ export const CneProgressCard: React.FC<CardState> = ({label,status,detail,tone,a
   </div>;
 };
 
-export const ProgressPanel: React.FC<ProgressPanelProps> = ({
+export function buildCneProgressState({
   cne,user,activityProgress:p,isActivityLoading,activityError,canOperate,canLifecycle,canManagePostTest,
   onRetryProgress,onOpenMaterial,onOpenQuestions,onOpenQR,onOpenPostTest,onOpenParticipants,onOpenFinalize
-}) => {
+}: ProgressPanelProps) {
   const localStatus=String(cne.status||'').trim().toLowerCase();
   const matchingSnapshot=p?.progressVersion===2 && p.cneId===cne.cneId;
   const serverStatus=matchingSnapshot?String(p?.lifecycleStatus||'').toLowerCase():'';
@@ -101,6 +101,12 @@ export const ProgressPanel: React.FC<ProgressPanelProps> = ({
   ];
   const ready=[materialReady,questionsReady,qrReady].filter(Boolean).length;
   const prepUnknown=!verified||p?.materialStatus==='Unavailable'||p?.questionsStatus==='Unavailable'||p?.qrStatus==='Unavailable';
+  return {cards, ready, prepUnknown, verified, isCancelled, isFinalized, isScheduled, isClosed};
+}
+
+export const ProgressPanel: React.FC<ProgressPanelProps> = (props) => {
+  const {activityProgress:p, isActivityLoading, activityError, onRetryProgress} = props;
+  const {cards, ready, prepUnknown, verified, isCancelled, isFinalized, isScheduled, isClosed} = buildCneProgressState(props);
   return <section className="cne-progress-panel bg-slate-50/70 p-2.5 sm:p-3 rounded-xl border border-slate-200 flex flex-col gap-2" aria-label="CNE Progress" aria-busy={isActivityLoading}>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
       <div><h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">CNE Progress</h3><p className="text-xs font-medium text-slate-600">{isCancelled?'Canceled':isFinalized?'Completed':isScheduled?'Scheduled':'Lifecycle unverified'}</p></div>

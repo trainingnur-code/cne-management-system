@@ -194,7 +194,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   // is gone until the user returns, when it is fetched from Google Sheets again.
   if (fullDetailsCne) {
     return (
-      <Suspense fallback={<div role="status" className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center text-white">Loading CNE details…</div>}>
+      <Suspense fallback={<div role="status" className="flex min-h-[180px] items-center justify-center text-teal-800">Loading CNE details…</div>}>
         <CalendarFullCneDetails
           initialCne={fullDetailsCne}
           user={user}

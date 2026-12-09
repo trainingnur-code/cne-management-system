@@ -1,0 +1,119 @@
+import React, { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft } from 'lucide-react';
+import './workspace-page.css';
+
+// A transient, in-memory presentation stack. No IDs, records, or protected state
+// are stored in the URL, history state, localStorage or sessionStorage.
+type Section = {label:string; pageTitle:string; disabled:boolean; open:()=>void};
+type Entry = { sections: () => Section[] | undefined; url:string; id: symbol; title: () => string; busy: () => boolean; dirty: () => boolean; close: () => void; scroll: number; opener: HTMLElement | null };
+const entries: Entry[] = [];
+const listeners = new Set<() => void>();
+let revision = 0;
+let host: HTMLDivElement | null = null;
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+const snapshot = () => revision;
+const notify = () => { revision++; listeners.forEach(listener => listener()); };
+const top = () => entries[entries.length - 1];
+const navigationParent = () => entries.slice().reverse().find(item => item.sections() !== undefined);
+let lastOrigin: { owner:symbol|undefined; scroll:number; opener:HTMLElement|null } | undefined;
+const rememberOrigin = () => { lastOrigin = {owner:top()?.id,scroll:window.scrollY,opener:document.activeElement instanceof HTMLElement ? document.activeElement : null}; };
+export const hasWorkspace = () => entries.length > 0;
+function allowExit(items: Entry[]): boolean {
+  if (items.some(item => item.busy())) return false;
+  return !items.some(item => item.dirty()) || window.confirm('Leave this screen and discard any unsaved changes?');
+}
+export const canLeaveWorkspace = () => allowExit(entries);
+export function requestWorkspaceBack(): void {
+  const item = top();
+  if (item && allowExit([item])) item.close();
+}
+
+function openSection(title: string) {
+  const current=top(), parent=navigationParent();
+  if (!current || !parent || current.title()===title || parent.busy()) return;
+  const action=parent.sections()?.find(s=>s.pageTitle===title);
+  if (title!==parent.title() && (!action || action.disabled)) return;
+  if (!allowExit(current===parent ? [parent] : [current])) return;
+  if (current!==parent) {
+    lastOrigin={owner:parent.id,scroll:current.scroll,opener:current.opener};
+    current.close();
+  }
+  if (title!==parent.title()) action?.open();
+}
+
+export function WorkspaceHost({ children }: { children: React.ReactNode }) {
+  useSyncExternalStore(subscribe, snapshot, snapshot);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    if (host !== element) { host = element; notify(); }
+  }, []);
+  useLayoutEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => {
+      if (entries.some(item => item.busy() || item.dirty())) { event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, []);
+  return <><div hidden={hasWorkspace()} className="cne-workspace-base" onClickCapture={rememberOrigin}>{children}</div><div ref={attach} className="cne-workspace-host" /></>;
+}
+
+type Props = { title: string; onBack: () => void; busy?: boolean; dirty?: boolean; asPopup?: boolean; sections?: Section[]; children: React.ReactNode };
+export function WorkspacePage(props: Props) {
+  const latest = useRef(props); latest.current = props;
+  const id = useRef(Symbol('workspace'));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useSyncExternalStore(subscribe, snapshot, snapshot);
+  const asPopup = Boolean(props.asPopup);
+  const target = host;
+  const navSignature = props.sections?.map(item=>`${item.pageTitle}:${item.disabled}`).join("|");
+  useLayoutEffect(() => { if (props.sections) notify(); }, [navSignature, props.busy]);
+  useLayoutEffect(() => {
+    if (asPopup || !target) return;
+    const origin = lastOrigin?.owner === top()?.id ? lastOrigin : undefined;
+    lastOrigin=undefined;
+    const item: Entry = { id: id.current, title: () => latest.current.title, sections:()=>latest.current.sections, url:window.location.href,
+      busy: () => Boolean(latest.current.busy), dirty: () => Boolean(latest.current.dirty), close: () => latest.current.onBack(),
+      scroll: origin?.scroll ?? window.scrollY, opener: origin?.opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null) };
+    entries.push(item); notify();
+    return () => {
+      const wasTop = top() === item;
+      const index = entries.indexOf(item);
+      if (index >= 0) entries.splice(index, 1);
+      notify();
+      const expected = top();
+      if (wasTop) window.requestAnimationFrame(() => {
+        if (top() !== expected || item.url !== window.location.href) return;
+        window.scrollTo({ top: item.scroll, behavior: 'instant' });
+        if (item.opener?.isConnected && item.opener.getClientRects().length) item.opener.focus({ preventScroll: true });
+      });
+    };
+  }, [asPopup, target]);
+  const active = top()?.id === id.current;
+  useLayoutEffect(() => {
+    if (!active) return;
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [active]);
+  if (asPopup) return <>{props.children}</>;
+  if (!target) return null;
+  const parent = entries[entries.length - 2];
+  const navigation = navigationParent();
+  const sections = navigation?.sections();
+  return createPortal(<section hidden={!active} className="cne-workspace-page" aria-label={props.title} onClickCapture={rememberOrigin}>
+    <div className="cne-workspace-heading">
+      <button type="button" onClick={requestWorkspaceBack} disabled={props.busy} className="cne-workspace-back"><ArrowLeft size={16} aria-hidden="true"/> Back{active && parent ? ` to ${parent.title()}` : ''}</button>
+      <h1 ref={heading} tabIndex={-1}>{props.title}</h1>
+      {props.busy && <span role="status" className="cne-workspace-busy">Operation in progress</span>}
+    </div>
+    {active && navigation && sections && <nav aria-label="CNE activities" className="cne-workspace-tabs">
+      {[{label:"Overview",pageTitle:navigation.title(),disabled:false},...sections].map(section=><button key={section.pageTitle} type="button" aria-current={props.title===section.pageTitle?"page":undefined} disabled={props.busy||navigation.busy()||section.disabled} onClick={()=>openSection(section.pageTitle)}>{section.label}</button>)}
+    </nav>}
+    {props.children}
+  </section>, target);
+}
+
+// Small confirmations originating in the hidden list retain their existing
+// behaviour and appear above the workspace rather than behind the hidden list.
+export function WorkspaceOverlay({ children }: { children: React.ReactNode }) {
+  return typeof document === 'undefined' ? <>{children}</> : createPortal(children, document.body);
+}

@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneModalShell, CneSpinner, CneStatusBadge, CneToolbar } from '../common/CneUi';
 import { displayKayakalp } from '../../services/kayakalp';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -24,7 +25,7 @@ import {
 } from 'lucide-react';
 import { CNERecord, SessionUser, Employee, CNEActivityProgress, CneInterestStatus } from '../../types';
 import { formatCneDateTimeDisplay, formatResourcePersonsDisplay, getCneTypeLabel, getCneParticipatingWards, parseCneStartTimestamp } from '../../utils';
-import { ProgressPanel } from './ProgressPanel';
+import { ProgressPanel, buildCneProgressState } from './ProgressPanel';
 import { ApiService } from '../../services/api';
 import { useToast } from '../Toast';
 
@@ -218,18 +219,20 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
     }
   }, [cne.cneId, user, isInterestOpen, showToast]);
 
+  const workspaceSections = buildCneProgressState({cne,user,activityProgress,isActivityLoading,activityError,canOperate,canLifecycle,canManagePostTest,disabled,onRetryProgress,onOpenMaterial,onOpenQuestions,onOpenQR,onOpenPostTest,onOpenParticipants,onOpenFinalize}).cards.map(card => ({ label:card.label, pageTitle: ({Material:"Learning Material",Questions:"Question Management","QR Code":"QR Code Management","Post-Test":"Post-Test Evaluation",Attendance:"Attendance & Participants","Finalize CNE":"Attendance & Completion"} as Record<string,string>)[card.label], disabled:card.disabled, open:card.onClick }));
   return (
     <>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-        <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1120px] sm:w-[94vw] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <WorkspacePage title={'CNE Details'} sections={workspaceSections} onBack={onClose} busy={isDownloadingReport || isSubmittingInterest} dirty={false}>
+    <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+        <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1120px] sm:w-[94vw] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Compact Header: CNE ID • CNE TYPE • STATUS */}
           <div className="px-3 pr-16 sm:pl-6 sm:pr-16 py-3 sm:py-4 border-b border-slate-100 relative z-20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0 bg-slate-50/80">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestWorkspaceBack}
                 className="cne-details-close absolute top-2 right-2 sm:right-3 z-30 inline-flex h-11 w-11 items-center justify-center text-slate-600 hover:text-slate-900 cursor-pointer transition-colors rounded-lg hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-teal-600"
-                title="Close popup"
-                aria-label="Close popup"
+                title="Back to previous screen"
+                aria-label="Back to previous screen"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -356,7 +359,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
           </div>
 
           {/* Scrollable Content Body (Wide Horizontal Landscape Layout) */}
-          <div className="cne-modal-body p-3 sm:p-5 overflow-y-auto min-h-0 flex-1 space-y-4 text-xs">
+          <div className="cne-workspace-body cne-modal-body p-3 sm:p-5 overflow-y-auto min-h-0 flex-1 space-y-4 text-xs">
             {/* Schedule Date & Time Display */}
             <CneToolbar className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center gap-4 text-xs">
               <div className="flex items-center gap-2 text-slate-700 font-bold">
@@ -577,6 +580,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
           </div>
         </CneModalShell>
       </div>
+    </WorkspacePage>
 
       {/* Organizer Modal: Interested Staff */}
       {showInterestedStaffModal && (

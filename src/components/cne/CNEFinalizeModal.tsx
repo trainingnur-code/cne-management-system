@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneCard, CneModalShell, CneSpinner, CneToolbar } from '../common/CneUi';
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle, Loader2, X } from 'lucide-react';
@@ -156,8 +157,9 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] sm:w-[90vw] max-w-[900px] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative text-xs overflow-hidden">
+    <WorkspacePage title={'Attendance & Completion'} onBack={onClose} busy={isSubmitting} dirty={Boolean(remarks.trim())}>
+    <div className="cne-workspace-surface fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+      <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] sm:w-[90vw] max-w-[900px] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative text-xs overflow-hidden">
         <div className="px-6 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/80">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
@@ -173,7 +175,7 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestWorkspaceBack}
             disabled={isSubmitting}
             className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 disabled:opacity-40 cursor-pointer transition-colors"
             aria-label="Close finalization"
@@ -188,7 +190,7 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
             <span>Loading attendance &amp; completion details...</span>
           </div>
         ) : (
-          <div className="p-3 sm:p-6 overflow-y-auto min-h-0 flex-1 grid grid-cols-1 md:grid-cols-12 gap-6 bg-slate-50/40">
+          <div className="cne-workspace-body p-3 sm:p-6 overflow-y-auto min-h-0 flex-1 grid grid-cols-1 md:grid-cols-12 gap-6 bg-slate-50/40">
             <div className="md:col-span-6 space-y-4">
               <CneCard className="p-4 bg-white rounded-xl border border-slate-200 space-y-2">
                 <div className="flex items-start justify-between gap-3">
@@ -295,11 +297,11 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
           </div>
         )}
         {!loading && (
-          <div className="shrink-0 border-t border-slate-200 bg-white px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="cne-workspace-actions shrink-0 border-t border-slate-200 bg-white px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <CneToolbar className="flex flex-wrap items-center justify-end gap-2.5">
                 <CneButton
                   type="button"
-                  onClick={onClose}
+                  onClick={requestWorkspaceBack}
                   disabled={isSubmitting}
                   className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-medium cursor-pointer transition-colors disabled:opacity-50"
                 >
@@ -339,5 +341,6 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
         )}
       </CneModalShell>
     </div>
+    </WorkspacePage>
   );
 };

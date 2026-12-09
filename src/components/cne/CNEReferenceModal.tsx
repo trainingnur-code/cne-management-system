@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   BookOpen,
@@ -52,6 +53,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
 
   // Learning material content
   const [unifiedContent, setUnifiedContent] = useState('');
+  const savedNotes = useRef('');
   const [updatedAt, setUpdatedAt] = useState<string | undefined>(undefined);
   const loadRequestRef = useRef(0);
   // Existing Uploaded File Metadata
@@ -72,6 +74,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
 
   useEffect(() => {
     setUnifiedContent('');
+    savedNotes.current='';
     setUpdatedAt(undefined);
     setExistingResource(null);
     setSelectedFile(null);
@@ -101,9 +104,11 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
       if (refRes.success && refRes.data) {
         let content = refRes.data.unifiedContent || refRes.data.referenceText || '';
         setUnifiedContent(content);
+        savedNotes.current=content;
         setUpdatedAt(refRes.data.updatedAt);
       } else {
         setUnifiedContent('');
+        savedNotes.current='';
       }
 
       if (resourceRes.success && resourceRes.data && (resourceRes.data.hasFile || resourceRes.data.driveFileId)) {
@@ -267,6 +272,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
           error(textRes.message || 'Failed to save reference material notes.');
           return false;
         }
+        savedNotes.current=unifiedContent;
       }
 
       if (onUpdated) onUpdated();
@@ -359,12 +365,13 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
   const uploadInProgress = isSaving && uploadStep === 'uploading';
 
   return (
-    <div id="cne-material-modal" className="fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-950/65 p-0 sm:items-center sm:p-4 lg:p-6">
+    <WorkspacePage title={'Learning Material'} onBack={onClose} busy={isSaving || isDeleting} dirty={Boolean(selectedFile) || unifiedContent !== savedNotes.current}>
+    <div id="cne-material-modal" className="cne-workspace-surface fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-950/65 p-0 sm:items-center sm:p-4 lg:p-6">
       <div
-        role="dialog"
-        aria-modal="true"
+        role="region"
+        
         aria-labelledby="cne-material-title"
-        className="flex h-[100dvh] min-h-0 w-full max-w-[1140px] flex-col overflow-hidden rounded-none border border-slate-200 bg-white shadow-2xl sm:h-auto sm:max-h-[94dvh] sm:rounded-2xl"
+        className="cne-workspace-frame flex h-[100dvh] min-h-0 w-full max-w-[1140px] flex-col overflow-hidden rounded-none border border-slate-200 bg-white shadow-2xl sm:h-auto sm:max-h-[94dvh] sm:rounded-2xl"
       >
         <header className="shrink-0 border-b border-teal-100 bg-gradient-to-r from-white via-teal-50 to-teal-100 px-3 pb-2 pt-[max(0.65rem,env(safe-area-inset-top))] sm:px-5 sm:py-3">
           <div className="flex min-w-0 items-center justify-between gap-3">
@@ -380,7 +387,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
             <button
               type="button"
               aria-label="Close learning material"
-              onClick={onClose}
+              onClick={requestWorkspaceBack}
               disabled={isSaving || isDeleting}
               className="shrink-0 rounded-xl p-2 text-slate-500 hover:bg-white/80 disabled:opacity-40"
             >
@@ -406,7 +413,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         )}
 
         {/* One scroll container. On mobile, cards stack; on desktop, 40 / 60 split. */}
-        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50/50 px-3 py-3 sm:px-4 sm:py-3 lg:px-5">
+        <div className="cne-workspace-body min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50/50 px-3 py-3 sm:px-4 sm:py-3 lg:px-5">
           <div className="grid min-w-0 grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-3">
             {/* LEFT: upload + consent + optional notes */}
             <section aria-labelledby="cne-material-upload-title" className="min-w-0 space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm sm:p-3">
@@ -600,10 +607,10 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
               {existingResource?.hasFile && !uploadInProgress && <p className="rounded-lg bg-slate-50 p-3 text-[13px] text-slate-600">Available for learning. AI questions use the CNE topic only.</p>}
             </section>
           </div>
-        </main>
+        </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
-          <button type="button" onClick={onClose} disabled={isSaving || isDeleting} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">Close</button>
+        <footer className="cne-workspace-actions flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
+          <button type="button" onClick={requestWorkspaceBack} disabled={isSaving || isDeleting} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">Close</button>
           {canModify && (
             <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
               <button
@@ -629,5 +636,6 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         </footer>
       </div>
     </div>
+    </WorkspacePage>
   );
 };

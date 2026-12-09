@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSelect, CneSpinner, CneStatusBadge } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -386,8 +387,9 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+    <WorkspacePage title={'Record Unscheduled CNE'} onBack={onClose} busy={isSubmitting} dirty={true}>
+    <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+      <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-amber-50/60">
           <div className="flex items-center gap-3">
@@ -411,7 +413,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestWorkspaceBack}
             disabled={isSubmitting}
             className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-40 cursor-pointer transition-colors"
           >
@@ -421,7 +423,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-          <div className="p-6 overflow-y-auto flex-1 space-y-5 text-xs">
+          <div className="cne-workspace-body p-6 overflow-y-auto flex-1 space-y-5 text-xs">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4">
               {/* Column 1: Classification & Topic */}
               <div className="space-y-4 bg-slate-50/60 p-4 rounded-xl border border-slate-200">
@@ -812,7 +814,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
           </div>
 
           {/* Footer Actions */}
-          <div className="px-6 py-4 border-t border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/80">
+          <div className="cne-workspace-actions px-6 py-4 border-t border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/80">
             <div className="text-xs text-slate-500 flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               <span>Will be published to CNE Schedule with status <strong>Completed</strong></span>
@@ -821,7 +823,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
             <div className="flex items-center gap-3">
               <CneButton
                 type="button"
-                onClick={onClose}
+                onClick={requestWorkspaceBack}
                 disabled={isSubmitting}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
               >
@@ -851,5 +853,6 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
         </form>
       </CneModalShell>
     </div>
+    </WorkspacePage>
   );
 };

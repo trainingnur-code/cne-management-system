@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from './common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneTableShell, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { FileText as PageContentIcon } from 'lucide-react';
@@ -1017,11 +1018,12 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
       {/* 1. Add / Edit News Modal */}
       {isAddNewsOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
+        <WorkspacePage title={editingNews ? 'Edit News & Circular' : 'Publish News & Circular'} onBack={() => setIsAddNewsOpen(false)} busy={newsSubmitting} dirty={true}>
+    <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="cne-workspace-frame bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
             <button
               type="button"
-              onClick={() => setIsAddNewsOpen(false)}
+              onClick={requestWorkspaceBack}
               disabled={newsSubmitting}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 disabled:opacity-40 cursor-pointer"
             >
@@ -1176,6 +1178,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
             </form>
           </div>
         </div>
+    </WorkspacePage>
       )}
 
       {/* Delete News Confirmation */}

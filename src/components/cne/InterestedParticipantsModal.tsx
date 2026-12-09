@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import { getIndiaTodayIsoDate } from '../../utils';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -150,13 +151,14 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
   }, [filteredParticipants, cne]);
 
   return (
+    <WorkspacePage title={'Interested Staff'} onBack={onClose} busy={false} dirty={false}>
     <div
-      className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
-      role="dialog"
-      aria-modal="true"
+      className="cne-workspace-surface fixed inset-0 z-[70] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      role="region"
+      
       aria-labelledby="interested-modal-title"
     >
-      <div className="bg-white rounded-2xl w-[94vw] max-w-[1100px] max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="cne-workspace-frame bg-white rounded-2xl w-[94vw] max-w-[1100px] max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-slate-50/90">
           <div className="flex flex-col gap-1 min-w-0 pr-2">
@@ -196,7 +198,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
             
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestWorkspaceBack}
               className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
               title="Close modal"
               aria-label="Close modal"
@@ -268,7 +270,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
         </CneToolbar>
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-4 bg-slate-50/50">
+        <div className="cne-workspace-body flex-1 overflow-y-auto p-4 bg-slate-50/50">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-16 text-slate-500">
               <CneSpinner className="w-8 h-8 animate-spin text-emerald-600 mb-2" />
@@ -404,7 +406,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
           </div>
           <CneButton
             type="button"
-            onClick={onClose}
+            onClick={requestWorkspaceBack}
             className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
           >
             Close
@@ -412,5 +414,6 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
         </div>
       </div>
     </div>
+    </WorkspacePage>
   );
 };

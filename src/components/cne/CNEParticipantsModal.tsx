@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -331,8 +332,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
-      <CneModalShell className="cne-modal-frame bg-white rounded-2xl w-full sm:w-[94vw] max-w-[1240px] h-[calc(100dvh-1rem)] sm:h-[85dvh] max-h-[900px] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
+    <WorkspacePage title={'Attendance & Participants'} onBack={onClose} busy={isSubmitting || isRemoving} dirty={isAddingManual || !!removingParticipant || !!correctionReason}>
+    <div className="cne-workspace-surface fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
+      <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-full sm:w-[94vw] max-w-[1240px] h-[calc(100dvh-1rem)] sm:h-[85dvh] max-h-[900px] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header - simplified without Ward/Area and Class ID/CNE ID */}
         <div className="px-3 sm:px-5 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0 bg-slate-50/70">
           <div className="flex items-center gap-2 min-w-0">
@@ -361,7 +363,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestWorkspaceBack}
               aria-label="Close Attendance and Completion"
               className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 cursor-pointer transition-colors"
             >
@@ -438,7 +440,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           <form
             id="cne-manual-attendance-form"
             onSubmit={handleSaveParticipants}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 bg-teal-50/60 border-b border-teal-100 text-xs space-y-3.5"
+            className="cne-workspace-body flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 bg-teal-50/60 border-b border-teal-100 text-xs space-y-3.5"
           >
             <div className="flex items-center justify-between">
               <div className="font-bold text-teal-950 flex items-center gap-1.5">
@@ -633,7 +635,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
 
         {/* Attendance roster is available in view mode; the manual form gets the full
             scrollable area while editing so its footer actions remain visible. */}
-        {!(isAddingManual && canModifyAttendance) && <div className="p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50/40">
+        {!(isAddingManual && canModifyAttendance) && <div className="cne-workspace-body p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50/40">
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
               <CneSpinner className="w-6 h-6 animate-spin text-teal-600" />
@@ -735,7 +737,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           </div>
         )}
         {/* Fixed-in-modal action footer: never inside the scrollable manual form. */}
-        <CneToolbar className="relative z-10 px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <CneToolbar className="cne-workspace-actions relative z-10 px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
           {isAddingManual && canModifyAttendance ? (
             <>
               <span className="text-[11px] sm:text-xs font-medium text-slate-600">
@@ -777,7 +779,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
               </span>
               <CneButton
                 type="button"
-                onClick={onClose}
+                onClick={requestWorkspaceBack}
                 className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs cursor-pointer shadow-xs transition-colors"
               >
                 Done
@@ -787,5 +789,6 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         </CneToolbar>
       </CneModalShell>
     </div>
+    </WorkspacePage>
   );
 };

@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from './common/WorkspacePage';
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneInput, CneTableShell, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
@@ -141,34 +142,7 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
   const closeDetails = useCallback(() => {
     detailRequestRef.current++; setDetailId(''); setDetail(null); setDetailError(''); setExportError('');
   }, []);
-  useEffect(() => {
-    if (!detailId) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const focusFrame = window.requestAnimationFrame(() => detailCloseRef.current?.focus());
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); closeDetails(); return; }
-      if (event.key !== 'Tab' || !detailDialogRef.current) return;
-      const focusable = detailDialogRef.current.querySelectorAll(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]'
-      );
-      const buttons: HTMLElement[] = Array.from(focusable).filter(
-        (element): element is HTMLElement =>
-          element instanceof HTMLElement && element.getClientRects().length > 0
-      );
-      if (!buttons.length) return;
-      const first = buttons[0], last = buttons[buttons.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.body.style.overflow = oldOverflow;
-      document.removeEventListener('keydown', onKeyDown);
-      previousFocusRef.current?.focus();
-    };
-  }, [detailId, closeDetails]);
+
 
   const downloadList = () => {
     if (!filteredRecords.length || exportBusy) return;
@@ -286,16 +260,17 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
                 className="flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 px-2 disabled:opacity-40">Next <ChevronRight className="h-4 w-4" /></CneButton></div>
           </div>
         </>}
-    {detailId && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-2 sm:p-5" role="presentation"
-      onMouseDown={event => { if (event.target === event.currentTarget) closeDetails(); }}>
-      <section ref={detailDialogRef} role="dialog" aria-modal="true" aria-labelledby="archived-cne-detail-title"
-        className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+    {detailId && <WorkspacePage title={'Archived CNE Details'} onBack={closeDetails} busy={exportBusy} dirty={false}>
+    <div className="cne-workspace-surface fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-2 sm:p-5" 
+      >
+      <section ref={detailDialogRef} role="region"  aria-labelledby="archived-cne-detail-title"
+        className="cne-workspace-frame flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0"><h2 id="archived-cne-detail-title" className="truncate text-base font-bold text-slate-900">Archived CNE details</h2>
             <p className="truncate text-xs text-slate-500">{detailId} · Read-only</p></div>
-          <button ref={detailCloseRef} type="button" onClick={closeDetails} aria-label="Close archived CNE details" className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-slate-100"><X className="h-5 w-5" /></button>
+          <button ref={detailCloseRef} type="button" onClick={requestWorkspaceBack} aria-label="Close archived CNE details" className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </div>
-        <div className="cne-scroll-panel min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+        <div className="cne-workspace-body cne-scroll-panel min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
           {detailBusy ? <p role="status" className="flex items-center gap-2 text-sm text-slate-600"><LoaderCircle className="h-5 w-5 animate-spin" /> Loading archived details…</p>
             : detailError ? <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{detailError}</p>
               : detail && <>
@@ -355,8 +330,9 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
               </>}
         </div>
         <div className="flex shrink-0 justify-between border-t border-slate-200 p-3"><div className="flex items-center gap-1.5 text-xs text-slate-500"><ShieldCheck className="h-4 w-4" /> Admin-only archival view</div>
-          <CneButton type="button" onClick={closeDetails} className="min-h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold">Close</CneButton></div>
+          <CneButton type="button" onClick={requestWorkspaceBack} className="min-h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold">Close</CneButton></div>
       </section>
-    </div>}
+    </div>
+    </WorkspacePage>}
   </div>;
 };

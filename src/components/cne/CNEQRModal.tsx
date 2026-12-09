@@ -1,3 +1,4 @@
+import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   QrCode, X, Copy, Check, Loader2, AlertCircle, PlayCircle, Lock,
@@ -194,17 +195,18 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
   const canRetry = !loading && !showQR && canManageQr && !notReady;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-900/60 p-0 sm:items-center sm:p-5">
-      <div role="dialog" aria-modal="true" aria-labelledby="cne-qr-title" className="flex h-[100dvh] min-h-0 w-full max-w-[1080px] flex-col overflow-hidden rounded-none border border-slate-200 bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:rounded-2xl">
+    <WorkspacePage title={'QR Code Management'} onBack={onClose} busy={isGenerating || presentationOpen} dirty={false}>
+    <div className="cne-workspace-surface fixed inset-0 z-[60] flex items-stretch justify-center bg-slate-900/60 p-0 sm:items-center sm:p-5">
+      <div role="region"  aria-labelledby="cne-qr-title" className="cne-workspace-frame flex h-[100dvh] min-h-0 w-full max-w-[1080px] flex-col overflow-hidden rounded-none border border-slate-200 bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:rounded-2xl">
         <header className="flex shrink-0 items-center justify-between gap-3 bg-gradient-to-r from-violet-900 to-purple-800 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white sm:px-6 sm:py-4">
           <div className="flex min-w-0 items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15"><QrCode className="h-5 w-5" /></div>
             <div className="min-w-0"><h2 id="cne-qr-title" className="text-sm font-bold sm:text-lg">Evaluation QR Code</h2><p className="text-[11px] text-purple-100">Participant Post-Test Access</p></div>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-2 text-white/80 hover:bg-white/10" aria-label="Close QR modal"><X className="h-5 w-5"/></button>
+          <button type="button" onClick={requestWorkspaceBack} className="rounded-lg p-2 text-white/80 hover:bg-white/10" aria-label="Close QR modal"><X className="h-5 w-5"/></button>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto bg-white px-4 py-4 sm:px-6 sm:py-5">
+        <div className="cne-workspace-body min-h-0 flex-1 overflow-y-auto bg-white px-4 py-4 sm:px-6 sm:py-5">
           {loading ? <div role="status" className="flex min-h-72 flex-col items-center justify-center gap-3 text-xs text-slate-600"><Loader2 className="h-8 w-8 animate-spin text-purple-700"/>{isGenerating ? 'Generating evaluation QR code…' : 'Checking current QR and finalized questions…'}</div> : <div className="mx-auto max-w-4xl space-y-4">
             <div className="grid grid-cols-1 gap-4 rounded-2xl border border-purple-100 bg-purple-50/60 p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
               <div className="min-w-0"><div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700"><BookOpen className="h-5 w-5"/></div><div className="min-w-0"><h3 className="break-words text-base font-bold text-slate-900 sm:text-lg">{cne.topic || 'CNE Session'}</h3><div className="mt-1.5 space-y-1 text-xs text-slate-600"><p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0 text-purple-700"/>{cne.area || 'Area not specified'}</p><p className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5 shrink-0 text-purple-700"/>{formatCneDateTimeDisplay(cne.date, cne.toDate)}</p></div></div></div></div>
@@ -240,10 +242,10 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
               <dl className="mt-3 grid gap-2 text-slate-700 sm:grid-cols-2"><div><dt className="text-slate-500">Topic</dt><dd className="font-semibold">{cne.topic || '—'}</dd></div><div><dt className="text-slate-500">Area/Ward</dt><dd className="font-semibold">{cne.area || '—'}</dd></div><div><dt className="text-slate-500">Date and time</dt><dd className="font-semibold">{formatCneDateTimeDisplay(cne.date, cne.toDate)}</dd></div><div><dt className="text-slate-500">Finalized Post-Test questions</dt><dd className="font-semibold">{finalizedCount}</dd></div></dl>
             </details>
           </div>}
-        </main>
+        </div>
 
         <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-slate-200 bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-          <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700">Close</button>
+          <button type="button" onClick={requestWorkspaceBack} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700">Close</button>
           <button type="button" onClick={handleOpenPostTest} disabled={!showQR || !canManageQr || !onOpenPostTest} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-purple-700 px-3 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"><PlayCircle className="h-4 w-4"/>Open Post-Test <ArrowRight className="h-4 w-4"/></button>
         </footer>
       </div>
@@ -257,5 +259,6 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
         <button type="button" onClick={() => setPresentationOpen(false)} className="mt-4 min-h-11 rounded-lg bg-purple-700 px-6 text-sm font-bold text-white">Exit Presentation</button>
       </div>}
     </div>
+    </WorkspacePage>
   );
 };
