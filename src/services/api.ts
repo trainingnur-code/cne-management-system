@@ -693,6 +693,7 @@ export class ApiService {
     const timingStarted = performance.now();
     const timingGeneration = apiTimingGeneration();
     const cacheGeneration = getCacheGeneration();
+    const timingAction=action==='generateCNEQuestions'&&['PREPARE','GENERATE','VERIFY','SAVE'].includes(params.topicStage)?`${action}:${params.topicStage}`:action;
     // Explicit SERVER_BUSY means the Apps Script mutation lock was NOT acquired,
     // so no protected mutation was committed. A small jittered retry is therefore
     // safe and prevents brief lock contention from surfacing to users. We do NOT
@@ -736,7 +737,7 @@ export class ApiService {
             continue;
           }
 
-          recordApiTiming(action, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration);
+          recordApiTiming(timingAction, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration);
           // An old request must not clear a newer login or publish old private data.
           const independentQr = ['getPostTestQuestions','submitPostTest','getPostTestSubmissionResult'].includes(action) && !!params.qrToken;
           if (action !== 'logoutSession' && shouldSendSession && session && !independentQr && this.getSessionUser()?.token !== session.token) {
@@ -774,7 +775,7 @@ export class ApiService {
           return result as ApiResponse<T>;
         }
 
-        recordApiTiming(action, performance.now() - timingStarted, null, false, timingGeneration);
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration);
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
           console.warn(`[CNE Service] HTTP ${response.status} on ${action}. Serving cached public dataset.`);
@@ -791,7 +792,7 @@ export class ApiService {
         if (timeoutId) clearTimeout(timeoutId);
         console.warn(`[CNE Service] Network notice executing ${action} against ${apiUrl}:`, err);
         const isTimeout = err?.name === 'AbortError';
-        recordApiTiming(action, performance.now() - timingStarted, null, false, timingGeneration);
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration);
 
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
@@ -1827,8 +1828,8 @@ export class ApiService {
     return response;
   }
 
-  static async getCNEQuestions(cneId: string): Promise<ApiResponse<CNEQuestion[]>> {
-    return this.cachedRead<CNEQuestion[]>('getCNEQuestions', { cneId }, 3 * 60 * 1000);
+  static async getCNEQuestions(cneId: string, forceFresh = false): Promise<ApiResponse<CNEQuestion[]>> {
+    return this.cachedRead<CNEQuestion[]>('getCNEQuestions', { cneId }, 3 * 60 * 1000, forceFresh);
   }
 
   /**

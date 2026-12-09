@@ -13626,7 +13626,7 @@ if (selected.some(item => item.id === 'security' || item.id === 'workflows') && 
       const sections=[
         ['handleSaveReferenceMaterial(',"normalizeCNEStatus(record.status) === 'Completed'"],
         ['handleUploadLearningResource(',"normalizeCNEStatus(record.status) === 'Completed'"],
-        ['handleReserveAiQuota(',"lifecycleStatus === 'Completed' || lifecycleStatus === 'Canceled'"],
+        ['handleReserveAiQuota(',"revalidateCneMutation_(session, cneId, 'QUESTION', false)"],
         ['handleSaveCNEQuestions(',"isCNEClosedForParticipantAccess(record)"],
         ['handleGetQRToken(',"isCNEClosedForParticipantAccess(record)"],
         ['handleGetPostTestQuestions(',"isCNEClosedForParticipantAccess(record)"],
@@ -17870,6 +17870,8 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip37-progress-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip38-review-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip39-model-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip40-health-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip41-generation-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

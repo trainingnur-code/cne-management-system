@@ -27,7 +27,7 @@ import { CNEQuestionImage } from './CNEQuestionImage';
 import { useAccessibleDialog } from '../common/useAccessibleDialog';
 import { CNEQuestionHeaderStatusTag } from './CNEQuestionHeaderStatusTag';
 import { ProcessingSteps, ProcessingProgress, useProcessingClock, formatProcessingTime } from './ProcessingSteps';
-import { runTopicGenerationStages, mergeTopicGenerationProgress } from './topicGenerationStages';
+import { runTopicGenerationStages, mergeTopicGenerationProgress, topicVisibleStage, topicVisibleDetails, hasConfirmedTopicBatch, resolveTopicSavedReview, type TopicGenerationStage, type TopicSavedReview } from './topicGenerationStages';
 import { QuestionActionConfirmation, type QuestionConfirmation } from './QuestionActionConfirmation';
 
 interface CNEQuestionsModalProps {
@@ -148,7 +148,10 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const [generationStep, setGenerationStep] = useState(0);
   const [generationFinishedAt,setGenerationFinishedAt]=useState(0);
   const [generationProgressWarning,setGenerationProgressWarning]=useState(false);
-  const [generationOutcome,setGenerationOutcome]=useState<'running'|'success'|'failed'|null>(null);
+  const [generationOutcome,setGenerationOutcome]=useState<'running'|'failed'|null>(null);
+  const [confirmedSaveNeedsReview,setConfirmedSaveNeedsReview]=useState(false);
+  const [reviewLoadingMessage,setReviewLoadingMessage]=useState('');
+  const [reconciliationMessage,setReconciliationMessage]=useState('');
   const [showAiSetup,setShowAiSetup] = useState(false);
   const materialCheckRef = useRef(false);
   const [failureDialog, setFailureDialog] = useState<{
@@ -158,13 +161,12 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const generationNow=useProcessingClock(isGenerating);
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const generationSteps = [
-    'Verifying CNE and permissions',
-    'Preparing topic-only NCLEX prompt',
-    'Gemini — generating five clinical MCQs',
-    'Validating questions and options',
-    'Gemini — independent verification',
-    'Saving five unique Draft questions',
-    'Questions ready for educator review'
+    'Checking eligibility & AI allowance',
+    'Preparing NCLEX prompt',
+    'Generating & validating questions',
+    'Independent AI verification',
+    'Saving & confirming five drafts',
+    'Loading questions for review'
   ];
   const stopProgressPolling = () => { if (progressPollRef.current) clearInterval(progressPollRef.current); progressPollRef.current = null; };
 
@@ -205,6 +207,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     setGenerationProgress(null);
     setGenerationStep(0);
     setGenerationFinishedAt(0);setGenerationProgressWarning(false);setGenerationOutcome(null);
+    setConfirmedSaveNeedsReview(false);setReviewLoadingMessage('');setReconciliationMessage('');
     setShowAiSetup(false);
     setGenerationStartedAt(0);
     setIsGenerating(false);
@@ -241,8 +244,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     // A blueprint may have been completed after an earlier browser timeout.
     // Offer an explicit Resume action; do not re-reserve quota or auto-generate.
     setResumeJob(null);
+    const initialJobRequest = generationRequestRef.current;
     void ApiService.getCNEAiJobStatus(cneId).then(job => {
-      if (cneId === currentCneIdRef.current && job.success) {
+      if (initialJobRequest === generationRequestRef.current && cneId === currentCneIdRef.current && job.success) {
         setPendingGenerationJob(['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(job.data?.state || ''));
         setResumeJob(job.data?.canResume&&job.data.runId&&job.data.nextStage?{runId:job.data.runId,nextStage:job.data.nextStage}:null);
       }
@@ -270,6 +274,28 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     return persistedQuestionSnapshotRef.current.get(id) !== editableQuestionFingerprint(q);
   });
 
+  const applyQuestionList = (list:CNEQuestion[], locked=false) => {
+    const normalized=list.map(q=>({...q,options:{...q.options},status:normalizeQuestionStatus(q.status) as CNEQuestion['status']}));
+    setQuestions(normalized);
+    persistedQuestionIdsRef.current=new Set(normalized.map(q=>String(q.id||'')).filter(Boolean));
+    persistedQuestionSnapshotRef.current=new Map(normalized.map(q=>[String(q.id||''),editableQuestionFingerprint(q)]));
+    draftOriginSnapshotRef.current=new Map();
+    setIsLocked(locked||normalized.some(q=>Boolean(q.isLocked)));
+    setQuestionLoadError(null);
+  };
+
+  // Parent refresh is independent of the confirmed review. Never turn a completed save into failure.
+  const notifyQuestionUpdate = () => {
+    try { void Promise.resolve(onUpdated?.()).catch(()=>{}); } catch(ignore) {}
+  };
+
+  const applySavedReview = (review:TopicSavedReview) => {
+    // Invalidate any older local reads before applying this authoritative SAVE snapshot.
+    ++questionsRequestRef.current; ++quotaRequestRef.current;
+    applyQuestionList(review.questions,review.isLocked||Boolean(review.quota.isLocked));
+    setQuotaInfo(review.quota);setQuotaLoadError(null);setLoading(false);setQuotaLoading(false);
+  };
+
   const loadQuestions = async (requestId = ++questionsRequestRef.current, targetCneId = cneId) => {
     setLoading(true);
     setQuestionLoadError(null);
@@ -279,17 +305,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
       if (!isCurrent) return;
 
       if (res.success && res.data) {
-        const normalized = res.data.map((q) => ({
-          ...q,
-          options: { ...q.options },
-          status: normalizeQuestionStatus(q.status) as CNEQuestion['status']
-        }));
-        setQuestions(normalized);
-        persistedQuestionIdsRef.current = new Set(normalized.map((q) => String(q.id || '')).filter(Boolean));
-        persistedQuestionSnapshotRef.current = new Map(normalized.map(q => [String(q.id || ''), editableQuestionFingerprint(q)]));
-        draftOriginSnapshotRef.current = new Map();
-        setIsLocked(normalized.some((q) => Boolean(q.isLocked)));
-        setQuestionLoadError(null);
+        applyQuestionList(res.data);
       } else {
         setQuestionLoadError(res.message || 'Question list could not be loaded.');
       }
@@ -336,26 +352,22 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   // Do not claim success unless both authoritative readings are consistent.
   const reconcileUncertainGeneration = async (targetCneId: string, isCurrent: () => boolean) => {
     const [storedResult, quotaResult, jobResult] = await Promise.allSettled([
-      ApiService.getCNEQuestions(targetCneId), ApiService.getAiQuota(targetCneId),
+      ApiService.getCNEQuestions(targetCneId,true), ApiService.getAiQuota(targetCneId),
       ApiService.getCNEAiJobStatus(targetCneId)
     ]);
     if (!isCurrent()) return { completed: false, safeToRetry: false };
     const stored = storedResult.status === 'fulfilled' ? storedResult.value : null;
     const freshQuota = quotaResult.status === 'fulfilled' ? quotaResult.value : null;
     const liveJob = jobResult.status === 'fulfilled' && jobResult.value.success ? jobResult.value.data : null;
-    setPendingGenerationJob(['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(liveJob?.state || ''));
+    setPendingGenerationJob(!liveJob||['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(liveJob.state || ''));
     setResumeJob(liveJob?.canResume&&liveJob.runId&&liveJob.nextStage?{runId:liveJob.runId,nextStage:liveJob.nextStage}:null);
     if (freshQuota?.success && freshQuota.data) setQuotaInfo(freshQuota.data);
     const used = Boolean(freshQuota?.success && freshQuota.data &&
       (freshQuota.data.status === 'USED' || freshQuota.data.status === 'GENERATED' || freshQuota.data.attemptsUsed >= 1));
-    if (used && stored?.success && Array.isArray(stored.data) && stored.data.filter(q => String(q.id || '').startsWith('q_ai_')).length >= 5) {
-      const fresh = stored.data.map(q => ({ ...q, options: { ...q.options }, status: normalizeQuestionStatus(q.status) as CNEQuestion['status'] }));
-      setQuestions(fresh);
-      persistedQuestionIdsRef.current = new Set(fresh.map(q => String(q.id || '')).filter(Boolean));
-      persistedQuestionSnapshotRef.current = new Map(fresh.map(q => [String(q.id || ''), editableQuestionFingerprint(q)]));
-      setQuestionLoadError(null);
-      setPendingGenerationJob(false);setResumeJob(null);
-      if (onUpdated) onUpdated();
+    if (used && stored?.success && Array.isArray(stored.data) && hasConfirmedTopicBatch(stored.data)) {
+      applySavedReview({questions:stored.data,quota:freshQuota!.data!,isLocked:Boolean(freshQuota!.data!.isLocked)});
+      setPendingGenerationJob(false);setResumeJob(null);setConfirmedSaveNeedsReview(false);
+      setActiveView('questions');setPartialAiCount(0);
       return { completed: true, safeToRetry: false };
     }
     // Only offer another attempt after both fresh reads confirm no committed AI batch.
@@ -367,14 +379,48 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     };
   };
 
+  const loadSavedReview = async (targetCneId:string,isCurrent:()=>boolean,batch?:CNEQuestion[],receipt?:TopicSavedReview) => {
+    setLoading(true);setQuotaLoading(true);setQuestionLoadError(null);setQuotaLoadError(null);
+    const review=await resolveTopicSavedReview(receipt,batch,targetCneId,()=>ApiService.getCNEQuestions(targetCneId,true),()=>ApiService.getAiQuota(targetCneId));
+    if(!isCurrent())return false;
+    if(review){applySavedReview(review);return true;}
+    setLoading(false);setQuotaLoading(false);
+    setQuestionLoadError('Questions saved successfully — unable to load the confirmed question list and permissions. Retry Loading does not generate questions again.');
+    return false;
+  };
+  const finishReview = (message:string) => {
+    setConfirmedSaveNeedsReview(false);setPendingGenerationJob(false);setResumeJob(null);setPartialAiCount(0);
+    setActiveView('questions');setGenerationStep(6);setGenerationFinishedAt(Date.now());setGenerationOutcome(null);
+    setReviewLoadingMessage('');setReconciliationMessage('');setGenerationProgressWarning(false);
+    success(message);notifyQuestionUpdate();
+  };
+  const retrySavedReview = async () => {
+    if(generatingRef.current)return;
+    const target=cneId,id=++generationRequestRef.current,isCurrent=()=>id===generationRequestRef.current&&target===currentCneIdRef.current;
+    generatingRef.current=true;setIsGenerating(true);setGenerationStartedAt(Date.now());setGenerationFinishedAt(0);
+    setGenerationStep(6);setGenerationOutcome('running');setReconciliationMessage('');setReviewLoadingMessage('Loading saved questions and permissions…');
+    try {const ok=await loadSavedReview(target,isCurrent);if(isCurrent()&&ok)finishReview('Saved AI drafts are ready for educator review.');}
+    catch(ignore){if(isCurrent()){setQuestionLoadError('Questions saved — unable to load review. Retry Loading.');setLoading(false);setQuotaLoading(false);}}
+    finally {if(isCurrent()){generatingRef.current=false;setIsGenerating(false);setGenerationOutcome(null);setGenerationFinishedAt(Date.now());}}
+  };
+  const recheckSavedGeneration = async () => {
+    if(generatingRef.current)return;
+    const target=cneId,id=++generationRequestRef.current,isCurrent=()=>id===generationRequestRef.current&&target===currentCneIdRef.current;
+    generatingRef.current=true;setIsGenerating(true);setGenerationStartedAt(Date.now());setGenerationFinishedAt(0);
+    setGenerationStep(1);setGenerationOutcome('running');setReconciliationMessage('Checking saved questions, allowance and recovery status…');
+    try {const result=await reconcileUncertainGeneration(target,isCurrent);if(isCurrent()&&result.completed)finishReview('Saved AI drafts recovered for educator review.');else if(isCurrent())warning('No completed AI batch was confirmed. Review the current recovery status.');}
+    catch(ignore){if(isCurrent())warning('Unable to confirm saved questions. Recheck before retrying generation.');}
+    finally {if(isCurrent()){generatingRef.current=false;setIsGenerating(false);setGenerationOutcome(null);setGenerationFinishedAt(Date.now());setReconciliationMessage('');}}
+  };
+
   // Is the one-time initial AI generation already completed?
   const isAiGenerationUsed = Boolean(
     quotaInfo && (quotaInfo.status === 'USED' || quotaInfo.status === 'GENERATED' || quotaInfo.attemptsUsed >= 1)
   );
   const isAiGenerationUnavailable = Boolean(quotaInfo && !quotaInfo.canGenerate && !isAiGenerationUsed);
 
-  const sessionClosed = isClosedCne(cne);
-  const canModify = isAuthorized && !sessionClosed && !isLocked;
+  const sessionClosed = isClosedCne(cne) || Boolean(quotaInfo?.isClosed);
+  const canModify = isAuthorized && !sessionClosed && !isLocked && !quotaInfo?.isLocked && !confirmedSaveNeedsReview;
 
   // Keep AI and Manual question actions disabled until the initial question list
   // and authoritative AI quota have both finished loading for the currently open CNE.
@@ -462,7 +508,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     generatingRef.current = true;
     setFailureDialog(null);
     setIsGenerating(true);
-    setGenerationStep(resume?.nextStage==='SAVE'?6:resume?5:1);
+    setGenerationStep(resume?.nextStage==='SAVE'?5:resume?4:1);
+    setReviewLoadingMessage('');setReconciliationMessage('');setConfirmedSaveNeedsReview(false);setActiveView('questions');
     const startedAt = Date.now();
     setGenerationStartedAt(startedAt);setGenerationProgress(null);
     setGenerationFinishedAt(0);setGenerationProgressWarning(false);setGenerationOutcome('running');
@@ -470,51 +517,51 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     // Poll only during this run. Real stage responses also advance the panel even if polling is delayed.
     const progressRunId=resume?.runId||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
     setGenerationProgress({runId:progressRunId,stage:resume?.nextStage==='SAVE'?6:resume?5:1,message:resume?'Resuming protected checkpoint.':'Checking the current CNE generation request.',steps:{'1':{message:'Checking the current CNE generation request.'}}});
-    const applyProgress=(p:ProcessingProgress)=>{
-      if(!isCurrent()||!generatingRef.current||p.runId!==progressRunId)return;
-      setGenerationProgress(old=>mergeTopicGenerationProgress(old,p));
-      setGenerationStep(old=>Math.max(old,p.stage));
+    let backendFinished=false,confirmedSaveReceived=false;
+    const applyProgress=(p:ProcessingProgress,responseStage?:TopicGenerationStage)=>{
+      if(!isCurrent()||!generatingRef.current||backendFinished||p.runId!==progressRunId)return;
+      // PREPARE's protocol boundary is 3 for older clients; prompt construction is now in GENERATE.
+      const shown=responseStage==='PREPARE'&&!p.terminal&&p.stage===3?{...p,stage:2}:p;
+      setGenerationProgress(old=>mergeTopicGenerationProgress(old,shown));
+      setGenerationStep(old=>Math.max(old,topicVisibleStage(shown.stage)));
     };
-    const completeProgress=()=>{
-      stopProgressPolling();
-      setGenerationStep(7);setGenerationFinishedAt(Date.now());setGenerationOutcome('success');setGenerationProgressWarning(false);
-      setGenerationProgress(old=>({...old,runId:progressRunId,stage:7,terminal:true,steps:{...old?.steps,'7':{message:'Five drafts ready for educator review.',status:'COMPLETE'}}}));
+    const beginReview=(message:string)=>{
+      backendFinished=true;stopProgressPolling();setGenerationStep(6);setGenerationProgressWarning(false);setReviewLoadingMessage(message);
     };
+    const beginReconciliation=()=>{backendFinished=true;stopProgressPolling();setGenerationProgressWarning(false);setReconciliationMessage('Checking saved questions, allowance and recovery status…');};
     let inFlight=false;
     progressPollRef.current=setInterval(async()=>{
-      if(!isCurrent()||!generatingRef.current||inFlight)return;
+      if(!isCurrent()||!generatingRef.current||inFlight||backendFinished)return;
       inFlight=true;
       try{const p=await ApiService.getCNEAiGenerationProgress(requestCneId,progressRunId);
-        if(!isCurrent()||!generatingRef.current)return;
+        if(!isCurrent()||!generatingRef.current||backendFinished)return;
         if(p.success&&p.data?.runId===progressRunId&&p.data.stage>=1&&p.data.stage<=7){
           // Completion is shown only after the final SAVE response or authoritative reconciliation.
           if(p.data.stage<7&&!p.data.terminal)applyProgress(p.data);
           setGenerationProgressWarning(false);
         }else setGenerationProgressWarning(true);
-      }catch(ignore){if(isCurrent()&&generatingRef.current)setGenerationProgressWarning(true);}finally{inFlight=false;}
+      }catch(ignore){if(isCurrent()&&generatingRef.current&&!backendFinished)setGenerationProgressWarning(true);}finally{inFlight=false;}
     },5000);
     try {
-      const res = await runTopicGenerationStages(progressRunId,stage=>ApiService.runCNETopicGenerationStage(requestCneId,progressRunId,stage),isCurrent,p=>{applyProgress(p);setGenerationProgressWarning(false);},resume?.nextStage||'PREPARE');
+      const res = await runTopicGenerationStages(progressRunId,stage=>ApiService.runCNETopicGenerationStage(requestCneId,progressRunId,stage),isCurrent,(p,phase)=>{applyProgress(p,phase);setGenerationProgressWarning(false);},resume?.nextStage||'PREPARE');
       if (!isCurrent()) return;
 
       if (res && res.success && res.data && Array.isArray(res.data) && res.data.length === 5) {
-        setPendingGenerationJob(false);setResumeJob(null);
-        completeProgress();
-        await loadQuestions(++questionsRequestRef.current, requestCneId);
-        if (!isCurrent()) return;
-        setPartialAiCount(0);
-        success('Five AI-reviewed Draft questions saved. Educator clinical review required before finalizing.');
-        await loadQuota(++quotaRequestRef.current,requestCneId);
-        if(onUpdated)onUpdated();
+        confirmedSaveReceived=true;setPendingGenerationJob(false);setResumeJob(null);setConfirmedSaveNeedsReview(true);
+        beginReview('Five drafts saved. Loading questions and permissions…');
+        const ready=await loadSavedReview(requestCneId,isCurrent,res.data,res.review);
+        if(!isCurrent())return;
+        if(ready)finishReview('Five AI-reviewed Draft questions saved. Educator clinical review required before finalizing.');
+        else setGenerationOutcome(null); // Dedicated saved-but-not-loaded state, not generation failure.
       } else {
         const code = res?.errorCode || 'UNKNOWN_GENERATION_FAILURE';
         const msg = res?.message || 'AI question generation could not be completed.';
         {
+          beginReconciliation();
           const recovered = await reconcileUncertainGeneration(requestCneId, isCurrent);
           if (!isCurrent()) return;
           if (recovered.completed) {
-            completeProgress();
-            success('The server saved five Draft questions. They have been recovered for review.');
+            finishReview('The server saved five Draft questions. They have been recovered for review.');
           } else {
             const overloaded = ['AI_TEMPORARILY_UNAVAILABLE', 'AI_RATE_LIMITED'].includes(code);
             const apiQuota = code === 'AI_QUOTA_LIMITED';
@@ -535,11 +582,14 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
       }
     } catch (e: any) {
       if (isCurrent()) {
+        if(backendFinished&&confirmedSaveReceived){
+          setConfirmedSaveNeedsReview(true);setQuestionLoadError('Questions saved — unable to load review. Retry Loading.');setLoading(false);setQuotaLoading(false);setGenerationOutcome(null);return;
+        }
+        beginReconciliation();
         const recovered = await reconcileUncertainGeneration(requestCneId, isCurrent);
         if (!isCurrent()) return;
         if (recovered.completed) {
-          completeProgress();
-          success('The server saved five Draft questions. They have been recovered for review.');
+          finishReview('The server saved five Draft questions. They have been recovered for review.');
         } else {
           setFailureDialog({title: 'Unable to Confirm AI Generation', message: `${e?.message || 'Network or server communication failed.'} ${recovered.safeToRetry ? 'No saved AI batch was found and quota remains available.' : 'The outcome cannot yet be confirmed. Refresh the question bank before retrying.'}`, type: 'technical', retrySafe: recovered.safeToRetry});
         }
@@ -550,7 +600,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
         generatingRef.current = false;
         setIsGenerating(false);
         setGenerationFinishedAt(old=>old||Date.now());
-        setGenerationOutcome(old=>old==='success'?old:'failed');
+        setReconciliationMessage('');
+        setGenerationOutcome(old=>old==='running'?'failed':old);
       }
     }
   };
@@ -831,7 +882,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const validFinalizedCount = activeQuestions.filter((q) => q.isFinalized && isQuestionComplete(q)).length;
   const incompleteActiveCount = activeQuestions.length - completeActiveCount;
   const hasUnsavedChanges = hasUnsavedQuestionEdits();
-  const reviewControlsDisabled = isSaving || isGenerating || !!importingBankId || !!uploadingImageId;
+  const reviewControlsDisabled = isSaving || isGenerating || confirmedSaveNeedsReview || !!importingBankId || !!uploadingImageId;
   // The top-level editing dialog deliberately requires its explicit Close button:
   // Escape must not discard draft questions or interrupt image imports.
   const dialogRef = useAccessibleDialog({ isOpen: true, canClose: false });
@@ -928,7 +979,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
         {pendingGenerationJob && !isGenerating && <div className="px-6 py-2 bg-amber-50 text-amber-950 text-xs border-b border-amber-200 flex items-center justify-between gap-3">
           <span>{resumeJob?'A protected checkpoint is available. Resume only the remaining operation.':'Previous AI generation requires reconciliation. Existing questions are preserved. Recheck before retrying.'}</span>
           {resumeJob&&<button type="button" className="rounded bg-purple-700 px-3 py-2 font-semibold text-white disabled:opacity-40" disabled={!canModify||!isPageReady||hasUnsavedQuestionEdits()} onClick={()=>void handleGenerateAi(resumeJob)}>{resumeJob.nextStage==='VERIFY'?'Resume Verification':'Resume Saving'}</button>}
-          <button type="button" className="border border-amber-500 rounded px-2 py-1" onClick={()=>{void reconcileUncertainGeneration(cneId,()=>currentCneIdRef.current===cneId);}}>Recheck</button>
+          <button type="button" className="border border-amber-500 rounded px-2 py-1" onClick={()=>void recheckSavedGeneration()}>Recheck</button>
         </div>}
         {sessionClosed && (
           <div className="px-6 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center gap-2 text-xs text-slate-700 shrink-0">
@@ -949,7 +1000,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
         {/* Question List Content - 2-Column Wide Grid on Desktop */}
         <div role="region" id="cne-my-questions-panel" aria-label="My Post-Test Questions"
           className="min-w-0 min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-slate-50/40 p-3 text-xs flex flex-col sm:p-4">
-          {!isGenerating && !generationOutcome && !loading && !questionLoadError && <section aria-label="Add post-test questions" className="mx-auto mb-3 w-full max-w-[720px] space-y-1.5">
+          {!isGenerating && !generationOutcome && !confirmedSaveNeedsReview && !loading && !questionLoadError && <section aria-label="Add post-test questions" className="mx-auto mb-3 w-full max-w-[720px] space-y-1.5">
             <div className="mx-auto grid w-full max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3">
               <button type="button" onClick={() => void requestAiGeneration()} disabled={!canInteractWithQuestionTools || isAiGenerationUsed || isAiGenerationUnavailable || pendingGenerationJob}
                 className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[58px]">
@@ -981,16 +1032,22 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
           {(isGenerating || generationOutcome) ? (
             <div role="status" aria-live="polite" className="mx-auto my-auto max-w-lg w-full rounded-2xl border border-purple-200 bg-purple-50 p-5 space-y-4">
               <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-bold text-purple-950">
-                {generationOutcome==='success'?<CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700"/>:generationOutcome==='failed'?<AlertTriangle className="h-4 w-4 shrink-0 text-amber-700"/>:<Loader2 className="h-4 w-4 shrink-0 animate-spin text-purple-700" aria-hidden="true"/>}
-                {generationOutcome==='success'?'AI Generation Completed':generationOutcome==='failed'?'AI Generation Stopped':'Generating 5 Topic-Specific Questions'}</h3>
+                {generationOutcome==='failed'?<AlertTriangle className="h-4 w-4 shrink-0 text-amber-700"/>:<Loader2 className="h-4 w-4 shrink-0 animate-spin text-purple-700" aria-hidden="true"/>}
+                {generationOutcome==='failed'?'AI Generation Stopped':reconciliationMessage?'Checking generation outcome…':generationStep===6?'Preparing questions for review…':'Generating 5 Topic-Specific Questions'}</h3>
                 <span className="text-xs tabular-nums text-purple-700">{formatProcessingTime(generationStartedAt?((generationFinishedAt||generationNow)-generationStartedAt)/1000:0)}</span>
               </div>
-              <ProcessingSteps labels={generationSteps} active={Math.max(1,generationStep)} running={isGenerating && generationOutcome==='running'} failed={generationOutcome==='failed'} details={generationProgress?.steps} now={generationFinishedAt||generationNow} />
+              {reconciliationMessage?<p className="text-xs text-slate-700">{reconciliationMessage}</p>:<ProcessingSteps labels={generationSteps} active={Math.max(1,generationStep)} running={isGenerating && generationOutcome==='running'} failed={generationOutcome==='failed'} details={topicVisibleDetails(generationProgress,reviewLoadingMessage)} now={generationFinishedAt||generationNow} />}
               {isGenerating && generationOutcome==='running' && generationProgressWarning && <p className="text-xs text-amber-800">Live model updates are temporarily unavailable. The next confirmed server response will advance the steps.</p>}
-              {isGenerating && generationOutcome==='running' && !generationProgressWarning && !generationProgress?.updatedAt && <p className="text-xs text-slate-600">Waiting for server progress…</p>}
-              {generationOutcome==='success' && <p className="text-xs font-semibold text-emerald-800">5/5 questions saved as drafts. Review each before finalizing.</p>}
-              {!isGenerating && <button type="button" onClick={()=>{setGenerationOutcome(null);setGenerationProgress(null);setGenerationStep(0);}} className="w-full rounded-lg bg-purple-700 px-4 py-2 text-xs font-bold text-white">{generationOutcome==='success'?'Review Questions':'Return to Questions'}</button>}
+              {isGenerating && generationOutcome==='running' && !generationProgressWarning && !generationProgress?.updatedAt && !reconciliationMessage && generationStep<6 && <p className="text-xs text-slate-600">Waiting for server progress…</p>}
+              {!isGenerating && <button type="button" onClick={()=>{setGenerationOutcome(null);setGenerationProgress(null);setGenerationStep(0);}} className="w-full rounded-lg bg-purple-700 px-4 py-2 text-xs font-bold text-white">Return to Questions</button>}
               <p className="text-[11px] text-slate-500">Processing time is elapsed time, not an estimate. AI drafts require educator review.</p>
+            </div>
+          ) : confirmedSaveNeedsReview ? (
+            <div role="alert" className="my-auto py-12 text-center space-y-3 bg-white border border-amber-200 rounded-xl">
+              <AlertTriangle className="w-9 h-9 mx-auto text-amber-700"/>
+              <h4 className="text-sm font-bold text-amber-900">Questions saved — unable to load review</h4>
+              <p className="text-xs text-slate-600">Your AI batch is saved. Retry Loading retrieves the saved questions and permissions only.</p>
+              <button type="button" onClick={()=>void retrySavedReview()} className="px-3 py-2 rounded-lg bg-purple-700 text-white text-xs font-bold">Retry Loading</button>
             </div>
           ) : (loading || quotaLoading) ? (
             <div role="status" aria-live="polite" className="my-auto py-20 flex flex-col items-center justify-center gap-2 text-slate-500">

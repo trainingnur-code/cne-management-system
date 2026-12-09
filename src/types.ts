@@ -464,6 +464,8 @@ export interface CNEAiQuotaInfo {
   status?: 'AVAILABLE' | 'USED' | 'GENERATED';
   lastAttemptAt?: string;
   lastGeneratedBy?: string;
+  isLocked?: boolean;
+  isClosed?: boolean;
 }
 
 export interface CNEParticipant {

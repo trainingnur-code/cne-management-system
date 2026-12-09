@@ -11249,8 +11249,8 @@ function findPersistedAiBatchInfo(cneId, questionsSheet, qCols, selectedSnapshot
  * but full answer keys and rationales are needed only for the target CNE.
  * Read the global Question_ID column plus bounded target-CNE rows.
  */
-function cneAiQuestionSnapshot_(sheet, cols, cneId) {
-  var selected = cneQuestionRowsByCne_(sheet, cols.cneId, cneId);
+function cneAiQuestionSnapshot_(sheet, cols, cneId, selectedSnapshot) {
+  var selected = selectedSnapshot || cneQuestionRowsByCne_(sheet, cols.cneId, cneId);
   var count = Math.max(0, sheet.getLastRow() - 1);
   var values = count ? sheet.getRange(2, cols.qId + 1, count, 1).getValues() : [];
   var allIds = {};
@@ -11265,35 +11265,38 @@ function cneAiQuestionSnapshot_(sheet, cols, cneId) {
  * Atomically reserve one AI generation slot for a CNE
  * Uses LockService to ensure atomic concurrency control
  */
-function handleReserveAiQuota(params, session) {
+/** ZIP41: one fresh CNE-specific lock check per protected AI transaction.
+ * Caller owns ScriptLock and has already revalidated the signed session and CNE record.
+ * Never reuse negative results across requests. Retain historical trim/case matching.
+ * Read one CNE_ID column, then only the assessment-status span containing matches.
+ * Do not transfer scores or participant answer JSON. Reuse the selected question rows.
+ */
+function cneAi41QuestionState_(cneId,record) {
+  if(isCNEQuestionsLockedCached_(cneId)||normalizeCNEStatus(record.status)==='Completed')return {locked:true};
+  var target=normalizeCneId(cneId),layoutOut={},ps=cneParticipantSheet_(layoutOut),layout=layoutOut.value;
+  var count=ps.getLastRow()-1,matched=[];
+  if(count>0){
+    var ids=ps.getRange(2,layout.positions[1]+1,count,1).getValues();
+    for(var i=0;i<ids.length;i++)if(normalizeCneId(ids[i][0])===target)matched.push(i);
+    if(matched.length){
+      var first=matched[0],last=matched[matched.length-1];
+      var statuses=ps.getRange(first+2,layout.positions[8]+1,last-first+1,1).getValues();
+      if(matched.some(function(i){return String(statuses[i-first][0]||'').trim().toUpperCase()==='COMPLETED';})){
+        markCNEQuestionsLockedCache_(cneId);return {locked:true};
+      }
+    }
+  }
+  var sheet=getQuestionsSheet(),cols=getQuestionColIndexes(sheet),selected=cneQuestionRowsByCne_(sheet,cols.cneId,cneId);
+  if(selected.rows.some(function(row){return String(row[cols.isLocked]||'').trim().toUpperCase()==='YES';})){
+    markCNEQuestionsLockedCache_(cneId);return {locked:true};
+  }
+  return {locked:false,sheet:sheet,cols:cols,selected:selected};
+}
+
+function handleReserveAiQuota(params, session, prepareTopic) {
   var cneId = sanitizeCellInput(params.cneId);
   if (!cneId) return { success: false, message: 'CNE ID is required.' };
   
-  var record = getCNEScheduleRecord(cneId);
-  if (!record) return { success: false, message: 'CNE record not found for ID: ' + cneId };
-  
-  var authErr = checkQuestionManagementAuthorized(session, record);
-  if (authErr) return authErr;
-
-  var lifecycleStatus = normalizeCNEStatus(record.status);
-  if (lifecycleStatus === 'Completed' || lifecycleStatus === 'Canceled') {
-    return {
-      success: false,
-      errorCode: 'CNE_CLOSED',
-      message: lifecycleStatus === 'Canceled'
-        ? 'This CNE has been canceled. AI question generation is disabled.'
-        : 'This CNE has already been finalized. AI question generation is disabled.'
-    };
-  }
-  
-  if (isCNEQuestionsLocked(cneId)) {
-    return {
-      success: false,
-      errorCode: 'QUESTIONS_LOCKED',
-      message: 'Questions are locked because post-test submissions have already begun for this CNE.'
-    };
-  }
-
   if((String(params.generationSource || 'TOPIC').toUpperCase()!=='TOPIC'||String(params.sourceMode || 'TOPIC').toUpperCase()!=='TOPIC'))return {success:false,errorCode:'TOPIC_ONLY_REQUIRED',message:'Only topic-based AI generation is supported.'};
 
   var lock = LockService.getScriptLock();
@@ -11307,8 +11310,11 @@ function handleReserveAiQuota(params, session) {
     var liveMutation = revalidateCneMutation_(session, cneId, 'QUESTION', false);
     if (!liveMutation.success) return liveMutation;
     session = liveMutation.session;
-    record = liveMutation.record;
-    if (isCNEQuestionsLocked(cneId)) {
+    var record = liveMutation.record;
+    // Only internal staged callers supply this callback; it receives fresh authorized data.
+    if(prepareTopic){var preflight=prepareTopic(record);if(preflight)return preflight;}
+    var questionState=cneAi41QuestionState_(cneId,record);
+    if (questionState.locked) {
       return { success: false, errorCode: 'QUESTIONS_LOCKED', message: 'Questions are permanently locked because post-test submissions have begun.' };
     }
     var sheet = getOrCreateSheet('AI_Quota');
@@ -11355,9 +11361,7 @@ function handleReserveAiQuota(params, session) {
     // Invariant: IF an AI batch has been successfully persisted for a CNE,
     // that CNE must NEVER become eligible for a second AI generation,
     // even if the quota USED state update previously failed or reservation expired!
-    var questionsSheet = getQuestionsSheet();
-    var qCols = getQuestionColIndexes(questionsSheet);
-    var aiBatchInfo = findPersistedAiBatchInfo(cneId, questionsSheet, qCols);
+    var aiBatchInfo = findPersistedAiBatchInfo(cneId, questionState.sheet, questionState.cols, questionState.selected);
 
     if (aiBatchInfo.hasPersistedBatch) {
       var committedToken = aiBatchInfo.primaryToken || existingToken || 'RECONCILED_BATCH';
@@ -11421,9 +11425,11 @@ function handleReserveAiQuota(params, session) {
       cneWriteHeaderRows_(sheet,CNE_SHEET_HEADERS['AI_Quota'],[[cneId, record.topic, 0, 1, '', '', reservationToken, String(newReservedUntil), '']],sheet.getLastRow()+1);
     }
     
+    SpreadsheetApp.flush();
     return {
       success: true,
       data: {
+        topic:String(record.topic||'').trim(),
         reservationToken: reservationToken,
         cneId: cneId,
         status: 'AVAILABLE',
@@ -11444,38 +11450,13 @@ function handleReserveAiQuota(params, session) {
  * Invariant: A CNE must NEVER reach a state where another AI generation can occur
  * after its first 5-question batch has already been successfully persisted.
  */
-function handleCommitAiQuota(params, session) {
+function handleCommitAiQuota(params, session, includeReview) {
   var cneId = sanitizeCellInput(params.cneId);
   var reservationToken = sanitizeCellInput(params.reservationToken);
   if (!cneId || !reservationToken) {
     return { success: false, message: 'CNE ID and reservation token are required.' };
   }
   
-  var record = getCNEScheduleRecord(cneId);
-  if (!record) return { success: false, message: 'CNE record not found for ID: ' + cneId };
-  
-  var authErr = checkQuestionManagementAuthorized(session, record);
-  if (authErr) return authErr;
-
-  var lifecycleStatus = normalizeCNEStatus(record.status);
-  if (lifecycleStatus === 'Completed' || lifecycleStatus === 'Canceled') {
-    return {
-      success: false,
-      errorCode: 'CNE_CLOSED',
-      message: lifecycleStatus === 'Canceled'
-        ? 'This CNE has been canceled. AI question generation is disabled.'
-        : 'This CNE has already been finalized. AI question generation is disabled.'
-    };
-  }
-  
-  if (isCNEQuestionsLocked(cneId)) {
-    return {
-      success: false,
-      errorCode: 'QUESTIONS_LOCKED',
-      message: 'Questions are permanently locked because post-test submissions have begun.'
-    };
-  }
-
   // ScriptLock protects the entire critical section
   var lock = LockService.getScriptLock();
   try {
@@ -11488,9 +11469,10 @@ function handleCommitAiQuota(params, session) {
     var liveMutation = revalidateCneMutation_(session, cneId, 'QUESTION', false);
     if (!liveMutation.success) return liveMutation;
     session = liveMutation.session;
-    record = liveMutation.record;
+    var record = liveMutation.record;
     if(params.expectedTopic!==undefined && String(record.topic||'').trim()!==params.expectedTopic)return {success:false,errorCode:'TOPIC_CHANGED',message:'The scheduled topic changed during AI generation. No questions were written.'};
-    if (isCNEQuestionsLocked(cneId)) {
+    var questionState=cneAi41QuestionState_(cneId,record);
+    if (questionState.locked) {
       return { success: false, errorCode: 'QUESTIONS_LOCKED', message: 'Questions are permanently locked because post-test submissions have begun.' };
     }
     var quotaSheet = getOrCreateSheet('AI_Quota');
@@ -11534,9 +11516,9 @@ function handleCommitAiQuota(params, session) {
     }
 
     // Inspect existing questions sheet to prevent duplicate active AI batches and handle recovery
-    var questionsSheet = getQuestionsSheet();
-    var qCols = getQuestionColIndexes(questionsSheet);
-    var questionSnapshot = cneAiQuestionSnapshot_(questionsSheet, qCols, cneId);
+    var questionsSheet = questionState.sheet;
+    var qCols = questionState.cols;
+    var questionSnapshot = cneAiQuestionSnapshot_(questionsSheet, qCols, cneId, questionState.selected);
     var qSheetData = questionSnapshot.selected.rows;
     var aiBatchInfo = findPersistedAiBatchInfo(cneId, questionsSheet, qCols, questionSnapshot.selected);
 
@@ -11823,18 +11805,19 @@ function handleCommitAiQuota(params, session) {
     // Invalidate CNE questions read cache upon successful AI question commit
     invalidateCNEQuestionsCache(cneId);
 
-    return {
-      success: true,
-      message: 'AI question generation completed and saved successfully (One-time generation marked USED).',
-      data: {
-        cneId: cneId,
-        status: 'USED',
-        attemptsUsed: 1,
-        maxQuota: 1,
-        remaining: 0,
-        canGenerate: false
-      }
+    var result={
+      success:true,
+      message:'AI question generation completed and saved successfully (One-time generation marked USED).',
+      data:{cneId:cneId,status:'USED',attemptsUsed:1,maxQuota:1,remaining:0,canGenerate:false}
     };
+    // The complete, freshly read question set includes manual/imported/history rows.
+    // Authorization, lock state and quota commitment are confirmed under this same lock.
+    // Do not persist the answer-bearing review response in any cache or job property.
+    if(includeReview){
+      var review=cneQuestionReviewData_(cneId,verifyData,qCols,false);
+      result.review={questions:review.data,isLocked:review.isLocked,quota:{cneId:cneId,topic:String(record.topic||'').trim(),status:'USED',attemptsUsed:1,maxQuota:1,remaining:0,canGenerate:false,isLocked:false,isClosed:false,lastAttemptAt:nowIso,lastGeneratedBy:session.employeeId}};
+    }
+    return result;
   } finally {
     // 6. RELEASE LOCK IN FINALLY
     lock.releaseLock();
@@ -12605,13 +12588,13 @@ function cneTopic37ClearPayload_(cneId,session){try{var props=PropertiesService.
 // Called under stage claim lock. Renew only the original reservation; never override a new owner's token.
 function cneTopic39ReadyPhase_(job,cp,now){if(!job||!cp)return job&&job.phase;if(job.phase===cp.phase)return job.phase;if(now-Number(job.updatedAt||0)>420000&&/^(GENERATE|VERIFY|SAVE)_RUNNING$/.test(job.phase))return cp.phase;return job.phase;}
 function cneTopic39Renew_(cneId,job,phase){var sheet=getOrCreateSheet('AI_Quota'),rows=cneCanonicalSheetData_(sheet,CNE_SHEET_HEADERS['AI_Quota']);for(var r=1;r<rows.length;r++){var x=rows[r];if(String(x[0]).trim().toUpperCase()!==cneId.toUpperCase())continue;if(phase==='SAVE'&&String(x[8]||'')===job.reservationToken)return true;if(Number(x[2])>=1||String(x[6]||'')!==job.reservationToken)return false;cneUpdateHeaderFields_(sheet,r+1,{'Reserved_Until':String(Date.now()+AI_QUOTA_RESERVATION_MS)});SpreadsheetApp.flush();return true;}return false;}
-function cneTopic37Result_(cneId,session,stage,next,questions,details){
+function cneTopic37Result_(cneId,session,stage,next,questions,details,review){
   var status=handleGetCNEAiGenerationProgress({cneId:cneId,progressRunId:session.progressRunId},session),p=status.data||{};
   // An execution response is authoritative for the finished stage even if progress cache was evicted.
   if(p.stage!==stage)p={runId:session.progressRunId,stage:stage,steps:{},updatedAt:Date.now(),terminal:stage===7};
   p.steps=p.steps||{};
   Object.keys(details||{}).forEach(function(n){p.steps[n]=Object.assign({},p.steps[n]||{},details[n]);});
-  return {success:true,data:{runId:session.progressRunId,nextStage:next,progress:p,questions:questions||undefined}};
+  return {success:true,data:{runId:session.progressRunId,nextStage:next,progress:p,questions:questions||undefined,review:stage===7?review||undefined:undefined}};
 }
 function cneTopic37WithLock_(fn){var lock=LockService.getScriptLock();try{lock.waitLock(10000);}catch(e){return {success:false,errorCode:'STAGE_BUSY',message:'Generation stage is busy. Reconcile before retrying.'};}try{return fn();}finally{lock.releaseLock();}}
 function cneTopic37SameJob_(job,session,token){return job&&job.mode==='TOPIC_V5'&&job.flow==='STAGED_V1'&&job.runId===session.progressRunId&&job.reservationToken===token;}
@@ -12619,9 +12602,14 @@ function handleCNETopicGenerationStage_(params,session,cneId){
   var runId=cneAiProgressRunId_(params.progressRunId),phase=params.topicStage;
   if(!runId||['PREPARE','GENERATE','VERIFY','SAVE'].indexOf(phase)<0)return {success:false,errorCode:'INVALID_GENERATION_STAGE',message:'Refresh the question page and start a valid generation.'};
   session=Object.assign({},session,{progressRunId:runId});
-  var record=getCNEScheduleRecord(cneId);if(!record)return {success:false,errorCode:'CNE_NOT_FOUND',message:'CNE not found.'};
-  var auth=checkQuestionManagementAuthorized(session,record);if(auth)return auth;
-  var topic=String(record.topic||'').trim(),props=PropertiesService.getScriptProperties(),key=String(props.getProperty('GEMINI_API_KEY')||'').trim();
+  var record=null,topic='',props=PropertiesService.getScriptProperties(),key=String(props.getProperty('GEMINI_API_KEY')||'').trim();
+  // PREPARE authorizes only inside its reservation transaction. Other stages retain
+  // fresh independent authorization before accessing owner-bound checkpoints.
+  if(phase!=='PREPARE'){
+    record=getCNEScheduleRecord(cneId);if(!record)return {success:false,errorCode:'CNE_NOT_FOUND',message:'CNE not found.'};
+    var auth=checkQuestionManagementAuthorized(session,record);if(auth)return auth;
+    topic=String(record.topic||'').trim();
+  }
   var token='',claimed=false,commitStarted=false;
   function err(code,message){return {success:false,errorCode:code,message:message};}
   function finishJob(patch){return cneTopic37WithLock_(function(){var live=cneAiReadJob_(cneId,session);if(!cneTopic37SameJob_(live,session,token))return err('STALE_GENERATION','The generation reservation changed. Recheck questions and quota.');cneAiWriteJob_(cneId,session,patch);return {success:true};});}
@@ -12647,22 +12635,28 @@ function handleCNETopicGenerationStage_(params,session,cneId){
   }
   try{
     if(phase==='PREPARE'){
-      var prior=cneAiReadJob_(cneId,session);if(prior&&prior.runId&&prior.topic===topic&&['GENERATING','UNCERTAIN'].indexOf(prior.state)>=0&&cneTopic37Checkpoint_(cneId,Object.assign({},session,{progressRunId:prior.runId})))return err('RESUME_REQUIRED','Resume the previous generation checkpoint before starting another batch.');
-      if(!cneTopic35Text_(topic,3,500))return err('INVALID_TOPIC','The scheduled CNE topic is missing or invalid.');
-      if(!key)return err('AI_CONFIGURATION_ERROR','Administrator must configure GEMINI_API_KEY in Script Properties.');
-      if(!cneTopic35Models_(props).length)return err('AI_TEMPORARILY_UNAVAILABLE','No approved healthy Gemini model. Check configured models or retry after cooldown.');
-      // Reserve once, using the existing authoritative quota transaction. Concurrent prepares cannot reserve twice.
-      var started=Date.now();session.aiAuditRunId=cneAi39Id_();updateCNEAiProgress_(cneId,session,1,'Checking CNE permission and AI allowance.');
-      var reserved=handleReserveAiQuota({cneId:cneId,generationSource:'TOPIC'},session);if(!reserved||!reserved.success)return reserved;
+      // Lightweight configuration check; actual ranking, health and provider quota
+      // are evaluated at the provider request, not twice across PREPARE/GENERATE.
+      var started=Date.now();session.aiAuditRunId=cneAi39Id_();updateCNEAiProgress_(cneId,session,1,'Checking eligibility and AI allowance.');
+      var reserved=handleReserveAiQuota({cneId:cneId,generationSource:'TOPIC'},session,function(freshRecord){
+        topic=String(freshRecord.topic||'').trim();
+        if(!key)return err('AI_CONFIGURATION_ERROR','Administrator must configure GEMINI_API_KEY in Script Properties.');
+        if(!cneAi39Slots_(cneAi39Snapshot_(props)).some(function(s){return s.enabled&&s.rpm!==0&&s.tpm!==0&&s.rpd!==0;}))return err('AI_TEMPORARILY_UNAVAILABLE','No enabled Gemini model with a nonzero allocation. Check configuration.');
+
+        var prior=cneAiReadJob_(cneId,session);
+        if(prior&&prior.runId&&prior.topic===topic&&['GENERATING','UNCERTAIN'].indexOf(prior.state)>=0&&cneTopic37Checkpoint_(cneId,Object.assign({},session,{progressRunId:prior.runId})))return err('RESUME_REQUIRED','Resume the previous generation checkpoint before starting another batch.');
+        if(!cneTopic35Text_(topic,3,500))return err('INVALID_TOPIC','The scheduled CNE topic is missing or invalid.');
+        return null;
+      });if(!reserved||!reserved.success)return reserved;
+      topic=reserved.data&&reserved.data.topic||topic;
       token=reserved.data&&reserved.data.reservationToken;if(!token)return err('RESERVATION_FAILED','Unable to reserve AI allowance.');
-      try{cneAiWriteJob_(cneId,session,{mode:'TOPIC_V5',flow:'STAGED_V1',promptVersion:'V2.0',runId:runId,aiAuditRunId:session.aiAuditRunId,topic:topic,state:'GENERATING',phase:'PREPARED',reservationToken:token,expiresAt:started+480000,preferredModel:'',lastErrorCode:'',message:'Prompt prepared.'});}catch(e){try{handleReleaseAiQuota({cneId:cneId,reservationToken:token},session);}catch(ignore){}throw e;}
+      try{cneAiWriteJob_(cneId,session,{mode:'TOPIC_V5',flow:'STAGED_V1',promptVersion:'V2.0',runId:runId,aiAuditRunId:session.aiAuditRunId,topic:topic,state:'GENERATING',phase:'PREPARED',reservationToken:token,expiresAt:started+480000,preferredModel:'',lastErrorCode:'',message:'Eligibility confirmed. Ready to prepare prompt.'});}catch(e){try{handleReleaseAiQuota({cneId:cneId,reservationToken:token},session);}catch(ignore){}throw e;}
       claimed=true;
       cneAi39Workflow_(session,'STARTED');
       updateCNEAiProgress_(cneId,session,1,'CNE permission and allowance verified.');
       updateCNEAiProgress_(cneId,session,2,'Preparing standardized NCLEX prompt.');
-      cneTopic37GenerationPrompt_(topic);cneTopic35Schema_(false); // The same prompt is reconstructed on demand for GENERATE.
-      updateCNEAiProgress_(cneId,session,3,'Prompt prepared. Ready to request Gemini.');
-      return cneTopic37Result_(cneId,session,3,'GENERATE',null,{1:{message:'CNE permission and allowance verified.'},2:{message:'Standardized NCLEX prompt prepared.'},3:{message:'Ready to request Gemini.'}});
+      // Keep the V1 protocol boundary for existing clients. Actual prompt construction occurs once, in GENERATE.
+      return cneTopic37Result_(cneId,session,3,'GENERATE',null,{1:{message:'CNE permission and allowance verified.'},2:{message:'Ready to prepare standardized NCLEX prompt.'}});
     }
     var expected={GENERATE:'PREPARED',VERIFY:'GENERATED',SAVE:'VERIFIED'}[phase];
     var claim=cneTopic37WithLock_(function(){
@@ -12678,7 +12672,10 @@ function handleCNETopicGenerationStage_(params,session,cneId){
     if(phase!=='SAVE'&&!key)return fail(err('AI_CONFIGURATION_ERROR','Administrator must configure GEMINI_API_KEY.'));
     var deadline=Math.min(Date.now()+245000,Number(job.expiresAt)-15000);
     if(phase==='GENERATE'){
-      var g=cneTopic35Provider_(props,key,cneTopic37GenerationPrompt_(topic),cneTopic35Schema_(false),'TOPIC_GENERATION',cneId,session,deadline,function(d){return cneTopic35Validate_(d,false);});
+      updateCNEAiProgress_(cneId,session,2,'Preparing standardized NCLEX prompt.');
+      var prompt=cneTopic37GenerationPrompt_(topic),schema=cneTopic35Schema_(false);
+      updateCNEAiProgress_(cneId,session,3,'NCLEX prompt prepared. Requesting Gemini.');
+      var g=cneTopic35Provider_(props,key,prompt,schema,'TOPIC_GENERATION',cneId,session,deadline,function(d){return cneTopic35Validate_(d,false);});
       if(!g.success)return fail(g);
       updateCNEAiProgress_(cneId,session,4,'Validating questions, options and distinct objectives.');
       var a=cneTopic35Validate_(g.data,false);if(!a.success)return fail(a);
@@ -12707,21 +12704,23 @@ function handleCNETopicGenerationStage_(params,session,cneId){
     if(job.lastErrorCode)cneAi39Audit_('AI_TOPIC_WORKFLOW_V2',session,{v:2,kind:'workflow',runId:session.aiAuditRunId,at:Date.now(),outcome:'RESUMED',promptVersion:'V2.0',avoidedCalls:2},'INFO');
     updateCNEAiProgress_(cneId,session,6,'Saving five AI-reviewed drafts.',{terminal:false,status:'RUNNING'});
     commitStarted=true;
-    var committed=handleCommitAiQuota({cneId:cneId,reservationToken:token,questions:items,expectedTopic:topic},session);
+    var committed=handleCommitAiQuota({cneId:cneId,reservationToken:token,questions:items,expectedTopic:topic},session,true);
     if(!committed||!committed.success){
       if(committed&&['TOPIC_CHANGED','DUPLICATE_QUESTION','INVALID_QUESTION_COUNT','CNE_CLOSED','QUESTIONS_LOCKED'].indexOf(committed.errorCode)>=0)commitStarted=false;
       return fail(committed||err('COMMIT_FAILED','Save requires reconciliation. Reload questions and quota.'));
     }
-    var saved=handleGetCNEQuestions({cneId:cneId},session);
+    var review=committed.review;
+    // Idempotent/recovered commits without a fresh receipt still use the existing authoritative read.
+    var saved=review?{success:true,data:review.questions}:handleGetCNEQuestions({cneId:cneId},session);
     if(!saved||!saved.success||!Array.isArray(saved.data))return fail(err('SAVED_READ_FAILED','Save completed; reload questions to reconcile.'));
-    var batch=saved.data.filter(function(q){return String(q.id||'').indexOf('q_ai_')===0&&items.some(function(d){return cneAiCanonicalQuestion_(d.question)===cneAiCanonicalQuestion_(q.question);});});
-    if(batch.length!==5)return fail(err('SAVED_READ_FAILED','Could not confirm all five saved drafts.'));
+    var batch=saved.data.filter(function(q){return String(q.id||'').indexOf('q_ai_')===0&&String(q.status||'ACTIVE').toUpperCase()==='ACTIVE'&&items.some(function(d){return cneAiCanonicalQuestion_(d.question)===cneAiCanonicalQuestion_(q.question);});});
+    if(batch.length!==5||new Set(batch.map(function(q){return q.id;})).size!==5)return fail(err('SAVED_READ_FAILED','Could not confirm all five saved drafts.'));
     var done=finishJob({state:'SAVED',phase:'SAVED',message:'Five AI-reviewed topic drafts saved; educator review required.'});
     if(!done.success)return fail(done);
     cneTopic37ClearPayload_(cneId,session);cneAiDeleteCompletedJob_(cneId,session,token);
-    updateCNEAiProgress_(cneId,session,7,'Five drafts ready for educator review.',{status:'COMPLETE',terminal:true});
+    updateCNEAiProgress_(cneId,session,7,'Five drafts saved and confirmed.',{status:'COMPLETE',terminal:true});
     cneAi39Workflow_(session,'SAVED');
-    return cneTopic37Result_(cneId,session,7,'DONE',batch,{6:{message:'Five AI-reviewed drafts saved.'},7:{message:'Five drafts ready for educator review.',status:'COMPLETE'}});
+    return cneTopic37Result_(cneId,session,7,'DONE',batch,{6:{message:'Five AI-reviewed drafts saved.'},7:{message:'Five drafts saved and confirmed.',status:'COMPLETE'}},review);
   }catch(e){return fail(err('AI_GENERATION_FAILED',commitStarted?'Save outcome requires reconciliation. Reload questions and quota.':'Topic generation could not complete. No questions were submitted for saving.'));}
 }
 
@@ -13571,6 +13570,10 @@ function handleGetCNEQuestions(params, session) {
   var sheet = getQuestionsSheet();
   var cols = getQuestionColIndexes(sheet);
   var data = cneQuestionRowsByCne_(sheet, cols.cneId, cneId).rows;
+  return cneQuestionReviewData_(cneId,data,cols,isLocked);
+}
+
+function cneQuestionReviewData_(cneId,data,cols,isLocked) {
   var questions = [];
   var finalizedCount = 0;
   var activeCount = 0;
