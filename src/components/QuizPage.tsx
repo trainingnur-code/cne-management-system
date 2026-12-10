@@ -1,4 +1,5 @@
 import { PageHeader } from './common/PageHeader';
+import {TimedToast,ToastLayer,TOAST_DURATION} from './common/TimedToast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Award, BookOpenCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Image as ImageIcon, Loader2, RefreshCw, Trophy, XCircle, HeartPulse, Hourglass, Lightbulb, Target, ShieldCheck, Medal, CalendarDays, History, ListOrdered, ListChecks, CircleDot } from 'lucide-react';
 import { ApiService } from '../services/api';
@@ -7,7 +8,7 @@ import {normalizeResponse, isValidResponse, isCorrectResponse, responseFormat} f
 import { QuizResponseInput } from './QuizResponseInput';
 import { QuizClinicalExplanation } from './QuizClinicalExplanation';
 import { useAccessibleDialog } from './common/useAccessibleDialog';
-import { formatCneDateDisplay } from '../utils';
+import { formatEventTimestampIST } from '../utils';
 
 type Page = 'home' | 'scored-setup' | 'practice-setup' | 'scored' | 'practice' | 'result';
 const SCORED_BATCH_SIZE = 10;
@@ -154,13 +155,6 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const insightDialogRef = useAccessibleDialog({isOpen:insightImageExpanded&&Boolean(insightImage),onRequestClose:()=>setInsightImageExpanded(false),initialFocus:'[data-quiz-insight-close]'});
   const leaveDialogRef = useAccessibleDialog({isOpen:confirmBack,onRequestClose:()=>setConfirmBack(false),canClose:!busy,initialFocus:'[data-quiz-stay]'});
   const cancelDialogRef = useAccessibleDialog({isOpen:Boolean(cancelTarget),onRequestClose:()=>{setCancelTarget(null);setCancelError('');},canClose:!busy,initialFocus:'[data-quiz-keep]'});
-
-  // Transient success feedback belongs in a bottom toast, not in the page layout.
-  useEffect(() => {
-    if (!notice) return;
-    const timeout = window.setTimeout(() => setNotice(''), 4500);
-    return () => window.clearTimeout(timeout);
-  }, [notice]);
 
   const practiceUnitCounts = useRef<Record<string,number>>({});
   const practiceFormatCounts = useRef<Record<string,number>>({});
@@ -521,7 +515,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     }catch(e){setError((e as Error).message||'Result unavailable.');}
     finally{setBusy(false);}
   };
-  const goHome=() => {practiceEpoch.current++;preparedPractice.current=null;setPage('home');setQuestion(null);setError('');setNotice('');setConfirmBack(false);void refreshHome(false).catch(e=>setError((e as Error).message));};
+  const goHome=() => {practiceEpoch.current++;preparedPractice.current=null;setPage('home');setQuestion(null);setError('');setConfirmBack(false);void refreshHome(false).catch(e=>setError((e as Error).message));};
   const resetHome=() => {
     if(busy)return;
     if(page==='scored' && Object.keys(batchAnswers).length>0){setConfirmBack(true);return;}
@@ -561,11 +555,11 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       </div>
     </section>}
     {error&&home&&<div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
-    {notice&&<div role="status" aria-live="polite" className="fixed bottom-5 right-4 z-[140] flex max-w-[min(23rem,calc(100vw-2rem))] items-start gap-2 rounded-xl border border-teal-200 bg-white px-4 py-3 text-sm font-medium text-slate-800 shadow-xl sm:bottom-6 sm:right-6">
+    {notice&&<ToastLayer><TimedToast key={notice} duration={TOAST_DURATION.success} onDismiss={()=>setNotice('')} className="flex items-start gap-2 rounded-xl border border-teal-200 bg-white px-4 py-3 text-sm font-medium text-slate-800 shadow-xl">
       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" aria-hidden="true"/>
-      <span className="flex-1">{notice}</span>
+      <span role="status" className="flex-1">{notice}</span>
       <button type="button" aria-label="Dismiss notification" onClick={()=>setNotice('')} className="rounded-md p-0.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"><XCircle className="h-4 w-4"/></button>
-    </div>}
+    </TimedToast></ToastLayer>}
     {page === 'home' && !coreReady && !homeLoading && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
       Unable to verify unfinished Quiz. <button type="button" className="font-bold underline" onClick={() => void refreshHome().catch(() => {})}>Retry</button>
     </div>}
@@ -615,7 +609,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
               {([{label:'Completed Tests',value:home.myProgress?.completedTests??0,Icon:Award},{label:'Questions Answered',value:home.myProgress?.questionsAnswered??0,Icon:ClipboardCheck},{label:'Overall Accuracy',value:`${(home.myProgress?.accuracy??0).toFixed(1)}%`,Icon:Target}]).map(stat=><div className="min-w-0 rounded-xl bg-slate-50 p-3" key={stat.label}><stat.Icon className="mb-2 h-4 w-4 text-teal-700"/><p className="text-lg font-extrabold text-slate-900 sm:text-2xl">{stat.value}</p><p className="text-[10px] font-medium leading-4 text-slate-500 sm:text-xs">{stat.label}</p></div>)}
             </div>
             <div className="mt-4 flex items-center justify-between gap-2"><h3 className="text-xs font-bold text-slate-700">Recent completed tests</h3><button type="button" className="text-xs font-bold text-teal-700 hover:underline" disabled={historyBusy||!(home.myProgress?.completedTests)} onClick={()=>showHistory?setShowHistory(false):void fetchHistory(0)}>{showHistory?'Hide history':'View history'}</button></div>
-            <div className="mt-2 space-y-2">{(showHistory?history:home.myProgress?.recent||[]).length?(showHistory?history:home.myProgress!.recent).map(r=><button type="button" key={r.attemptId} disabled={busy} onClick={()=>void openCompletedResult(r.attemptId)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-left text-xs hover:bg-slate-50 disabled:opacity-50"><span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-slate-400"/><span className="truncate">{r.completedAt?formatCneDateDisplay(r.completedAt): 'Completed test'} · {r.correct}/{r.total} correct</span></span><strong className="shrink-0 text-teal-800">{r.percentage.toFixed(1)}%</strong></button>):<p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Your completed scored quizzes will appear here.</p>}
+            <div className="mt-2 space-y-2">{(showHistory?history:home.myProgress?.recent||[]).length?(showHistory?history:home.myProgress!.recent).map(r=><button type="button" key={r.attemptId} disabled={busy} onClick={()=>void openCompletedResult(r.attemptId)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-left text-xs hover:bg-slate-50 disabled:opacity-50"><span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-slate-400"/><span className="truncate">{r.completedAt?formatEventTimestampIST(r.completedAt): 'Completed test'} · {r.correct}/{r.total} correct</span></span><strong className="shrink-0 text-teal-800">{r.percentage.toFixed(1)}%</strong></button>):<p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Your completed scored quizzes will appear here.</p>}
               {showHistory&&historyMore&&<button type="button" disabled={historyBusy} className="text-xs font-semibold text-teal-700" onClick={()=>void fetchHistory(history.length)}>{historyBusy?'Loading…':'Load more results'}</button>}
             </div></>}
           </div>

@@ -138,11 +138,11 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     setActiveActivity(kind);
   }, [verified, cneId, cne, canLifecycleNow, canOperateNow]);
 
-  const refreshCurrentCne = useCallback((statusChanged = false) => {
+  const refreshCurrentCne = useCallback((statusChanged = false,detailChanged=true) => {
     // Refresh ONLY this CNE and its Progress after Material/Question/QR/
     // Attendance changes. Re-fetch the month only after lifecycle changes.
     void reloadProgress(true);
-    void reloadDetails(true);
+    if(detailChanged)void reloadDetails(true);
     if (statusChanged) onCneUpdated?.();
   }, [reloadDetails, reloadProgress, onCneUpdated]);
 
@@ -222,19 +222,19 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     <Suspense fallback={<div role="status" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 text-white">Opening CNE activity…</div>}>
       {activeActivity === 'material' && <CNEReferenceModal
         cne={cne} isAuthorized={canOperateNow}
-        onClose={() => setActiveActivity(null)} onUpdated={refreshCurrentCne}
+        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false)}
         onNavigateToQuestions={() => launchNext('questions')}
       />}
       {activeActivity === 'questions' && <CNEQuestionsModal
         cne={cne} isAuthorized={canOperateNow}
-        onClose={() => setActiveActivity(null)} onUpdated={refreshCurrentCne}
+        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false)}
         onNavigateToMaterial={() => { if (canOperateNow) launchNext('material'); }}
         onNavigateToQR={() => { if (canOperateNow) launchNext('qr'); }}
       />}
       {activeActivity === 'qr' && <CNEQRModal
         cne={cne} isAuthorized={canOperateNow}
-        onClose={() => { setActiveActivity(null); refreshCurrentCne(); }}
-        onSaveSuccess={() => { setActiveActivity(null); refreshCurrentCne(); }}
+        onClose={() => { setActiveActivity(null); refreshCurrentCne(false,false); }}
+        onSaveSuccess={() => { setActiveActivity(null); refreshCurrentCne(false,false); }}
         onOpenPostTest={(token) => {
           if (!canOperateNow) return;
           launchNext('postTest', token);

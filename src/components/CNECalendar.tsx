@@ -92,6 +92,8 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   // change currentDate; they never call Apps Script again.
   const loadEvents = useCallback(async (forceFresh = false) => {
     const generation = ++requestGeneration.current;
+    const cached=!forceFresh?ApiService.peekSessionResponse<{records:CNERecord[];total:number}>('getCNEScheduleAll'):null;
+    if(cached?.success&&cached.data){setCneRecords(cached.data.records);setRetrievedAt(responseRetrievedAt(cached));setHasLoaded(true);setLoadError(null);setLoading(false);return;}
     setLoading(true);
     setLoadError(null);
     try {
@@ -146,11 +148,8 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
 
   const handleViewFullDetails = () => {
     if (!selectedEvent?.raw?.cneId) return;
-    // Leaving the main month view disposes of the complete Calendar dataset.
-    // Details keep only their currently selected record for authorization recheck.
+    // Preserve the parent dataset while the detail workspace is open.
     requestGeneration.current += 1;
-    setCneRecords([]);setRetrievedAt(null);
-    setHasLoaded(false);
     setFullDetailsCne(selectedEvent.raw as CNERecord);
     setSelectedEvent(null);
   };

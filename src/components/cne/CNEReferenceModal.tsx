@@ -22,7 +22,7 @@ import {
 import { CNERecord, CNELearningResourceMetadata } from '../../types';
 import { ApiService } from '../../services/api';
 import { useToast } from '../Toast';
-import { formatCneDateTimeDisplay } from '../../utils';
+import { formatEventTimestampIST } from '../../utils';
 
 interface CNEReferenceModalProps {
   cne: CNERecord;
@@ -42,11 +42,12 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
   const cneId = cne.cneId || '';
   const normalizedStatus = String(cne.status || '').trim().toLowerCase();
   const isClosed = normalizedStatus === 'completed' || normalizedStatus === 'finalized' || normalizedStatus === 'finalised' || normalizedStatus === 'canceled' || normalizedStatus === 'cancelled';
-  const canModify = isAuthorized && !isClosed;
+  const canModifyRecord = isAuthorized && !isClosed;
 
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const canModify = canModifyRecord && !loadError;
   const [uploadStep, setUploadStep] = useState<'idle'|'uploading'|'done'|'failed'>('idle');
   const [uploadStepError, setUploadStepError] = useState('');
   const savingRef = useRef(false);
@@ -94,29 +95,22 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
     setLoading(true);
     setLoadError(null);
     try {
-      const [refRes, resourceRes] = await Promise.all([
-        ApiService.getReferenceMaterial(cneId),
-        ApiService.getLearningResource(cneId)
-      ]);
-
+      // One cached response contains both notes and file metadata.
+      const refRes = await ApiService.getReferenceMaterial(cneId);
       if (requestId !== loadRequestRef.current) return;
-
-      if (refRes.success && refRes.data) {
-        let content = refRes.data.unifiedContent || refRes.data.referenceText || '';
-        setUnifiedContent(content);
-        savedNotes.current=content;
-        setUpdatedAt(refRes.data.updatedAt);
-      } else {
-        setUnifiedContent('');
-        savedNotes.current='';
+      if (!refRes.success || !refRes.data) {
+        setLoadError(refRes.message || 'Unable to retrieve CNE learning material.');
+        return;
       }
-
-      if (resourceRes.success && resourceRes.data && (resourceRes.data.hasFile || resourceRes.data.driveFileId)) {
-        const resource = resourceRes.data;
-        setExistingResource(resource);
-      } else {
-        setExistingResource(null);
-          }
+      const data=refRes.data;
+      const content = data.unifiedContent || data.referenceText || '';
+      setUnifiedContent(content);
+      savedNotes.current=content;
+      setUpdatedAt(data.updatedAt);
+      setExistingResource(data.hasFile || data.driveFileId ? {
+        ...data, driveFileId:data.driveFileId || '', fileName:data.fileName || '',
+        fileType:data.fileType || '',fileSize:data.fileSize || 0,hasFile:Boolean(data.driveFileId)
+      } : null);
     } catch (e: any) {
       if (requestId !== loadRequestRef.current) return;
       console.warn('Failed to load reference material or learning resource:', e);
@@ -236,6 +230,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
     setUploadStep(selectedFile ? 'uploading' : 'idle');
 
     try {
+      let uploadedNotes: string|undefined;
       // 1. Upload newly selected file if provided
       if (selectedFile) {
         const base64Data = await fileToBase64(selectedFile);
@@ -254,6 +249,8 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
           return false;
         }
 
+        uploadedNotes=uploadRes.data?.material?.referenceText;
+        if(uploadedNotes===unifiedContent.trim())savedNotes.current=unifiedContent;
         setExistingResource(uploadRes.data || null);
         setSelectedFile(null);
         setUploadStep('done');
@@ -261,7 +258,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
       }
 
       // 2. Save unified textual content if entered
-      if (hasAnyText) {
+      if (hasAnyText && uploadedNotes!==unifiedContent.trim()) {
         const textRes = await ApiService.saveReferenceMaterial({
           cneId: cneId,
           unifiedContent: unifiedContent.trim(),
@@ -519,7 +516,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                       className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-[13px] leading-relaxed text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100 disabled:opacity-50"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                      <span>{updatedAt ? `Last saved: ${formatCneDateTimeDisplay(updatedAt)}` : 'Optional learning material'}</span>
+                      <span>{updatedAt ? `Last saved: ${formatEventTimestampIST(updatedAt)}` : 'Optional learning material'}</span>
                       <span>{wordCount} words · {charCount} characters</span>
                     </div>
                     {canModify && (
@@ -551,7 +548,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                       <p className="break-all text-[13px] font-semibold leading-snug text-slate-900">{existingResource.fileName}</p>
                       <p className="mt-1 text-xs text-slate-600 sm:text-[13px]">
                         {formatFileSize(existingResource.fileSize)}
-                        {existingResource.updatedAt && <> · {formatCneDateTimeDisplay(existingResource.updatedAt)}</>}
+                        {existingResource.updatedAt && <> · {formatEventTimestampIST(existingResource.updatedAt)}</>}
                       </p>
                     </div>
                     <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold border-teal-200 bg-teal-50 text-teal-800`}>Uploaded</span>

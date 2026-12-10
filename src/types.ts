@@ -52,54 +52,6 @@ export interface DeletedCNEArchiveDetails {
 }
 
 /** Admin-only CNE Attendance Analysis; no new Google Sheet columns. */
-export interface CNEAttendanceSession {
-  cneId: string;
-  topic: string;
-  cneType: string;
-  area: string;
-  fromDate: string;
-  status: 'Scheduled' | 'Completed';
-  modeOfTeaching: string;
-  resourcePersons: string;
-  resourcePersonNames?: string;
-}
-export interface CNEAttendanceSessionsResult {
-  records: CNEAttendanceSession[];
-  total: number;
-  truncated: boolean;
-  maxSelectable: number;
-  page?: number; pageSize?: number; hasMore?: boolean;
-}
-export interface CNEAttendanceDetail {
-  cneId: string;
-  attended: boolean;
-  attendanceSource?: string;
-  postTestCompleted?: boolean;
-}
-export interface CNEAttendancePerson {
-  key: string;
-  employeeId: string;
-  name: string;
-  participantType: string;
-  verifiedIdentity: boolean;
-  attendedCount: number;
-  percentage: number;
-  postTestCompletedCount: number;
-  attendanceSources: string[];
-  details: CNEAttendanceDetail[];
-}
-export interface CNEAttendanceAnalysisResult {
-  selectedSessions: CNEAttendanceSession[];
-  selectedCount: number;
-  summary: { uniqueParticipants: number; attendanceVisits: number; attendedAll: number; postTestCompletions: number };
-  frequency: Array<{ attendedCount: number; participants: number }>;
-  people: CNEAttendancePerson[];
-  total: number;
-  page: number;
-  pageSize: number;
-  hasMore: boolean;
-}
-
 export interface NewsEventItem {
   id: string;
   title: string;
@@ -509,8 +461,13 @@ export interface PostTestSubmissionResult {
   passed: boolean;
   status: string;
   submittedAt: string;
+  recovered?: boolean;
+  attendanceConfirmed?: boolean;
   review: {
     questionId: string;
+    options?: Record<'A'|'B'|'C'|'D', string>;
+    questionType?: 'TEXT'|'IMAGE';
+    imageFileId?: string;
     question: string;
     userAnswer: string;
     correctAnswer: string;

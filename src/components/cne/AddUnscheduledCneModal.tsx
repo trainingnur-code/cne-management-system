@@ -1,3 +1,4 @@
+import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
 import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSelect, CneSpinner, CneStatusBadge } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
@@ -43,7 +44,9 @@ interface AddUnscheduledCneModalProps {
   wardError: string;
   onRetryWards: () => void;
   teachingModes: string[];
+  teachingError?:string;teachingLoading?:boolean;onRetryTeaching?:()=>void;
   kayakalpModules: KayakalpModule[];
+  kayakalpError?:string;kayakalpLoading?:boolean;onRetryKayakalp?:()=>void;
   officersList: Employee[];
   user: SessionUser | null;
 }
@@ -57,8 +60,8 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   wardLoading,
   wardError,
   onRetryWards,
-  teachingModes,
-  kayakalpModules,
+  teachingModes, teachingError="", teachingLoading=false,onRetryTeaching,
+  kayakalpModules,kayakalpError="",kayakalpLoading=false,onRetryKayakalp,
   officersList,
   user
 }) => {
@@ -115,13 +118,15 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
 
     if (officersList && officersList.length > 0) {
       setInternalOfficers(officersList);
+      setResourcePersonsError('');
       setIsOfficersLoading(false);
       return;
     }
 
     const cached = getCachedOfficers();
-    if (cached && cached.length > 0) {
+    if (cached !== null) {
       setInternalOfficers(cached);
+      setResourcePersonsError('');
       setIsOfficersLoading(false);
       return;
     }
@@ -131,7 +136,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
     loadOfficersSingleFlight()
       .then((offs) => {
         if (requestId !== officerLoadRequestRef.current) return;
-        if (!offs.length) throw new Error('Resource Person roster is empty.');
+
         setInternalOfficers(offs);
         setResourcePersonsError('');
       })
@@ -157,12 +162,12 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
     if (isOfficersLoading) return;
     const requestId = ++officerLoadRequestRef.current;
     setIsOfficersLoading(true);
-    setResourcePersonsError('');
+    
     try {
       const officers = await loadOfficersSingleFlight(true);
       if (requestId !== officerLoadRequestRef.current) return;
-      if (!officers.length) throw new Error('Resource Person roster is empty.');
-      setInternalOfficers(officers);
+
+      setInternalOfficers(officers);setResourcePersonsError('');
     } catch (err: any) {
       if (requestId === officerLoadRequestRef.current) setResourcePersonsError(err?.message || 'Resource Person roster unavailable.');
     } finally {
@@ -173,10 +178,11 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   // Do not auto-pick the first Teaching Mode. A new unscheduled CNE requires an explicit choice.
   useEffect(() => {
     if (!isOpen || !modeOfTeaching) return;
+    if(teachingLoading||teachingError)return;
     if (!teachingModes.some((name) => name.toLowerCase() === modeOfTeaching.toLowerCase())) {
       setModeOfTeaching('');
     }
-  }, [isOpen, teachingModes, modeOfTeaching]);
+  }, [isOpen, teachingModes, modeOfTeaching,teachingLoading,teachingError]);
 
   if (!isOpen) return null;
 
@@ -190,8 +196,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
         String(o?.employeeId || '').toLowerCase().includes(q) ||
         String(o?.designation || '').toLowerCase().includes(q)
       );
-    })
-    .slice(0, 8);
+    });
 
   // Filtered Officers for Staff Participants
   const filteredStaffOfficers = internalOfficers
@@ -203,12 +208,11 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
         String(o?.employeeId || '').toLowerCase().includes(q) ||
         String(o?.designation || '').toLowerCase().includes(q)
       );
-    })
-    .slice(0, 10);
+    });
 
   const toggleRp = (empId: string) => {
     setSelectedRpEmpIds((prev) =>
-      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+      prev.some(id=>employeeKey(id)===employeeKey(empId)) ? prev.filter((id) => employeeKey(id)!==employeeKey(empId)) : [...prev, empId]
     );
   };
 
@@ -229,7 +233,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
 
   const toggleStaff = (empId: string) => {
     setSelectedStaffIds((prev) =>
-      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+      prev.some(id=>employeeKey(id)===employeeKey(empId)) ? prev.filter((id) => employeeKey(id)!==employeeKey(empId)) : [...prev, empId]
     );
   };
 
@@ -488,7 +492,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                 {/* Mode of Teaching */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                    Mode of Teaching <span className="text-red-600">*</span>
+                    Mode of Teaching <span className="text-red-600">*</span> <DropdownRetry error={teachingError} loading={teachingLoading} onRetry={onRetryTeaching} label="Teaching modes"/>
                   </label>
                   <CneSelect
                     required
@@ -505,7 +509,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   </CneSelect>
                 </div>
 
-                <KayakalpModuleField id="unscheduled-kayakalp" modules={kayakalpModules}
+                <KayakalpModuleField id="unscheduled-kayakalp" modules={kayakalpModules} error={kayakalpError} loading={kayakalpLoading} onRetry={onRetryKayakalp}
                   value={kayakalpModule} onChange={setKayakalpModule}
                   disabled={isSubmitting} />
 
@@ -623,16 +627,16 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   />
 
                   {/* Filtered suggestions list */}
-                  <div className="max-h-28 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100">
+                  <div className="min-w-0 border border-slate-200 rounded-lg bg-white">
                     {isOfficersLoading ? (
                       <div className="p-3 text-center text-slate-500 flex items-center justify-center gap-2"><CneSpinner className="w-3.5 h-3.5 animate-spin" />Loading Resource Persons...</div>
-                    ) : resourcePersonsError ? (
+                    ) : resourcePersonsError && internalOfficers.length===0 ? (
                       <span className="p-2 text-xs text-slate-500">Internal faculty unavailable; external entry remains available.</span>
                     ) : filteredRpOfficers.length === 0 ? (
                       <div className="p-3 text-center text-slate-400">No staff found</div>
                     ) : (
-                      filteredRpOfficers.map((o, idx) => {
-                        const isSelected = selectedRpEmpIds.includes(o.employeeId);
+                      <VirtualEmployeeList items={filteredRpOfficers} query={rpSearchQuery} renderRow={(o, idx) => {
+                        const isSelected = selectedRpEmpIds.some(id=>employeeKey(id)===employeeKey(o.employeeId));
                         return (
                           <label
                             key={`unsched-rp-off-${o.employeeId || idx}-${idx}`}
@@ -642,10 +646,10 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                           >
                             <input type="checkbox" checked={isSelected} onChange={() => toggleRp(o.employeeId)}
                               className="rounded accent-indigo-600" />
-                            <span>{o.name} <span className="text-slate-400 text-[11px]">({o.employeeId})</span></span>
+                            <EmployeeLabel employee={o}/>
                           </label>
                         );
-                      })
+                      }}/>
                     )}
                   </div>
 
@@ -742,15 +746,16 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
 
+                <DropdownRetry error={resourcePersonsError} loading={isOfficersLoading} onRetry={()=>{void retryResourcePersons();}} label="Staff directory"/>
                 {/* Filtered staff suggestions */}
-                <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100">
+                <div className="min-w-0 border border-slate-200 rounded-lg bg-white">
                   {isOfficersLoading ? (
                     <div className="p-3 text-center text-slate-400">Loading roster...</div>
                   ) : filteredStaffOfficers.length === 0 ? (
                     <div className="p-3 text-center text-slate-400">No staff found</div>
                   ) : (
-                    filteredStaffOfficers.map((o, idx) => {
-                      const isSelected = selectedStaffIds.includes(o.employeeId);
+                    <VirtualEmployeeList items={filteredStaffOfficers} query={staffSearchQuery} renderRow={(o, idx) => {
+                      const isSelected = selectedStaffIds.some(id=>employeeKey(id)===employeeKey(o.employeeId));
                       return (
                         <button
                           key={`unsched-staff-off-${o.employeeId || idx}-${idx}`}
@@ -760,11 +765,11 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                             isSelected ? 'bg-emerald-50 text-emerald-900 font-bold' : 'hover:bg-slate-50 text-slate-800'
                           }`}
                         >
-                          <span>{o.name} <span className="text-slate-400 text-[11px]">({o.employeeId})</span></span>
+                          <EmployeeLabel employee={o}/>
                           {isSelected ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <Plus className="w-3.5 h-3.5 text-slate-400" />}
                         </button>
                       );
-                    })
+                    }}/>
                   )}
                 </div>
 

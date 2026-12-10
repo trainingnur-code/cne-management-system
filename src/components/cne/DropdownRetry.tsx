@@ -8,10 +8,11 @@ export const DropdownRetry: React.FC<{
   onRetry?: () => void;
   label: string;
 }> = ({ error, loading, onRetry, label }) => {
-  if (!error || loading || !onRetry) return null;
+  if (!error || !onRetry) return null;
+  if (loading) return <span role="status" className="inline-flex items-center gap-1 text-xs text-slate-600"><RefreshCw className="h-3.5 w-3.5 animate-spin"/>Retrying…</span>;
   return (
     <span role="alert" title={error} className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-800">
-      <span>Unable to load. Click refresh to retry.</span>
+      <span className="sr-only">Unable to load. Click refresh to retry.</span>
       <button
         type="button"
         onClick={onRetry}

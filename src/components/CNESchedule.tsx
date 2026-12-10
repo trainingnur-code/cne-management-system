@@ -1,3 +1,5 @@
+import { useDropdownMaster } from './cne/useDropdownMaster';
+import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './cne/VirtualEmployeeList';
 import { WorkspacePage, WorkspaceOverlay, requestWorkspaceBack } from './common/WorkspacePage';
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneEmptyState, CneInput, CneModalShell, CnePagination, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
@@ -129,8 +131,6 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   const [isWardMasterLoading, setIsWardMasterLoading] = useState(false);
   const [wardMasterError, setWardMasterError] = useState('');
   const wardMasterRequestRef = useRef(0);
-  const [teachingModes, setTeachingModes] = useState<TeachingMode[]>([]);
-  const [kayakalpModules, setKayakalpModules] = useState<KayakalpModule[]>([]);
   const [officersList, setOfficersList] = useState<any[]>(() => getCachedOfficers() || []);
   const [isResourcePersonsLoading, setIsResourcePersonsLoading] = useState(false);
   const [resourcePersonsError, setResourcePersonsError] = useState('');
@@ -205,58 +205,40 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   const canScheduleCne = isAdmin || isAreaIncharge;
   const canEditKayakalp = editCneType !== 'WARD_LEVEL' || (isAdmin && isCneCompleted(editingCne));
 
-  // Load both authoritative Sheets-backed masters as one dropdown readiness check.
-  // A failed fetch cannot be mistaken for an empty but successfully loaded list.
+  // Both masters gate ward selection. Retry only failed members of the readiness group.
+  const wardFailures=useRef({areas:false,counts:false}),wardPending=useRef(false);
   const loadWardMasters = useCallback(async (forceFresh = false) => {
-    const requestId = ++wardMasterRequestRef.current;
-    setIsWardMasterLoading(true);
-    setWardMasterError('');
+    if(forceFresh&&wardPending.current)return;
+    const requestId = ++wardMasterRequestRef.current;wardPending.current=true;
+    setIsWardMasterLoading(true);if(!forceFresh)setWardMasterError('');
+    const retrieveAreas=!forceFresh||wardFailures.current.areas;
+    const retrieveCounts=!forceFresh||wardFailures.current.counts;
     try {
-      const [areas, counts] = await Promise.all([ApiService.getAreas(forceFresh), ApiService.getWardStaffCounts(forceFresh)]);
-      if (requestId !== wardMasterRequestRef.current) return;
-      const active = areas.success && Array.isArray(areas.data)
-        ? Array.from(new Set(areas.data.filter(a => a.status === 'ACTIVE').map(a => String(a.name || '').trim()).filter(Boolean)))
-        : [];
-      if (!areas.success || !active.length || !counts.success || !counts.data || !Object.keys(counts.data).length) {
-        // Preserve the previously selected ward and staff-count data on a transient failure.
-        setWardMasterError(!areas.success || !active.length
-          ? (areas.message || 'Could not load active wards from the Area Google Sheet.')
-          : (counts.message || 'Could not load ward staff counts from Google Sheets.'));
-        return;
-      }
-      setAreasList(active);
-      setWardStaffCounts(Object.fromEntries(Object.entries(counts.data).map(([name, count]) => [name.trim().toUpperCase(), count])));
+      const [areas,counts]=await Promise.allSettled([retrieveAreas?ApiService.getAreas(forceFresh):Promise.resolve(null),retrieveCounts?ApiService.getWardStaffCounts(forceFresh):Promise.resolve(null)]);
+      if(requestId!==wardMasterRequestRef.current)return;
+      const failures={...wardFailures.current};
+      if(retrieveAreas){const res=areas.status==='fulfilled'?areas.value:null;failures.areas=!(res?.success&&Array.isArray(res.data));if(!failures.areas&&res?.data)setAreasList(Array.from(new Set(res.data.filter(a=>a.status==='ACTIVE').map(a=>String(a.name||'').trim()).filter(Boolean))));}
+      if(retrieveCounts){const res=counts.status==='fulfilled'?counts.value:null;failures.counts=!(res?.success&&res.data&&typeof res.data==='object');if(!failures.counts&&res?.data)setWardStaffCounts(Object.fromEntries(Object.entries(res.data).map(([name,count])=>[name.trim().toUpperCase(),count])));}
+      wardFailures.current=failures;
+      // Preserve the previously selected ward and staff-count data on a transient failure.
+      setWardMasterError([failures.areas?'Could not load wards.':'',failures.counts?'Could not load ward staff counts.':''].filter(Boolean).join(' '));
       setWardCountError('');
-    } catch (err: any) {
-      if (requestId !== wardMasterRequestRef.current) return;
-      // Do not erase last successful masters or selected wards when refresh fails.
-      setWardMasterError(err?.message || 'Could not load wards and staff counts.');
-    } finally {
-      if (requestId === wardMasterRequestRef.current) setIsWardMasterLoading(false);
-    }
+    } finally {if(requestId===wardMasterRequestRef.current){wardPending.current=false;setIsWardMasterLoading(false);}}
   }, []);
 
   useEffect(() => {
     if (!canScheduleCne || !(isAddClassOpen || isDeptScheduleOpen || isUnscheduledOpen || editingCne)) return;
     void loadWardMasters();
-    return () => { wardMasterRequestRef.current += 1; };
+    return () => { wardMasterRequestRef.current += 1;wardPending.current=false; };
   }, [canScheduleCne, isAddClassOpen, isDeptScheduleOpen, isUnscheduledOpen, editingCne?.cneId, user?.token, loadWardMasters]);
 
-  // Load Teaching Mode master only when a CNE creation/editing form is opened.
-  // Merely visiting the Schedule list requires no other master-sheet request.
-  useEffect(() => {
-    if (!canScheduleCne || !(isAddClassOpen || isDeptScheduleOpen || isUnscheduledOpen || editingCne)) return;
-    let active = true;
-    void ApiService.getKayakalpModules().then((res) => {
-      if (active && res.success && Array.isArray(res.data)) setKayakalpModules(res.data);
-    }).catch((err) => { if (active) console.warn('Kayakalp modules unavailable:', err); });
-    void ApiService.getTeachingModes().then((res) => {
-      if (active && res.success && Array.isArray(res.data)) {
-        setTeachingModes([...res.data].sort((a,b) => a.name.localeCompare(b.name,undefined,{sensitivity:'base'})));
-      }
-    }).catch((err) => { if (active) console.warn('CNE Teaching Modes unavailable:', err); });
-    return () => { active = false; };
-  }, [canScheduleCne, isAddClassOpen, isDeptScheduleOpen, isUnscheduledOpen, editingCne?.cneId, user?.token]);
+  // Load only while an authorized scheduling form is open; retry one master independently.
+  const mastersEnabled=Boolean(canScheduleCne && (isAddClassOpen || isDeptScheduleOpen || isUnscheduledOpen || editingCne));
+  const masterScope=JSON.stringify([user?.employeeId,user?.token,user?.role]);
+  const masterTrigger=JSON.stringify([isAddClassOpen,isDeptScheduleOpen,isUnscheduledOpen,editingCne?.cneId]);
+  const teachingMaster=useDropdownMaster<TeachingMode>(mastersEnabled,masterScope,ApiService.getTeachingModes.bind(ApiService),items=>[...items].sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})),masterTrigger);
+  const kayakalpMaster=useDropdownMaster<KayakalpModule>(mastersEnabled,masterScope,ApiService.getKayakalpModules.bind(ApiService),undefined,masterTrigger);
+  const teachingModes=teachingMaster.items,kayakalpModules=kayakalpMaster.items;
 
   const dataRequestRef = useRef(0);
   const activityRequestRef = useRef(0);
@@ -336,7 +318,6 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     setWardStaffCounts({});
     setWardMasterError('');
     setResourcePersonsError('');
-    setTeachingModes([]);
     setOfficersList(getCachedOfficers() || []);
     setSelectedDetailCne(null);
     setActiveReferenceCne(null);
@@ -362,9 +343,11 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     const requestId = ++activityRequestRef.current;
     const requestSession = sessionKeyRef.current;
     const isCurrent = () => requestId === activityRequestRef.current && requestSession === sessionKeyRef.current && cneId === selectedCneIdRef.current;
+    const cached=!forceFresh?ApiService.peekSessionResponse<CNEActivityProgress>('getCNEActivityProgress',{cneId}):null;
+    if(cached?.success&&cached.data){setActivityProgress(cached.data);setActivityError(null);setIsActivityLoading(false);return;}
     setIsActivityLoading(true);
     setActivityError(null);
-    setActivityProgress(null);
+    setActivityProgress(previous=>previous?.cneId===cneId?previous:null);
 
     ApiService.getCNEActivityProgress(cneId, forceFresh)
       .then((res) => {
@@ -426,7 +409,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   }, [selectedDetailCne?.cneId, fetchActivityProgress]);
 
   // A CNE details/progress/material/action dialog is a separate working view.
-  // Discard the main-list dataset on entry and reload from Sheets on return.
+  // Retain the parent list during activity navigation; cache policy determines refresh.
   const isScheduleMainPage = !(
     deepLinkPending || selectedDetailCne || activeReferenceCne || activeQuestionsCne || activeQRCne ||
     activeParticipantsCne || activeFinalizeCne || activePostTest || editingCne ||
@@ -438,6 +421,8 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     const requestId = ++dataRequestRef.current;
     const requestSession = sessionKey;
     const isCurrent = () => requestId === dataRequestRef.current && requestSession === sessionKeyRef.current;
+    const cached=!forceFresh?ApiService.peekSessionResponse<{records:CNERecord[];total:number}>('getCNEScheduleAll'):null;
+    if(cached?.success&&cached.data){setClasses(cached.data.records);setRetrievedAt(responseRetrievedAt(cached));setLoadError('');setLoading(false);return cached.data.records;}
     setLoading(true);
     setLoadError('');
 
@@ -468,8 +453,6 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     if (!user?.employeeId) return;
     if (!isScheduleMainPage) {
       dataRequestRef.current += 1; // Ignore any late response from the previous list.
-      setClasses([]);setRetrievedAt(null);
-      setLoadError('');
       setLoading(false);
       return;
     }
@@ -481,24 +464,24 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   // New CNEs must never silently select a Teaching Mode, including after masters refresh.
   // If a previously chosen mode becomes inactive, clear it and require a fresh choice.
   useEffect(() => {
-    if (newMode && !activeTeachingModeNames.some((name) => name.toLowerCase() === newMode.toLowerCase())) {
+    if (!teachingMaster.loading && !teachingMaster.error && teachingModes.length && newMode && !activeTeachingModeNames.some((name) => name.toLowerCase() === newMode.toLowerCase())) {
       setNewMode('');
     }
-  }, [activeTeachingModeNames, newMode]);
+  }, [activeTeachingModeNames, newMode,teachingMaster.loading,teachingMaster.error,teachingModes.length]);
 
   const reloadResourcePersons = useCallback(async () => {
-    setResourcePersonsError('');
+    if(isResourcePersonsLoading)return;
     setIsResourcePersonsLoading(true);
     try {
       const officers = await loadOfficersSingleFlight(true);
-      if (!officers.length) throw new Error('No Resource Persons returned by the Officers Google Sheet.');
-      setOfficersList(officers);
+
+      setOfficersList(officers);setResourcePersonsError('');
     } catch (err: any) {
       setResourcePersonsError(err?.message || 'Resource Person list failed to load.');
     } finally {
       setIsResourcePersonsLoading(false);
     }
-  }, []);
+  }, [isResourcePersonsLoading]);
 
   useEffect(() => {
     if (!canScheduleCne || !(isAddClassOpen || editingCne) || officersList.length) return;
@@ -508,7 +491,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     void loadOfficersSingleFlight()
       .then(officers => {
         if (cancelled) return;
-        if (!officers.length) throw new Error('Resource Person list is empty.');
+
         setOfficersList(officers);
       })
       .catch((err: any) => { if (!cancelled) setResourcePersonsError(err?.message || 'Resource Person list failed to load.'); })
@@ -516,7 +499,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     return () => { cancelled = true; };
   }, [canScheduleCne, isAddClassOpen, editingCne?.cneId, officersList.length, sessionKey]);
 
-  const handleChildModalUpdated = async (targetCneId?: string) => {
+  const handleChildModalUpdated = async (targetCneId?: string, detailChanged=true) => {
     const cneId = targetCneId || selectedDetailCne?.cneId;
     if (cneId && selectedCneIdRef.current === cneId) {
       // Immediately refresh activity progress so checks, readiness counter & progress bar update
@@ -524,7 +507,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     }
     // Detail stays fresh independently; never recreate the main-list dataset
     // while CNE Details, Progress, Material or other nested actions are open.
-    if (!cneId) return;
+    if (!cneId||!detailChanged) return;
     try {
       const response = await ApiService.getCNEScheduleById(cneId,true);
       if (response.success && response.data) {
@@ -550,16 +533,16 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
   const toggleRpSelection = (empId: string) => {
     setSelectedRpEmpIds((prev) =>
-      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+      prev.some(id=>employeeKey(id)===employeeKey(empId)) ? prev.filter((id) => employeeKey(id)!==employeeKey(empId)) : [...prev, empId]
     );
   };
 
   const filteredRpOfficers = officersList.filter((o) => {
     if (!rpSearchQuery.trim()) return true;
-    const q = rpSearchQuery.toLowerCase();
+    const q = rpSearchQuery.trim().toLowerCase();
     return (
-      o.name.toLowerCase().includes(q) ||
-      o.employeeId.toLowerCase().includes(q) ||
+      String(o.name || '').toLowerCase().includes(q) ||
+      String(o.employeeId || '').toLowerCase().includes(q) ||
       (o.designation || '').toLowerCase().includes(q)
     );
   });
@@ -949,7 +932,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
       if (res.success) {
         success('CNE details corrected successfully. Its ID, status and linked records are preserved.', 'CNE Updated');
-        const updatedRecord: CNERecord = {
+        const updatedRecord: CNERecord = res.data?.record || {
           ...editingCne,
           cneId: targetCneId,
           topic: editTopic.trim(),
@@ -968,8 +951,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           description: editDescription.trim(),
           adminRemarks: editAdminRemarks.trim()
         };
-        // The parent list was discarded when the Edit dialog opened.
-        // Returning to the main page will request the authoritative dataset.
+        // Use committed record when returned; otherwise retain the established fallback.
             if (selectedDetailCne?.cneId === targetCneId) {
           setSelectedDetailCne(updatedRecord);
         }
@@ -1087,7 +1069,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       // Reflect the committed archive immediately, then reconcile with the
       // authoritative Schedule endpoint (forceFresh bypasses the read cache).
       setClasses(previous => previous.filter(row => row.cneId !== targetId));
-      void loadData(true);
+      void loadData();
       } catch (e: any) {
       error(e?.message || 'Failed to delete CNE.');
     } finally {
@@ -1512,7 +1494,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                        Mode of Teaching <span className="text-red-600">*</span>
+                        Mode of Teaching <span className="text-red-600">*</span> <DropdownRetry error={teachingMaster.error} loading={teachingMaster.loading} onRetry={teachingMaster.retry} label="Teaching modes"/>
                       </label>
                       <CneSelect
                         required
@@ -1529,7 +1511,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       </CneSelect>
                     </div>
 
-                    <KayakalpModuleField id="central-kayakalp" modules={kayakalpModules}
+                    <KayakalpModuleField id="central-kayakalp" modules={kayakalpModules} error={kayakalpMaster.error} loading={kayakalpMaster.loading} onRetry={kayakalpMaster.retry}
                       value={newKayakalpName} onChange={setNewKayakalpName}
                       disabled={isSubmitting} />
 
@@ -1651,19 +1633,19 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       </div>
 
                       {/* Officers Dropdown / Selection List */}
-                      <div className="max-h-28 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100 flex-1">
+                      <div className="min-w-0 border border-slate-200 rounded-lg bg-white flex-1">
                         {isResourcePersonsLoading ? (
                           <div className="p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
                             <CneSpinner className="w-3.5 h-3.5 text-teal-600 animate-spin" />
                             <span>Loading Resource Persons...</span>
                           </div>
-                        ) : resourcePersonsError ? (
+                        ) : resourcePersonsError && officersList.length===0 ? (
                           <span className="p-2 text-xs text-slate-500">Internal faculty unavailable; external entry remains available.</span>
                         ) : filteredRpOfficers.length === 0 ? (
                           <div className="p-2 text-center text-xs text-slate-400">No officers found</div>
                         ) : (
-                          filteredRpOfficers.slice(0, 10).map((officer, idx) => {
-                            const isSelected = selectedRpEmpIds.includes(officer.employeeId);
+                          <VirtualEmployeeList items={filteredRpOfficers} query={rpSearchQuery} renderRow={(officer, idx) => {
+                            const isSelected = selectedRpEmpIds.some(id=>employeeKey(id)===employeeKey(officer.employeeId));
                             return (
                               <label
                                 key={`rp-off-${officer.employeeId || idx}-${idx}`}
@@ -1674,10 +1656,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                                 <input type="checkbox" checked={isSelected}
                                   onChange={() => toggleRpSelection(officer.employeeId)}
                                   className="rounded accent-emerald-600" />
-                                <span className="truncate">{officer.name} ({officer.employeeId})</span>
+                                <EmployeeLabel employee={officer}/>
                               </label>
                             );
-                          })
+                          }}/>
                         )}
                       </div>
                     </div>
@@ -1967,7 +1949,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                        Mode of Teaching <span className="text-red-600">*</span>
+                        Mode of Teaching <span className="text-red-600">*</span> <DropdownRetry error={teachingMaster.error} loading={teachingMaster.loading} onRetry={teachingMaster.retry} label="Teaching modes"/>
                       </label>
                       <CneSelect
                         required
@@ -1986,7 +1968,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                       </CneSelect>
                     </div>
                     {canEditKayakalp && (
-                      <KayakalpModuleField id="edit-kayakalp" modules={kayakalpModules}
+                      <KayakalpModuleField id="edit-kayakalp" modules={kayakalpModules} error={kayakalpMaster.error} loading={kayakalpMaster.loading} onRetry={kayakalpMaster.retry}
                         value={editKayakalpName} onChange={setEditKayakalpName}
                         disabled={isEditSubmitting} />
                     )}
@@ -2038,18 +2020,18 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                           </div>
                         </div>
                       )}
-                      <div className="max-h-28 overflow-y-auto space-y-1 bg-white border border-slate-200 rounded-lg p-2 flex-1">
+                      <div className="min-w-0 bg-white border border-slate-200 rounded-lg p-2 flex-1">
                         {isResourcePersonsLoading ? (
                           <div className="p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
                             <CneSpinner className="w-3.5 h-3.5 text-amber-600 animate-spin" />
                             <span>Loading Resource Persons...</span>
                           </div>
-                        ) : resourcePersonsError ? (
+                        ) : resourcePersonsError && officersList.length===0 ? (
                           <span className="p-2 text-xs text-slate-500">Internal faculty unavailable; external entry remains available.</span>
                         ) : filteredEditRpOfficers.length === 0 ? (
                           <div className="p-2 text-center text-xs text-slate-400">No officers found</div>
                         ) : (
-                          filteredEditRpOfficers.slice(0, 40).map((o, idx) => {
+                          <VirtualEmployeeList items={filteredEditRpOfficers} query={editRpSearchQuery} renderRow={(o, idx) => {
                             const isSelected = editSelectedRpEmpIds.some(id => id.toUpperCase() === String(o.employeeId || '').trim().toUpperCase());
                             return (
                               <label
@@ -2061,10 +2043,10 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                                 <input type="checkbox" checked={isSelected}
                                   onChange={() => toggleEditRpSelection(o.employeeId)}
                                   className="rounded accent-amber-600" />
-                                <span className="truncate">{o.name} ({o.employeeId})</span>
+                                <EmployeeLabel employee={o}/>
                               </label>
                             );
-                          })
+                          }}/>
                         )}
                       </div>
                     </div>
@@ -2147,7 +2129,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           cne={activeReferenceCne}
           isAuthorized={canOperateCne(activeReferenceCne) && !isCneClosed(activeReferenceCne)}
           onClose={() => setActiveReferenceCne(null)}
-          onUpdated={() => handleChildModalUpdated(activeReferenceCne.cneId)}
+          onUpdated={() => handleChildModalUpdated(activeReferenceCne.cneId,false)}
           onNavigateToQuestions={() => {
             const currentCne = activeReferenceCne;
             setActiveReferenceCne(null);
@@ -2163,7 +2145,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           onClose={() => {
             setActiveQuestionsCne(null);
           }}
-          onUpdated={() => handleChildModalUpdated(activeQuestionsCne.cneId)}
+          onUpdated={() => handleChildModalUpdated(activeQuestionsCne.cneId,false)}
           onNavigateToMaterial={() => {
             const selected = activeQuestionsCne;
             setActiveQuestionsCne(null);
@@ -2182,13 +2164,12 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           cne={activeQRCne}
           isAuthorized={canOperateCne(activeQRCne) && !isCneClosed(activeQRCne)}
           onClose={() => {
-            const targetId = activeQRCne.cneId;
             setActiveQRCne(null);
-            handleChildModalUpdated(targetId);
+            if(selectedCneIdRef.current===activeQRCne.cneId)fetchActivityProgress(activeQRCne.cneId);
           }}
           onSaveSuccess={(savedCneId) => {
             setActiveQRCne(null);
-            handleChildModalUpdated(savedCneId);
+            handleChildModalUpdated(savedCneId,false);
           }}
           onOpenPostTest={(tok) => {
             if (!canOperateCne(activeQRCne) || isCneClosed(activeQRCne)) return;
@@ -2323,7 +2304,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           wardLoading={isWardMasterLoading}
           wardError={wardMasterError}
           onRetryWards={() => { void loadWardMasters(true); }}
-          teachingModes={activeTeachingModeNames}
+          teachingModes={activeTeachingModeNames} teachingError={teachingMaster.error} teachingLoading={teachingMaster.loading} onRetryTeaching={teachingMaster.retry}
           officersList={officersList}
           isOfficersLoading={isResourcePersonsLoading}
           onOfficersLoaded={(fresh) => setOfficersList(fresh)}
@@ -2341,8 +2322,8 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           wardLoading={isWardMasterLoading}
           wardError={wardMasterError}
           onRetryWards={() => { void loadWardMasters(true); }}
-          teachingModes={activeTeachingModeNames}
-          kayakalpModules={kayakalpModules}
+          teachingModes={activeTeachingModeNames} teachingError={teachingMaster.error} teachingLoading={teachingMaster.loading} onRetryTeaching={teachingMaster.retry}
+          kayakalpModules={kayakalpModules} kayakalpError={kayakalpMaster.error} kayakalpLoading={kayakalpMaster.loading} onRetryKayakalp={kayakalpMaster.retry}
           officersList={officersList}
           user={user}
         />

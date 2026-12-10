@@ -1,3 +1,4 @@
+import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
 import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneModalShell, CneSelect, CneSpinner } from '../common/CneUi';
 import React, { useState, useRef, useMemo } from 'react';
@@ -33,6 +34,7 @@ interface WardLevelScheduleModalProps {
   wardError: string;
   onRetryWards: () => void;
   teachingModes: string[];
+  teachingError?:string;teachingLoading?:boolean;onRetryTeaching?:()=>void;
   officersList: Employee[];
   isOfficersLoading?: boolean;
   onOfficersLoaded?: (officers: Employee[]) => void;
@@ -91,7 +93,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
   wardLoading,
   wardError,
   onRetryWards,
-  teachingModes,
+  teachingModes, teachingError="", teachingLoading=false,onRetryTeaching,
   officersList,
   isOfficersLoading: isOfficersLoadingProp,
   onOfficersLoaded,
@@ -169,8 +171,9 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
     if (!isOpen) return;
 
     const cached = getCachedOfficers();
-    if (cached && cached.length > 0) {
+    if (cached !== null) {
       setInternalOfficers(cached);
+      setResourcePersonsError('');
       setIsResourcePersonsLoading(false);
       return;
     }
@@ -188,7 +191,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
     loadOfficersSingleFlight()
       .then((officers) => {
         if (cancelled) return;
-        if (!officers.length) throw new Error('Resource Person roster is empty.');
+
         setInternalOfficers(officers);
         setResourcePersonsError('');
         onOfficersLoadedRef.current?.(officers);
@@ -210,11 +213,11 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
   const retryResourcePersons = async () => {
     if (isResourcePersonsLoading) return;
     setIsResourcePersonsLoading(true);
-    setResourcePersonsError('');
+    
     try {
       const officers = await loadOfficersSingleFlight(true);
-      if (!officers.length) throw new Error('No Resource Persons returned.');
-      setInternalOfficers(officers);
+
+      setInternalOfficers(officers);setResourcePersonsError('');
       onOfficersLoadedRef.current?.(officers);
     } catch (err: any) {
       setResourcePersonsError(err?.message || 'Unable to load Resource Persons.');
@@ -283,8 +286,8 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
         ? r.resourcePersonEmpIds
         : (r.resourcePersonEmpId ? r.resourcePersonEmpId.split(',').map((s) => s.trim()).filter(Boolean) : []);
       let nextIds: string[];
-      if (currentIds.includes(empId)) {
-        nextIds = currentIds.filter((id) => id !== empId);
+      if (currentIds.some(id=>employeeKey(id)===employeeKey(empId))) {
+        nextIds = currentIds.filter((id) => employeeKey(id)!==employeeKey(empId));
       } else {
         nextIds = [...currentIds, empId];
       }
@@ -663,7 +666,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                       {/* 3. Teaching Mode */}
                       <div>
                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                          Teaching Mode <span className="text-red-600">*</span>
+                          Teaching Mode <span className="text-red-600">*</span> <DropdownRetry error={teachingError} loading={teachingLoading} onRetry={onRetryTeaching} label="Teaching modes"/>
                         </label>
                         <CneSelect
                           required
@@ -807,19 +810,19 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                         </div>
 
                         {/* Officers list dropdown / box */}
-                        <div className="max-h-28 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100 flex-1">
+                        <div className="min-w-0 border border-slate-200 rounded-lg bg-white flex-1">
                           {isResourcePersonsLoading ? (
                             <div className="p-3 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
                               <CneSpinner className="w-3.5 h-3.5 text-teal-600 animate-spin" />
                               <span>Loading Resource Persons...</span>
                             </div>
-                          ) : resourcePersonsError ? (
+                          ) : resourcePersonsError && internalOfficers.length===0 ? (
                             <span className="p-2 text-xs text-slate-500">Internal faculty unavailable; external entry remains available.</span>
                           ) : filteredOfficers.length === 0 ? (
                             <div className="p-2.5 text-center text-xs text-slate-400">No officers found</div>
                           ) : (
-                            filteredOfficers.slice(0, 10).map((officer, oIdx) => {
-                              const isSelected = selectedRowRpIds.includes(officer.employeeId);
+                            <VirtualEmployeeList items={filteredOfficers} query={rpSearchMap[row.id] || ''} renderRow={(officer, oIdx) => {
+                              const isSelected = selectedRowRpIds.some(id=>employeeKey(id)===employeeKey(officer.employeeId));
                               return (
                                 <label
                                   key={`dept-officer-${officer.employeeId || oIdx}-${oIdx}`}
@@ -830,10 +833,10 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                                   <input type="checkbox" checked={isSelected}
                                     onChange={() => toggleRowRpSelection(idx, officer.employeeId)}
                                     className="rounded accent-emerald-600" />
-                                  <span className="truncate">{officer.name} ({officer.employeeId})</span>
+                                  <EmployeeLabel employee={officer}/>
                                 </label>
                               );
-                            })
+                            }}/>
                           )}
                         </div>
                       </div>

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { CNERecord, CneInterestRegistration, CneInterestedParticipantsResponse } from '../../types';
 import { ApiService } from '../../services/api';
-import { formatCneDateTimeDisplay } from '../../utils';
+import { formatCneDateTimeDisplay, formatEventTimestampIST } from '../../utils';
 
 export interface InterestedParticipantsModalProps {
   cne: CNERecord;
@@ -341,7 +341,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
                             {p.designation || 'Nursing Officer'}
                           </td>
                           <td className="py-2.5 px-3 text-slate-600 font-mono text-[11px]">
-                            {p.interestedAt ? formatCneDateTimeDisplay(p.interestedAt) : '—'}
+                            {p.interestedAt ? formatEventTimestampIST(p.interestedAt) : '—'}
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             {isInterested ? (

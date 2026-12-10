@@ -1,3 +1,6 @@
+import { DropdownRetry } from './DropdownRetry';
+import './attendance-responsive.css';
+import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
 import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
@@ -68,6 +71,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   });
   const [isOfficersLoading, setIsOfficersLoading] = useState(false);
   const [officersLoadError, setOfficersLoadError] = useState<string | null>(null);
+  const [officerRetry,setOfficerRetry]=useState(0);
+  const [rosterView,setRosterView]=useState<'auto'|'table'|'list'>('auto');
+  const retryPending=useRef(false);const appliedOfficerRetry=useRef(0);
 
   // Internal Staff Multi-Select
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
@@ -80,6 +86,8 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   const { success, error, warning } = useToast();
 
   useEffect(() => {
+    setInternalOfficers(officersList?.length?officersList:(getCachedOfficers(cneId)||[]));
+    setOfficersLoadError(null);
     setSummary(null);
     setSearchTerm('');
     setIsAddingManual(false);
@@ -97,7 +105,8 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
 
   // Sync or lazy load officers when the Add In-Person Attendee form is opened
   useEffect(() => {
-    if (officersList && officersList.length > 0) {
+    const manual=officerRetry!==appliedOfficerRetry.current;appliedOfficerRetry.current=officerRetry;
+    if (!manual && officersList && officersList.length > 0) {
       setInternalOfficers(officersList);
       setIsOfficersLoading(false);
       setOfficersLoadError(null);
@@ -105,7 +114,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
     }
 
     const cached = getCachedOfficers(cneId);
-    if (cached && cached.length > 0) {
+    if (!manual && cached !== null) {
       setInternalOfficers(cached);
       setIsOfficersLoading(false);
       setOfficersLoadError(null);
@@ -116,12 +125,12 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
     if (isAddingManual && canModifyAttendance) {
       let cancelled = false;
       setIsOfficersLoading(true);
-      setOfficersLoadError(null);
+      if(!manual)setOfficersLoadError(null);
 
-      loadOfficersSingleFlight(false, cneId)
+      loadOfficersSingleFlight(manual, cneId)
         .then((officers) => {
           if (!cancelled) {
-            if (officers && officers.length > 0) {
+            if (Array.isArray(officers)) {
               setInternalOfficers(officers);
               setOfficersLoadError(null);
             } else {
@@ -137,19 +146,17 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         })
         .finally(() => {
           if (!cancelled) {
-            setIsOfficersLoading(false);
+            setIsOfficersLoading(false);retryPending.current=false;
           }
         });
 
       return () => {
-        cancelled = true;
+        cancelled = true;retryPending.current=false;
       };
     }
-  }, [isAddingManual, officersList, canModifyAttendance, cneId]);
+  }, [isAddingManual, officersList, canModifyAttendance, cneId, officerRetry]);
 
-  const effectiveOfficers = (officersList && officersList.length > 0)
-    ? officersList
-    : (internalOfficers.length > 0 ? internalOfficers : (getCachedOfficers(cneId) || []));
+  const effectiveOfficers = internalOfficers;
 
   const loadParticipants = async () => {
     const requestId = ++participantsRequestRef.current;
@@ -200,9 +207,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   });
 
   const toggleStaffSelection = (empId: string) => {
-    if (existingEmpIds.has(empId.toUpperCase())) return;
+    if (existingEmpIds.has(employeeKey(empId))) return;
     setSelectedStaffIds((prev) =>
-      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+      prev.some(id=>employeeKey(id)===employeeKey(empId)) ? prev.filter((id) => employeeKey(id)!==employeeKey(empId)) : [...prev, empId]
     );
   };
 
@@ -401,8 +408,8 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         </div>
 
         {/* Action & Filter Bar */}
-        <CneToolbar className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-white">
-          {!isAddingManual && <div className="relative flex-1 min-w-[240px] max-w-md">
+        <CneToolbar className="px-3 sm:px-6 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white">
+          {!isAddingManual && <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[240px] max-w-md">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
             <CneInput
               type="text"
@@ -502,8 +509,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   </div>
                 )}
 
+                <DropdownRetry error={officersLoadError||''} loading={isOfficersLoading} onRetry={()=>{if(retryPending.current||isOfficersLoading||!canModifyAttendance)return;retryPending.current=true;setOfficerRetry(v=>v+1);}} label="Staff directory"/>
                 {/* Staff Selection List */}
-                <div className="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white flex-1">
+                <div className="min-w-0 border border-slate-200 rounded-lg bg-white flex-1">
                   {isOfficersLoading ? (
                     <div className="p-4 flex flex-col items-center justify-center text-center space-y-2 text-slate-500">
                       <CneSpinner className="w-5 h-5 text-teal-600 animate-spin" />
@@ -517,15 +525,12 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   ) : filteredStaffOptions.length === 0 ? (
                     <div className="p-3 text-center text-slate-400 text-xs">No matching staff found</div>
                   ) : (
-                    filteredStaffOptions.slice(0, 60).map((o) => {
-                      const isSelected = selectedStaffIds.includes(o.employeeId);
-                      const isAlreadyRecorded = existingEmpIds.has((o.employeeId || '').toUpperCase());
+                    <VirtualEmployeeList items={filteredStaffOptions} query={staffSearchQuery} renderRow={(o) => {
+                      const isSelected = selectedStaffIds.some(id=>employeeKey(id)===employeeKey(o.employeeId));
+                      const isAlreadyRecorded = existingEmpIds.has(employeeKey(o.employeeId));
                       return (
-                        <div
+                        <label
                           key={o.employeeId}
-                          onClick={() => {
-                            if (!isAlreadyRecorded) toggleStaffSelection(o.employeeId);
-                          }}
                           className={`p-2 flex items-center justify-between text-xs transition-colors ${
                             isAlreadyRecorded
                               ? 'bg-slate-50 text-slate-400 cursor-not-allowed opacity-60'
@@ -534,27 +539,17 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                               : 'hover:bg-slate-50 cursor-pointer'
                           }`}
                         >
-                          <div className="truncate mr-2">
-                            <span className="font-mono text-slate-600">{o.employeeId}</span>
-                            <span className="mx-1.5">•</span>
-                            <span className={isAlreadyRecorded ? 'text-slate-400 line-through' : 'text-slate-900'}>{o.name}</span>
-                            {o.designation && <span className="text-slate-400 text-[10px] ml-1">({o.designation})</span>}
-                            {isAlreadyRecorded && (
-                              <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200 text-slate-600">
-                                Recorded
-                              </span>
-                            )}
-                          </div>
+                          <EmployeeLabel employee={o}/>{isAlreadyRecorded && <span className="text-[10px]">Recorded</span>}
                           <input
                             type="checkbox"
                             checked={isSelected}
                             disabled={isAlreadyRecorded}
-                            onChange={() => {}}
-                            className="rounded text-teal-600 focus:ring-teal-500 pointer-events-none shrink-0"
+                            onChange={() => toggleStaffSelection(o.employeeId)}
+                            className="rounded text-teal-600 focus:ring-teal-500 shrink-0"
                           />
-                        </div>
+                        </label>
                       );
-                    })
+                    }}/>
                   )}
                 </div>
               </div>
@@ -633,6 +628,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           </form>
         )}
 
+        {!isAddingManual&&<div className="flex items-center gap-1 px-3 py-1 text-xs" aria-label="Attendance display mode">{(['auto','table','list'] as const).map(v=><button key={v} type="button" aria-pressed={rosterView===v} className={`min-h-10 rounded border px-3 ${rosterView===v?'bg-teal-700 text-white':'bg-white text-teal-800'}`} onClick={()=>setRosterView(v)}>{v==='auto'?'Auto':v==='table'?'Table':'List'}</button>)}</div>}
         {/* Attendance roster is available in view mode; the manual form gets the full
             scrollable area while editing so its footer actions remain visible. */}
         {!(isAddingManual && canModifyAttendance) && <div className="cne-workspace-body p-3 sm:p-4 overflow-y-auto flex-1 min-h-0 bg-slate-50/40">
@@ -650,14 +646,14 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
               </p>
             </div>
           ) : (
-            <CneTableShell className="cne-table-scroll max-h-[min(55dvh,440px)] overflow-auto overscroll-contain border border-slate-200 rounded-xl bg-white shadow-xs" role="region" aria-label="CNE participants" tabIndex={0}>
-              <table className="w-full text-left text-xs border-collapse">
+            <CneTableShell className={`cne-attendance-shell cne-attendance-${rosterView} cne-table-scroll overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-xs`} role="region" aria-label="CNE participants" tabIndex={0}>
+              <table className="cne-attendance-roster w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                     <th className="px-3 py-2">Sr.</th>
                     <th className="px-3 py-2">Staff Details</th>
                     <th className="px-3 py-2">Evaluation Score</th>
-                    <th className="px-3 py-2">Date / Time</th>
+                    <th className="px-3 py-2">Date / Time (IST)</th>
                     <th className="px-3 py-2 text-right">Action</th>
                   </tr>
                 </thead>
@@ -666,14 +662,14 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                     const isPostTest = p.participantType === 'POST_TEST';
                     return (
                       <tr key={p.id || idx} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="px-3 py-2 text-slate-400 font-mono text-[11px]">{idx + 1}</td>
-                        <td className="px-3 py-2">
+                        <td data-field="Serial" className="px-3 py-2 text-slate-400 font-mono text-[11px]">{idx + 1}</td>
+                        <td data-field="Staff details" className="px-3 py-2">
                           <div className="font-bold text-slate-900">{p.name || p.employeeId}</div>
                           <div className="text-[11px] text-slate-500">
                             {p.employeeId || ''}
                           </div>
                         </td>
-                        <td className="px-3 py-2 font-medium">
+                        <td data-field="Evaluation score" className="px-3 py-2 font-medium">
                           {isPostTest && typeof p.score === 'number' ? (
                             <div className="flex items-center gap-1.5">
                               <span className="font-bold text-slate-900 font-mono">
@@ -687,10 +683,10 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                             <span className="text-slate-400 text-[11px]">Attended (No Test)</span>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-slate-500 text-[11px] whitespace-nowrap">
+                        <td data-field="Date / time" className="px-3 py-2 text-slate-500 text-[11px] whitespace-nowrap">
                           {formatCneDateTimeDisplay(p.submittedAt)}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td data-field="Action" className="px-3 py-2 text-right">
                           {canRemove(p) ? (
                             <CneButton type="button" onClick={()=>{setRemovingParticipant(p);setRemoveReason('');setLastWarning((summary?.attendedCount ?? 0)<=1);setConfirmLast(false);}}
                               aria-label={`Permanently remove manual participant ${p.name}`}
@@ -756,7 +752,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   type="submit"
                   form="cne-manual-attendance-form"
                   disabled={isSubmitting || (normalizedStatus === 'completed' && !correctionReason.trim()) || (selectedStaffIds.length === 0 && externalStaffList.length === 0)}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold text-xs shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 sm:px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold text-xs shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   {isSubmitting ? (
                     <>

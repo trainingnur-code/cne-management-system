@@ -108,7 +108,7 @@ export const WardMultiSelect: React.FC<Props> = ({
         className="w-full flex justify-between items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2.5 text-left text-xs focus:ring-2 focus:ring-purple-500 disabled:opacity-60"
       >
         <span className="font-semibold text-purple-900">
-          {isLoading ? 'Loading wards and staff counts...' : loadError ? 'Select Department / Ward...' : selected.length ? `${selected.length} ward${selected.length > 1 ? 's' : ''} selected` : 'Select Department / Ward...'}
+          {isLoading ? 'Loading wards and staff counts...' : loadError ? 'Ward data unavailable' : !availableWards.length ? 'No active wards available' : selected.length ? `${selected.length} ward${selected.length > 1 ? 's' : ''} selected` : 'Select Department / Ward...'}
         </span>
         {isLoading ? <Loader2 className="w-3.5 h-3.5 text-purple-600 animate-spin" aria-label="Loading wards and staff counts" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
       </button>

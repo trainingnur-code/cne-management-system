@@ -1,0 +1,426 @@
+CNE ZIP 43 — REPORTS & STATISTICS DESKTOP WORKSPACE V2.0
+SINGLE EXACT INSTALLATION PROMPT — PLAIN TEXT EDITION
+Install ONLY on the accepted ZIP 42 baseline (152 tracked files). Apply the exact patch. Do not regenerate source code or rewrite tests. This is a frontend-only reporting layout release, not the separate performance audit.
+
+IMPLEMENTATION
+Report Explorer default is SPLIT VIEW: existing table and charts displayed side by side when available content width permits, stacked on narrow screens. Table and Chart views remain independently selectable. Explicit layout and density choices are stored locally as presentation preferences only; no report data is stored. Full Screen Table uses a viewport-filling overlay with native browser fullscreen when available, exit control and Escape handling; restores prior layout, table state and scroll, retains table-only print, exports, column selection and drill-down. Chart presentation and existing privacy controls retained. Overview and Report Explorer tabs use Schedule CNE purple with outlined inactive tab. Report Preset uses same purple, categorised searchable selection. Report filter, columns and format dialogs retain current logic. Overview KPI calculations unchanged, status/trends rearranged. All datasets, calculation logic, exports, backend and API service retained. No new API actions, Sheet reads or polling introduced by layout switching. No Code.gs, Reports.gs, Script Properties or Apps Script deployment changes.
+
+INSTALLATION — execute exactly:
+1. Save entire TXT verbatim at /tmp/cne_zip43_prompt.txt outside project root. Extract installer:
+   python3 -c 'from pathlib import Path; p=Path("/tmp/cne_zip43_prompt.txt").read_bytes().replace(b"\r\n",b"\n"); a=b"<<<BEGIN "+b"INSTALLER>>>\n"; z=b"<<<END "+b"INSTALLER>>>"; assert p.count(a)==1 and p.count(z)==1; Path("/tmp/cne_zip43_install.py").write_bytes(p.split(a,1)[1].split(z,1)[0])'
+2. From application root run:
+   python3 /tmp/cne_zip43_install.py /tmp/cne_zip43_prompt.txt
+   Stop on mismatch. Only verified transient AI Studio artifacts (.env, bun.lock, uploaded prompt attachments under public/assets/aistudio) may be backed up outside root temporarily; do not delete source files. Restore them after verification, excluding installer attachments from production-public assets.
+3. Run in order; stop on failure; report real exit codes; do not rewrite code or tests:
+   npm run sync:gas
+   npm run lint
+   npm run build
+   npm run verify
+   python3 /tmp/cne_zip43_install.py /tmp/cne_zip43_prompt.txt --verify-only
+4. Expected ZIP43_INTEGRITY: 152 matches, 5 modified, 147 unchanged, 0 new, 0 deleted, 0 unexpected. Expected ZIP43_REPORTS: 10/10 (included in npm run verify). Report actual output and full command exit codes. Backend and API service SHA-256 must remain identical to ZIP42.
+5. Before publishing, verify browser preview: clear only the layout UI preference cne-report-workspace-layout-v1 or use a fresh profile; select Report Explorer and check default Split view. Validate 1920,1600,1366,1280,1024,768,430,390,360,320 px, portrait/landscape, expanded/collapsed sidebar, long labels and wide matrices. Switch Split/Table/Chart, change density, test full-screen table native and fallback, Escape and button exit, restore previous state and scroll, columns, sorting, pagination, local row search, matrix paging, drill-down, all exports and print. Verify chart presentation privacy and chart/full-screen mode. Verify no new network calls from view switching or entering/exiting fullscreen; drill-down may retrieve required data using existing logic. Check current report period and all preset/report results unchanged. Native browser fullscreen, focus restoration, actual iPhone/Android browser and full React DOM interaction are pending real preview validation. No live institution mutation needed.
+6. No Apps Script redeployment or properties changes required. Publish frontend only after lint/build and browser acceptance. Rollback: restore verified ZIP42 frontend archive; backend unchanged.
+
+LOCAL VERIFICATION: full npm run verify exit 0, ZIP43_REPORTS 10/10, focused 765/765, baseline 7/7 (255/255), performance 39/39, auth 18/18 + 6/6, timezone 87/87. 16 Chromium representative HTML/actual stylesheet viewport/sidebar cases passed (not full React app). Full TypeScript lint and Vite build could not pass locally due to absent application dependencies; run in AI Studio. No live API calls were made.
+
+<<<BEGIN INSTALLER>>>
+import pathlib, hashlib, json, sys, os, tempfile
+root=pathlib.Path.cwd()
+raw=pathlib.Path(sys.argv[1]).read_bytes().replace(b'\r\n',b'\n')
+sha=lambda b:hashlib.sha256(b).hexdigest()
+def fail(msg): raise SystemExit(msg)
+def section(name,expected):
+    a=('<<<BEGIN '+name+'>>>\n').encode();z=('<<<END '+name+'>>>').encode()
+    if raw.count(a)!=1 or raw.count(z)!=1: fail('Missing or duplicated section '+name)
+    data=raw.split(a,1)[1].split(z,1)[0]
+    if sha(data)!=expected: fail('Section checksum mismatch: '+name+'; use original TXT verbatim')
+    return data
+def manifest(data):
+    d={}
+    for line in data.decode().splitlines():
+        h,n=line.split(' ',1);p=pathlib.PurePosixPath(n)
+        if len(h)!=64 or any(c not in '0123456789abcdef' for c in h) or p.is_absolute() or '..' in p.parts or n in d:fail('Invalid manifest '+n)
+        d[n]=h
+    return d
+old=manifest(section('BASELINE MANIFEST','dc5e145b0adbe7cf5ee58a1163d5e8dea60cccba75e950d15c67c51d06d45c0e'))
+new=manifest(section('TARGET MANIFEST','43315f76a2a715c044ccecf153e93c6a2791a1685bec20b804ec29edd12c1264'))
+patch=json.loads(section('EXACT LINE PATCH','e474f7c641844dace287692e31c1f130afa9172f4f9745c551a8dc599250d61f'))
+modified={n for n in old.keys()&new.keys() if old[n]!=new[n]};added=set(new)-set(old);deleted=set(old)-set(new)
+if len(old)!=152 or len(new)!=152 or set(patch)!=modified|added|deleted or not (root/'package.json').is_file():fail('Wrong patch or project root')
+ignore={'.git','node_modules','dist','build','.vite','coverage','.cache','.aistudio','.idea','.vscode'}
+def inventory():
+    actual={}
+    for directory,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if d not in ignore]
+        for d in dirs:
+            if (pathlib.Path(directory)/d).is_symlink():fail('Unexpected symlink directory '+d)
+        for f in files:
+            p=pathlib.Path(directory)/f;n=p.relative_to(root).as_posix()
+            if p.is_symlink():fail('Unexpected symlink '+n)
+            if n not in old and n not in new:fail('Unexpected file '+n+'; do not delete application sources')
+            actual[n]=sha(p.read_bytes())
+    return actual
+def report():
+    if inventory()!=new:fail('Final source integrity mismatch')
+    print('ZIP43_INTEGRITY '+json.dumps({'manifestMatches':len(new),'modified':len(modified),'unchanged':len(old)-len(modified)-len(deleted),'newFiles':len(added),'deletedFiles':len(deleted),'unexpectedFiles':0}))
+    for n in sorted(modified|added):print(n,(root/n).stat().st_size,new[n])
+    for n in sorted(deleted):print('DELETED',n)
+    print('UNCHANGED Reports.gs',new['Reports.gs'])
+current=inventory()
+if current==new:report();sys.exit(0)
+if '--verify-only' in sys.argv[2:]:fail('ZIP43 verification failed')
+if current!=old:fail('ZIP42 baseline mismatch; no changes made: '+str(sorted(n for n in set(current)|set(old) if current.get(n)!=old.get(n))))
+originals={n:(root/n).read_bytes() for n in modified|deleted}
+staged={}
+for n in sorted(modified|added):
+    item=patch[n]
+    if n in added:
+        if set(item)!={'create'}:fail('Invalid creation '+n)
+        data=item['create'].encode()
+    else:
+        if set(item)!={'edits'}:fail('Invalid edits '+n)
+        lines=originals[n].decode().splitlines(keepends=True);limit=len(lines)
+        for start,end,text in reversed(item['edits']):
+            if not (0<=start<=end<=limit):fail('Overlapping or invalid edits '+n)
+            lines[start:end]=text.splitlines(keepends=True);limit=start
+        data=''.join(lines).encode()
+    if sha(data)!=new[n]:fail('Staged checksum mismatch '+n)
+    staged[n]=data
+for n in deleted:
+    if patch[n]!={'delete':True}:fail('Invalid deletion '+n)
+if inventory()!=old:fail('Baseline changed during staging; no changes made')
+def replace(n,data):
+    p=root/n;p.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.zip43-',dir=p.parent)
+    try:
+        with os.fdopen(fd,'wb') as out:out.write(data)
+        os.chmod(tmp,(p.stat().st_mode&0o777) if p.exists() else 0o644)
+        os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+written=[]
+try:
+    for n in sorted(modified|added):replace(n,staged[n]);written.append(n)
+    for n in sorted(deleted):(root/n).unlink();written.append(n)
+    report()
+except BaseException:
+    for n in reversed(written):
+        if n in added:(root/n).unlink(missing_ok=True)
+        else:replace(n,originals[n])
+    raise
+<<<END INSTALLER>>>
+
+<<<BEGIN BASELINE MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+8e1fd1f828865754b48de013d20a613d6504d5fa8f469d709df8ebb2b3aed88f Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+ac8fa45a0dbc24dc1efb218c4fab675f8ca8f7d4a162e35e9c00d3a2831e0245 Reports.gs
+acbdc5992eb5724f09ecfab06ad1636fdbd192339151eb491c2adec61c73f0db index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+3bb2688d6ad9c0e247a3a761b5380e022b1379e5a6eeda3ca26cb5a7ba605cd8 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+9c2261e08f5634343c73b78ff2ec284f65e8385e50325f586f9ba17a4fc1714b scripts/browser-cache-checks.cjs
+8f657a79b0b322fe0adf0d5a5b4a1be3775accb97496d4517a6ec728b06eed39 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+8cfd993dad604537afb52c455e2196664c42fb0332ccf230d0447510bd71f8b6 scripts/verify-all.js
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+246a3ab72470391ac34c2a0e2354940ce2546dd3e181267c0505117b80b86fcb scripts/zip36-cleanup-checks.cjs
+74e12109b5d3287559bb02c9ca513d32f6159da7e8973483c9a9bc7fe5fdd5c2 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+6ed4bd39e16fa5282a506531dd80fd9a4ac223cd4b16baaae251edc7c9672e8d scripts/zip42-workspace-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+ca5bf9b71c9218876f613e33a2f0b4ce17d56bb1187fb9ea9f8602fdc0e7a2fa src/App.tsx
+aaacdfd9c3d86140a88cc7eb998b753a5d5d69f6c4d9574077b88b935402791b src/backend/googleAppsScript.ts
+4303ad856cdd70655dc63e472d0d2d991cf534562526c4c3747c0f83c4369588 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+eda71298cd38e55172e4058ab7402a426cee489baa17c86bca9d3f7542f8164c src/components/AdminCNEAttendanceAnalysis.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+1a27e3e354c19666b29f471f6d87b6a38a43deee4613add99cbecbb72c590194 src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+997444871212eb371f94e34e2ca821a8f38d95abe4726cd7ab99d153f8066f04 src/components/AdminReports.tsx
+80c2671bb9acc0d58455df76d73466fd4a7b9ca97aa5c15369be7460e0a46dec src/components/AdminRoles.tsx
+e10c621606a97583ca0bad7fe94f4d8586aa73a22ccea831484c38e6cc820298 src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+b95dccbbb2201420419c9bf66e7db1e2423b620ebbdba11eaf788f04d95f4570 src/components/CNECalendar.tsx
+602b500416814846b6f79e339cc095386a3bd7c1e24f346023c34137b0ac9ee1 src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+2b99aeb9de1b4eb2d1069a85ea85355c8db8663c2cf209bb365428dd11badea4 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+b3e8e08a7457725263278fad6852bfb866b2454dfe72d5568d76953764ae555c src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+a330c80223b2a2267bdec102753288e1aca0faa041b379303cfaddbd1566bdc6 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+d36952cc17ceb6f721cf8e36feb0672c4b27cac02223cd701dbfa358ff086287 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+e6e8ca81172f6d46e62216c283787e3d5ada643968510d4cfe303a052acc1d45 src/components/cne/AddResourceModal.tsx
+a2aaf936ada41813d2f93b88d8210a212639be00ec855d19b396161e65255985 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+2f41cfe58d3706f742f1657a354c05139b7de94025eec190c094483304c8b21a src/components/cne/CNEParticipantsModal.tsx
+6399cb92ff5317cb93687401c2f5655a8fb77a076abe434809a747620f5a5c24 src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+6f7cd35c91b40880aa69a01c22d2432f8a698e650d7b71ca995bb958ca472a1f src/components/cne/CNEQuestionsModal.tsx
+7db161b5bb7803cd04d8450d108ea6f05584e05a5597c2e355a071839efc5706 src/components/cne/CNEReferenceModal.tsx
+f3b4626d660ce23d0f8a83da555652a2d8e5d5f23aeb19f47d8e13e0c9e2f239 src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+88bec1eed196c349f9034b489799bda7d46ff2e44a8de2e6bf162462a961b616 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+4fdff995e5efaa20065c6b7c7c6c4ff6560c8c7bd0012416e1cb09a9c4fa82e3 src/components/cne/DropdownRetry.tsx
+db2d3304df3637105fc4514fdfef7d100df0fb60eddb9a1a2e0fd8aa0e748f68 src/components/cne/InterestedParticipantsModal.tsx
+d04ba9f763fe19027401a7f1564667ce5a1dc29309685c480cad95ec82cbb058 src/components/cne/KayakalpModuleField.tsx
+73e3ea0d40580d252f1d5898e3243b0aa35b79f6d99d43544ca8c16fce1c726c src/components/cne/LearningResourcesPage.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+54b70afd60ffe2449e1f55869591afc8fb5540c6c6fb1476f2d07c7662032446 src/components/cne/WardLevelScheduleModal.tsx
+aba4632e2abae90785c7904d89069f9e135d2bfb0edd916cc4131b166657f585 src/components/cne/WardMultiSelect.tsx
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+275ad6e2ddd9d1bcb0123b36cb75c0508bbd0608ebfea7e797e9ec9ccff048a9 src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+8cc561bf37a1f89f234dc7d4ca8723572e7181993e70c1dd715e74141addb201 src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+1f745ab80cc57dd32fd6b15a48832670713cd2f8d8b01832e628a589b1438abd src/components/reports/ExplorerChart.tsx
+dd9023b4ae3f05b8ec8c7524503a9ca9c1b7b5a7c35485594de422289739f37f src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+2154f1a12dd42dbef231a1dbee293c0b537f5a530180957f22b9b7c062adc714 src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+f66927ec702ef91c34544f989eff0995b885d4474a0e9e3375a6c8d28a9decdc src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+6c2ad57c5d6340fdccf4fa54cb67372429625607c58033a7a53804c5dd342a80 src/components/reports/reportShared.tsx
+d60a6a5ac1b28d4e28afcc5dbf4398ee6eb2cf913f6766cd27a79e68782addb0 src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+be17cb2a59711eccec64084a54fcb5c2bab2eba8be91cafa80d3727f6d7eb0d3 src/services/api.ts
+fa80265aec35b0b3498459b8e441c5c929cea849fd96295dccb31ec0620a4dc1 src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+9c1b76963e4bdfb4aef18a0ae477e6848b52e2427289afa27160edcfdce324a6 src/services/memoryCache.ts
+fbad3cbecb2a16ad4b8c46eab6db8886668db2dc06c688205d002f5e46014c2e src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+d85c4a9c21b1b9c9d73d63537b2838f65b4a774b02bbd974419e26136eb5cc7f src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+5b5d81201c7e49c4fd1723c56a6026515ac326e8fbdf300e11b65659dd54e590 src/types.ts
+59c66f288687c2aa5ffa13039d1724f42697fa52f9bd493e8717a63e1f9b0b5c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+a1403c2eab9eedccd915a7ffe100f9c66ab3867ccdba192303091c1caea3d445 vite.config.ts
+<<<END BASELINE MANIFEST>>>
+
+<<<BEGIN TARGET MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+8e1fd1f828865754b48de013d20a613d6504d5fa8f469d709df8ebb2b3aed88f Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+ac8fa45a0dbc24dc1efb218c4fab675f8ca8f7d4a162e35e9c00d3a2831e0245 Reports.gs
+acbdc5992eb5724f09ecfab06ad1636fdbd192339151eb491c2adec61c73f0db index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+3bb2688d6ad9c0e247a3a761b5380e022b1379e5a6eeda3ca26cb5a7ba605cd8 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+9c2261e08f5634343c73b78ff2ec284f65e8385e50325f586f9ba17a4fc1714b scripts/browser-cache-checks.cjs
+8f657a79b0b322fe0adf0d5a5b4a1be3775accb97496d4517a6ec728b06eed39 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+93694c34c991a6f6c67fb9f021bc8f62cce5384573da37b621f37f586fdf9075 scripts/verify-all.js
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+246a3ab72470391ac34c2a0e2354940ce2546dd3e181267c0505117b80b86fcb scripts/zip36-cleanup-checks.cjs
+74e12109b5d3287559bb02c9ca513d32f6159da7e8973483c9a9bc7fe5fdd5c2 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+6ed4bd39e16fa5282a506531dd80fd9a4ac223cd4b16baaae251edc7c9672e8d scripts/zip42-workspace-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+ca5bf9b71c9218876f613e33a2f0b4ce17d56bb1187fb9ea9f8602fdc0e7a2fa src/App.tsx
+aaacdfd9c3d86140a88cc7eb998b753a5d5d69f6c4d9574077b88b935402791b src/backend/googleAppsScript.ts
+4303ad856cdd70655dc63e472d0d2d991cf534562526c4c3747c0f83c4369588 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+eda71298cd38e55172e4058ab7402a426cee489baa17c86bca9d3f7542f8164c src/components/AdminCNEAttendanceAnalysis.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+1a27e3e354c19666b29f471f6d87b6a38a43deee4613add99cbecbb72c590194 src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+14356e19a6a322a1bc7b8da957d0047b06f93d6f3d9b2f3fe9e0d5588fcdd14e src/components/AdminReports.tsx
+80c2671bb9acc0d58455df76d73466fd4a7b9ca97aa5c15369be7460e0a46dec src/components/AdminRoles.tsx
+e10c621606a97583ca0bad7fe94f4d8586aa73a22ccea831484c38e6cc820298 src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+b95dccbbb2201420419c9bf66e7db1e2423b620ebbdba11eaf788f04d95f4570 src/components/CNECalendar.tsx
+602b500416814846b6f79e339cc095386a3bd7c1e24f346023c34137b0ac9ee1 src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+2b99aeb9de1b4eb2d1069a85ea85355c8db8663c2cf209bb365428dd11badea4 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+b3e8e08a7457725263278fad6852bfb866b2454dfe72d5568d76953764ae555c src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+a330c80223b2a2267bdec102753288e1aca0faa041b379303cfaddbd1566bdc6 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+d36952cc17ceb6f721cf8e36feb0672c4b27cac02223cd701dbfa358ff086287 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+e6e8ca81172f6d46e62216c283787e3d5ada643968510d4cfe303a052acc1d45 src/components/cne/AddResourceModal.tsx
+a2aaf936ada41813d2f93b88d8210a212639be00ec855d19b396161e65255985 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+2f41cfe58d3706f742f1657a354c05139b7de94025eec190c094483304c8b21a src/components/cne/CNEParticipantsModal.tsx
+6399cb92ff5317cb93687401c2f5655a8fb77a076abe434809a747620f5a5c24 src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+6f7cd35c91b40880aa69a01c22d2432f8a698e650d7b71ca995bb958ca472a1f src/components/cne/CNEQuestionsModal.tsx
+7db161b5bb7803cd04d8450d108ea6f05584e05a5597c2e355a071839efc5706 src/components/cne/CNEReferenceModal.tsx
+f3b4626d660ce23d0f8a83da555652a2d8e5d5f23aeb19f47d8e13e0c9e2f239 src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+88bec1eed196c349f9034b489799bda7d46ff2e44a8de2e6bf162462a961b616 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+4fdff995e5efaa20065c6b7c7c6c4ff6560c8c7bd0012416e1cb09a9c4fa82e3 src/components/cne/DropdownRetry.tsx
+db2d3304df3637105fc4514fdfef7d100df0fb60eddb9a1a2e0fd8aa0e748f68 src/components/cne/InterestedParticipantsModal.tsx
+d04ba9f763fe19027401a7f1564667ce5a1dc29309685c480cad95ec82cbb058 src/components/cne/KayakalpModuleField.tsx
+73e3ea0d40580d252f1d5898e3243b0aa35b79f6d99d43544ca8c16fce1c726c src/components/cne/LearningResourcesPage.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+54b70afd60ffe2449e1f55869591afc8fb5540c6c6fb1476f2d07c7662032446 src/components/cne/WardLevelScheduleModal.tsx
+aba4632e2abae90785c7904d89069f9e135d2bfb0edd916cc4131b166657f585 src/components/cne/WardMultiSelect.tsx
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+275ad6e2ddd9d1bcb0123b36cb75c0508bbd0608ebfea7e797e9ec9ccff048a9 src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+8cc561bf37a1f89f234dc7d4ca8723572e7181993e70c1dd715e74141addb201 src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+1f745ab80cc57dd32fd6b15a48832670713cd2f8d8b01832e628a589b1438abd src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c6ddb7c40021ceb5debd659c8365905f37146efa5059bf6d3767211a9b3e8eef src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+f66927ec702ef91c34544f989eff0995b885d4474a0e9e3375a6c8d28a9decdc src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+6c2ad57c5d6340fdccf4fa54cb67372429625607c58033a7a53804c5dd342a80 src/components/reports/reportShared.tsx
+d60a6a5ac1b28d4e28afcc5dbf4398ee6eb2cf913f6766cd27a79e68782addb0 src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+be17cb2a59711eccec64084a54fcb5c2bab2eba8be91cafa80d3727f6d7eb0d3 src/services/api.ts
+fa80265aec35b0b3498459b8e441c5c929cea849fd96295dccb31ec0620a4dc1 src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+9c1b76963e4bdfb4aef18a0ae477e6848b52e2427289afa27160edcfdce324a6 src/services/memoryCache.ts
+fbad3cbecb2a16ad4b8c46eab6db8886668db2dc06c688205d002f5e46014c2e src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+263e5d4e45fbe5f5c19b0a3fb9ce2361ce5fa79077290d9902ee0fc86befa61b src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+5b5d81201c7e49c4fd1723c56a6026515ac326e8fbdf300e11b65659dd54e590 src/types.ts
+59c66f288687c2aa5ffa13039d1724f42697fa52f9bd493e8717a63e1f9b0b5c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+a1403c2eab9eedccd915a7ffe100f9c66ab3867ccdba192303091c1caea3d445 vite.config.ts
+<<<END TARGET MANIFEST>>>
+
+<<<BEGIN EXACT LINE PATCH>>>
+{"scripts/verify-all.js":{"edits":[[17713,17713,"    ['ZIP43 reports workspace: split default, local display modes, density, full-screen table, drill-down and chart privacy',()=>{\n      let index=0,hooks=[],saved,requests=0;const storage={};const React={useCallback(fn){return fn;},useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,next=>{hooks[i].value=typeof next==='function'?next(hooks[i].value):next;}];},useRef(v){const i=index++;if(!hooks[i])hooks[i]={current:v};return hooks[i];},useMemo(fn){return fn();},useEffect(){}};\n      const jsx=(type,props)=>({type,props:props||{}});const ui=load('src/components/AdminReports.tsx',{window:{},localStorage:{getItem(k){return storage[k]??null;},setItem(k,v){storage[k]=v;}},require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='react-dom')return {flushSync:fn=>fn()};if(id==='lucide-react')return new Proxy({},{get:(_,k)=>String(k)});if(id.includes('services/api'))return {ApiService:new Proxy({},{get(){throw Error('Unexpected UI API access');}})};if(id.includes('reportSnapshot'))return local;if(id.includes('reportExports'))return exports;if(id.includes('utils'))return {getIndiaTodayIsoDate:()=> '2026-12-05',formatCneDateDisplay:v=>v,getCneTypeLabel:v=>v};if(id.includes('FilterBarShell'))return {FilterBarShell:'FilterBarShell'};if(id.includes('CacheRefresh'))return {CacheRefresh:'CacheRefresh'};if(id.includes('ConfirmDatePicker'))return {ConfirmDatePicker:'ConfirmDatePicker'};if(id.includes('useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};if(id.includes('WorkspacePage'))return {WorkspacePage:'WorkspacePage',requestWorkspaceBack:()=>{}};throw Error(id);}});\n      const flatten=n=>Array.isArray(n)?n.map(flatten).join(' '):n&&typeof n==='object'&&n.props?flatten(n.props.children):n==null||typeof n==='boolean'?'':String(n);let nodes=[];let props={data:base,reg:null,master,period,printing:false,dataset:'activity',setDataset:()=>{},requestDetails:()=>requests++,registerNotice:null,masterBusy:false,refreshed:'Fixture',onConfiguration:c=>saved=c};\n      const render=()=>{index=0;nodes=[];const walk=n=>{if(Array.isArray(n))n.forEach(walk);else if(n&&typeof n==='object'&&n.props){nodes.push(n);if(typeof n.type==='function'&&(n.type.name==='ExplorerTable'||n.type.name.startsWith('Cne')))walk(n.type(n.props));else walk(n.props.children);}};walk(ui.ReportExplorer(props));};const find=fn=>{const n=nodes.find(fn);assert(n,'ZIP30 control not found');return n;};const click=text=>{find(n=>n.type==='button'&&flatten(n.props.children).trim()===text).props.onClick();render();};const choose=(label,value)=>{find(n=>n.type==='select'&&n.props['aria-label']===label).props.onChange({target:{value}});render();};const chart=()=>find(n=>n.type?.name==='ExplorerChart');const table=()=>find(n=>n.type?.name==='ExplorerTable');\n      let checks=0;const check=(fn)=>{fn();checks++;};\n      const layout=()=>find(n=>n.props['data-layout']).props['data-layout'];const pane=()=>find(n=>typeof n.props.className==='string'&&n.props.className.startsWith('cne-report-table-pane'));const chartPane=()=>find(n=>typeof n.props.className==='string'&&n.props.className.startsWith('cne-visual-dashboard'));\n      render();const original=JSON.stringify(table().props.display);check(()=>{assert.equal(layout(),'split');assert.equal(pane().props['data-density'],'compact');assert.equal(chartPane().props.hidden,false);});\n      check(()=>{click('Table view');assert.equal(layout(),'table');assert.equal(storage['cne-report-workspace-layout-v1'],'table');click('Chart view');assert.equal(layout(),'chart');click('Split view');assert.equal(layout(),'split');assert.equal(JSON.stringify(table().props.display),original);assert.equal(requests,0);});\n      check(()=>{choose('Table row density','comfortable');assert.equal(pane().props['data-density'],'comfortable');assert.equal(storage['cne-report-table-density-v1'],'comfortable');});\n      check(()=>{click('Full Screen Table');assert.equal(pane().props.role,'dialog');assert.equal(pane().props['aria-modal'],true);assert.equal(chartPane().props.hidden,true);assert.equal(JSON.stringify(table().props.display),original);assert.equal(requests,0);});\n      check(()=>{click('Columns');assert(nodes.some(n=>n.props.role==='dialog'&&n.props['aria-label']==='Select report columns'));click('Done');assert(!nodes.some(n=>n.props['aria-label']==='Select report columns'));});\n      check(()=>{assert(nodes.some(n=>n.type==='button'&&flatten(n)==='CSV'));assert(nodes.some(n=>n.type==='button'&&flatten(n)==='PDF'));assert(nodes.some(n=>n.type==='button'&&flatten(n)==='Print'));const mark=find(n=>n.type==='button'&&String(n.props['aria-label']??'').startsWith('View Number of CNEs for '));mark.props.onClick();render();const detail=find(n=>n.type?.name==='ExplorerModal');assert.equal(detail.props.asPopup,true);detail.props.onClose();render();});\n      check(()=>{click('Exit full screen');assert.equal(pane().props.role,undefined);assert.equal(chartPane().props.hidden,false);assert.equal(layout(),'split');assert.equal(JSON.stringify(table().props.display),original);assert.equal(requests,0);});\n      check(()=>{const presetOptions=nodes.filter(n=>n.type==='optgroup');assert.equal(presetOptions.length,4);const choices=presetOptions.flatMap(n=>n.props.children.map(x=>x.props.children));assert.equal(choices.length,12);assert.equal(new Set(choices).size,12);choose('Report preset','Ward Wise Monthly Training Details');assert.equal(saved.preset,'Ward Wise Monthly Training Details');assert.equal(requests,0);});\n      check(()=>{click('Present Dashboard');assert.equal(pane().props.hidden,true);assert(chart().props.protectDetails);click('Exit presentation');assert.equal(pane().props.hidden,false);assert.equal(layout(),'split');});\n      check(()=>{click('Chart view');hooks=[];render();assert.equal(layout(),'chart');assert.equal(pane().props['data-density'],'comfortable');click('Split view');assert.equal(requests,0);});\n      console.log('ZIP43_REPORTS '+JSON.stringify({checks,passed:checks,defaultLayout:'split',normalLayoutRequests:requests,mode:'actual TSX deterministic hook harness, mocked report data; no browser/native fullscreen interaction'}));\n    }],\n"]]},"src/components/AdminReports.tsx":{"edits":[[107,108,"      <div className=\"flex flex-wrap items-center gap-x-3 gap-y-1 mt-1\">{data&&!busy&&<nav aria-label=\"Report sections\" className=\"flex flex-wrap gap-1 print:hidden\">{tabs.map(([id,label])=><button key={id} onClick={()=>{setActive(id);if(id==='explorer')setExplorerVisited(true);}} aria-pressed={active===id} className={active===id?\"cne-report-purple\":\"cne-report-purple-outline\"}>{label}</button>)}</nav>}<details className=\"text-[11px] text-slate-600 print:hidden\"><summary className=\"cursor-pointer font-semibold\">Report guide</summary><p>Current-year data loads automatically. Load Report loads the selected reporting period. Refresh reloads the applied dates. Report filters and chart settings use the loaded data. Compatible filters, columns and chart settings are retained. Explicit session selections are checked against the new report; drill-down, cross-chart filters and presentation permissions are cleared. Confirmed attendance and known hours are counted for completed CNEs only. Session area is not employee posting. Current-roster coverage is not historical compliance.</p></details><p className=\"text-[11px] text-slate-600\">{data?`Loaded: ${formatCneDateDisplay(applied.fromDate)} \u2013 ${formatCneDateDisplay(applied.toDate)}`:'No report currently loaded.'}{draft.fromDate!==applied.fromDate||draft.toDate!==applied.toDate?<strong className=\"text-amber-800\"> \u00b7 Date changes not loaded</strong>:null}</p></div>{filterError&&<p role=\"alert\" className=\"mt-1 text-xs text-rose-700\">{filterError}</p>}{pdfError&&<p role=\"alert\" className=\"mt-1 text-xs text-rose-700\">{pdfError}</p>}\n"],[115,117,"        <div className=\"cne-overview-grid\"><div className=\"cne-overview-print-chart\"><MonthlyChart data={data} comparison={chartComparison} onCompare={comparePeriods} busy={compareBusy} error={compareError} onClear={clearComparison} period={applied} reg={reg} requestDetails={()=>setDetailsRequested(true)} registerNotice={registerNotice} printing={printing}/></div>\n        <div className=\"cne-overview-status flex flex-wrap justify-between gap-2 rounded-md border border-teal-200 bg-white px-3 py-2 text-xs\"><span title=\"Count of distinct scheduled CNE IDs in the loaded reporting period.\">Scheduled: <strong>{data.kpis.scheduled}</strong></span><span title=\"Count of distinct cancelled CNE IDs in the loaded reporting period.\">Cancelled: <strong>{data.kpis.canceled}</strong></span><span title=\"Scheduled CNEs with start date before the current India calendar date.\">Overdue: <strong>{data.kpis.overdueScheduled}</strong></span><span title=\"Completed sessions with zero confirmed attendance visits.\">Completed without attendance: <strong>{data.sessions.filter(s=>s.status==='Completed'&&!s.attendance).length}</strong></span><button className={`${buttonClass} print:hidden`} onClick={()=>downloadReportCsv(summarySection(data),applied)}><Download size={13}/>Summary CSV</button><button className={`${buttonClass} print:hidden`} disabled={pdfBusy} onClick={async()=>{setPdfBusy(true);setPdfError('');try{await downloadReportPdf('CNE Overview',[summarySection(data),monthSection(data),...(compare?[compare]:[])],applied);}catch{setPdfError('Unable to create PDF.');}finally{setPdfBusy(false);}}}><Download size={13}/>Summary PDF</button></div></div>\n"]]},"src/components/reports/ExplorerTable.tsx":{"edits":[[9,10," return <><div className={`cne-table-scroll cne-report-results ${expanded?'max-h-[85dvh]':'max-h-[55dvh]'} overflow-auto rounded-md border border-teal-200`} role=\"region\" aria-label=\"Report Explorer results\" tabIndex={0}><table className=\"cne-report-data-table text-xs border-separate border-spacing-0\" data-matrix={activeMatrix}><thead className=\"sticky top-0 z-20 bg-[#C9E5E6]\"><tr>{display.heads.map((h,i)=>{const j=i-serialOffset;const id=j<dimensionCount?'label':activeMatrix?'attendance':activeColumns[j-dimensionCount];return <th key={i} scope=\"col\" aria-sort={j>=0&&sort.id===id&&(id!=='label'||j===0)?(sort.desc?'descending':'ascending'):undefined} className={`px-2 py-2 ${j>=dimensionCount&&(activeMatrix||explorerMetrics[id]?.unit!=='text')?'text-right':'text-left'} whitespace-nowrap ${i===serialOffset?'sticky left-0 z-30 bg-[#C9E5E6]':''}`}><button className=\"font-semibold\" disabled={j<0||activeMatrix&&j>1} onClick={()=>changeSort(id)}>{h}{j>=0&&sort.id===id?(sort.desc?' \u2193':' \u2191'):''}</button></th>})}</tr></thead><tbody>{displayRows.map((r,i)=>{const row=rows[printing?i:(shownPage-1)*size+i];return <tr key={row.key} className=\"odd:bg-white even:bg-[#F2F7F8] hover:bg-teal-50 focus-within:bg-teal-50\">{r.map((v,j)=>{const id=activeMatrix?(j===1?'attendance':''):activeColumns[j-serialOffset-dimensionCount];return <td key={j} className={`px-2 py-1.5 border-b border-teal-100 ${j===serialOffset?'sticky left-0 z-10 bg-inherit':''} ${typeof v==='number'?'text-right tabular-nums':''}`}>{id&&typeof v==='number'&&v!==0&&explorerMetrics[id].detail!=='none'?<button className=\"font-bold underline text-blue-700 focus-visible:outline focus-visible:outline-blue-700\" onClick={()=>open(row,id)} aria-label={`View ${explorerLabel(id,dataset)} for ${row.labels.join(' / ')}`}>{num(v)}</button>:typeof v==='number'?num(v):v??'Unavailable'}</td>})}</tr>})}</tbody>{display.totalRow&&<tfoot className=\"cne-report-total bg-[#C9E5E6] font-bold\"><tr>{display.totalRow.map((v,j)=>{const id=activeMatrix?'':activeColumns[j-serialOffset-dimensionCount];return <td key={j} className={`px-2 py-2 ${typeof v==='number'?'text-right tabular-nums':''}`}>{id&&typeof v==='number'&&v!==0&&explorerMetrics[id].detail!=='none'?<button className=\"font-bold underline text-blue-700\" onClick={()=>open({key:'__total',labels:['Total'],scope:total},id)}>{num(v)}</button>:typeof v==='number'?num(v):v??'Unavailable'}</td>})}</tr></tfoot>}</table>{!rows.length&&<p className=\"p-3 text-xs\">No matching records.</p>}</div><div className=\"cne-report-pagination flex flex-wrap gap-2 justify-between items-center text-xs print:hidden\"><span>{rows.length?`${(shownPage-1)*size+1}\u2013${Math.min(rows.length,shownPage*size)} of ${rows.length}`:'0 records'}</span><div className=\"flex gap-2 items-center\"><label>Rows <select className={inputClass} value={size} onChange={e=>{setSize(Number(e.target.value));setPage(1);}}>{[25,50,100].map(n=><option key={n}>{n}</option>)}</select></label><button className={buttonClass} disabled={shownPage===1} onClick={()=>setPage(shownPage-1)}>Previous</button><button className={buttonClass} disabled={shownPage*size>=rows.length} onClick={()=>setPage(shownPage+1)}>Next</button></div></div></>;\n"]]},"src/components/reports/ReportExplorer.tsx":{"edits":[[25,25," const [workspaceLayout,setWorkspaceLayout]=useState<'split'|'table'|'chart'>(()=>{try{const v=localStorage.getItem('cne-report-workspace-layout-v1');return v==='table'||v==='chart'?v:'split';}catch{return 'split';}});\n const [density,setDensity]=useState<'compact'|'comfortable'>(()=>{try{return localStorage.getItem('cne-report-table-density-v1')==='comfortable'?'comfortable':'compact';}catch{return 'compact';}});\n const [tableFull,setTableFull]=useState(false),[presetSearch,setPresetSearch]=useState('');\n const presetPicker=useRef<HTMLDetailsElement>(null),tableOpenButton=useRef<HTMLButtonElement>(null),tableNative=useRef(false),tableFullLive=useRef(false),tableScroll=useRef<{top:number;left:number;pageX:number;pageY:number}|null>(null);\n tableFullLive.current=tableFull;\n const chooseWorkspaceLayout=(v:'split'|'table'|'chart')=>{setWorkspaceLayout(v);try{localStorage.setItem('cne-report-workspace-layout-v1',v);}catch{/* storage is optional */}};\n const chooseDensity=(v:'compact'|'comfortable')=>{setDensity(v);try{localStorage.setItem('cne-report-table-density-v1',v);}catch{/* storage is optional */}};\n const closeSettings=()=>{setColumnsOpen(false);setMoreFilters(false);setFormatDraft(null);};\n const closeTableFull=()=>{tableFullLive.current=false;closeSettings();setDetail(null);setTableFull(false);};\n const tableDialogRef=useAccessibleDialog({isOpen:tableFull,onRequestClose:closeTableFull,initialFocus:'[data-table-exit]'});\n const settingsRef=useAccessibleDialog({isOpen:moreFilters||columnsOpen||!!formatDraft,onRequestClose:closeSettings});\n const enterTableFull=()=>{if(tableFullLive.current||presentation||exporting||dashBusy||forceCharts)return;closeSettings();setDetail(null);setBinDetail(null);setChartDetail(null);setEditingChart(null);const el=tableDialogRef.current?.querySelector<HTMLElement>('.cne-report-results');tableScroll.current={top:el?.scrollTop??0,left:el?.scrollLeft??0,pageX:typeof window==='undefined'?0:window.scrollX??0,pageY:typeof window==='undefined'?0:window.scrollY??0};tableFullLive.current=true;setTableFull(true);if(typeof document!=='undefined'&&!document.fullscreenElement&&document.documentElement.requestFullscreen){try{Promise.resolve(document.documentElement.requestFullscreen()).then(()=>{if(tableFullLive.current)tableNative.current=true;else if(document.fullscreenElement&&document.exitFullscreen)void Promise.resolve(document.exitFullscreen()).catch(()=>{});}).catch(()=>{});}catch{/* viewport fallback */}}};\n useEffect(()=>{if(typeof document==='undefined')return;if(!tableFull){if(tableNative.current){tableNative.current=false;if(document.fullscreenElement&&document.exitFullscreen)void Promise.resolve(document.exitFullscreen()).catch(()=>{});}const saved=tableScroll.current;if(saved){tableScroll.current=null;const restore=()=>{const el=tableDialogRef.current?.querySelector<HTMLElement>('.cne-report-results');if(el){el.scrollTop=saved.top;el.scrollLeft=saved.left;}window.scrollTo?.(saved.pageX,saved.pageY);tableOpenButton.current?.focus({preventScroll:true});};if(typeof window.requestAnimationFrame==='function')window.requestAnimationFrame(restore);else restore();}return;}const changed=()=>{if(tableNative.current&&!document.fullscreenElement){tableNative.current=false;closeTableFull();}};document.addEventListener('fullscreenchange',changed);return()=>document.removeEventListener('fullscreenchange',changed);},[tableFull]);\n useEffect(()=>()=>{tableFullLive.current=false;if(typeof document!=='undefined'&&tableNative.current&&document.fullscreenElement){tableNative.current=false;if(document.exitFullscreen)void Promise.resolve(document.exitFullscreen()).catch(()=>{});}},[]);\n"],[43,44," const enterPresentation=(kind:'dashboard'|'focus',id?:string)=>{if(dashBusy||forceCharts||exporting||tableFullLive.current)return;closeSettings();setDetail(null);setBinDetail(null);setChartDetail(null);setEditingChart(null);setAllowNames(false);setAllowLabels(false);setFocusId(id||visibleCards[0].id);presentationLive.current=true;setPresentation(kind);if(typeof document!=='undefined'&&!document.fullscreenElement&&document.documentElement.requestFullscreen){try{Promise.resolve(document.documentElement.requestFullscreen()).then(()=>{if(presentationLive.current)nativePresentation.current=true;else if(document.fullscreenElement&&document.exitFullscreen)void Promise.resolve(document.exitFullscreen()).catch(()=>{});}).catch(()=>{});}catch{/* embedded browser: fixed viewport fallback */}}};\n"],[117,118," const print=async()=>{setExportError('');if(!tableFull)flushSync(()=>setForceCharts(true));try{await openReportPrint(exportSection.title,[exportSection],period,{retrieved:refreshed,chartRoot:tableFull?undefined:'.cne-explorer-workspace',repeatColumns:activeMatrix?2:dims.length+serialOffset});}catch(e){setExportError(e instanceof Error?e.message:'Unable to print or create PDF.');}finally{setForceCharts(false);}};\n"],[135,137," return <div className=\"cne-explorer-workspace cne-report-workspace space-y-3\" data-layout={workspaceLayout} data-force-charts={forceCharts||printing}><div className=\"cne-report-edit-workspace cne-report-config\" hidden={!!presentation||tableFull}><Panel title=\"Report Explorer\"><div className=\"cne-report-toolbar flex flex-wrap gap-1.5 items-center print:hidden\"><details ref={presetPicker} className=\"cne-report-preset-picker\"><summary className=\"cne-report-preset\" title=\"Presets keep the retrieved period\"><span>Report Preset:</span> <strong>{preset}</strong><span aria-hidden=\"true\"> \u25be</span></summary><div className=\"cne-report-select-popup\"><label className=\"block text-xs\">Search presets<input className={`${inputClass} w-full mt-1`} value={presetSearch} onChange={e=>setPresetSearch(e.target.value)} placeholder=\"Search report presets\"/></label><select aria-label=\"Report preset\" title=\"Selecting a preset keeps the retrieved reporting period\" className={`${inputClass} w-full mt-2`} size={7} value={preset} onChange={e=>{applyPreset(e.target.value);setPresetSearch('');if(presetPicker.current)presetPicker.current.open=false;}}>{(!presetSearch||'custom report'.includes(presetSearch.toLowerCase())||preset==='Custom Report')&&<option>Custom Report</option>}{[['Ward-level reports',Object.keys(explorerPresets).filter(p=>p.toLowerCase().startsWith('ward'))],['CNE activity',Object.keys(explorerPresets).filter(p=>explorerPresets[p].dataset==='activity'&&!p.toLowerCase().startsWith('ward')&&p!=='Post-test Outcomes')],['Employee & attendance',Object.keys(explorerPresets).filter(p=>explorerPresets[p].dataset==='employees')],['Teaching & evaluation',Object.keys(explorerPresets).filter(p=>explorerPresets[p].dataset==='resources'||p==='Post-test Outcomes')]].map(([label,items])=>{const matches=(items as string[]).filter(p=>p===preset||p.toLowerCase().includes(presetSearch.trim().toLowerCase()));return matches.length?<optgroup key={String(label)} label={String(label)}>{matches.map(p=><option key={p}>{p}</option>)}</optgroup>:null;})}</select><button type=\"button\" className={`${buttonClass} mt-2`} onClick={()=>{setPresetSearch('');if(presetPicker.current)presetPicker.current.open=false;}}>Close presets</button></div></details><label className=\"text-xs\">Analyze <select aria-label=\"Analyze\" className={inputClass} value={dataset} onChange={e=>changeDataset(e.target.value as ExplorerDataset)}><option value=\"activity\">CNE Activity</option><option value=\"employees\">Employee Participation</option><option value=\"resources\">Resource Persons</option></select></label><label className=\"text-xs\">Group by <select aria-label=\"Group by\" className={inputClass} value={effectiveGroup} onChange={e=>{setSyncedScope(null);setGroupBy(e.target.value as ExplorerDimension);setPreset('Custom Report');setPage(1);setDetail(null);}}>{allowedGroups.map(d=><option value={d} key={d}>{groupLabel(d)}</option>)}</select></label><label className=\"text-xs\">Then by <select className={inputClass} value={effectiveSecondary||''} onChange={e=>{setSyncedScope(null);setSecondary(e.target.value as ExplorerDimension|'');setPage(1);}}><option value=\"\">None</option>{allowedGroups.filter(d=>d!==effectiveGroup).map(d=><option value={d} key={d}>{groupLabel(d)}</option>)}</select></label><div className=\"cne-report-secondary-actions flex flex-wrap gap-1.5 items-center\"><button className={buttonClass} onClick={()=>{setColumnsOpen(false);setFormatDraft(null);setMoreFilters(v=>!v);}} aria-expanded={moreFilters}>More filters{filterCount?` (${filterCount})`:\"\"}</button><button className={buttonClass} onClick={()=>{setMoreFilters(false);setFormatDraft(null);setColumnsOpen(v=>!v);}} aria-expanded={columnsOpen}>Columns ({activeColumns.length+dims.length})</button><button className={buttonClass} disabled={activeMatrix} aria-expanded={!!formatDraft} onClick={()=>{setMoreFilters(false);setColumnsOpen(false);setFormatDraft(v=>v?null:{...format,headings:{...format.headings}});}}>Report Format</button><button className={buttonClass} onClick={resetExplorer}>Reset report</button></div></div>\n <details className=\"text-[11px] text-slate-600\"><summary className=\"cursor-pointer\">Report guide</summary><p>Analysis includes completed CNEs and confirmed attendance only. Selecting a preset replaces report filters, not the retrieved reporting period.</p></details>\n"],[144,147,""],[148,149," <div className=\"cne-report-layout-switch print:hidden\" aria-label=\"Report display mode\">{(['split','table','chart'] as const).map(v=><button key={v} type=\"button\" aria-pressed={workspaceLayout===v} className={workspaceLayout===v?primaryClass:buttonClass} onClick={()=>chooseWorkspaceLayout(v)}>{v==='split'?'Split view':v==='table'?'Table view':'Chart view'}</button>)}</div></Panel></div><div className=\"cne-report-result-grid\"><div ref={tableDialogRef} className={`cne-report-table-pane ${tableFull?'cne-table-fullscreen':''}`} data-density={density} role={tableFull?'dialog':undefined} aria-modal={tableFull?true:undefined} aria-label={tableFull?'Full screen report table':undefined} tabIndex={tableFull?-1:undefined} hidden={!!presentation}><Panel title=\"Report results\">{tableFull&&<div className=\"cne-full-table-toolbar print:hidden\"><span className=\"text-xs text-slate-600\">Authorized report data \u00b7 may contain staff information</span><button data-table-exit=\"true\" className=\"cne-report-purple\" onClick={closeTableFull}>Exit full screen</button></div>}\n {enabled&&<><div className=\"text-left py-1\"><h3 className=\"font-semibold text-[#18343F] text-sm break-words\">{display.title}</h3><p className=\"text-xs text-slate-600\">{reportPeriodLabel(period)}</p></div><div className=\"flex flex-wrap gap-2 items-center print:hidden\"><input className={`${inputClass} flex-1 min-w-32`} aria-label=\"Search report rows\" placeholder=\"Search report rows\" value={tableSearch} onChange={e=>{setTableSearch(e.target.value);setPage(1);}}/><button className={buttonClass} disabled={!matrixAllowed} onClick={()=>{setMatrix(v=>!v);setMatrixPage(0);}}>{activeMatrix?'Summary table':'Attendance matrix'}</button><details className=\"cne-report-export\"><summary className={buttonClass}>Export \u25be</summary><div className=\"cne-report-export-menu\"><button className={buttonClass} onClick={()=>downloadReportCsv(exportSection,period)}>CSV</button>{dataset==='employees'&&matrixAllowed&&<button className={buttonClass} onClick={()=>downloadReportExcel([section,matrixSection(completed),{title:'Selected CNEs',heads:['CNE ID','Date','Topic','Type','Area'],rows:completed.map(s=>[s.id,s.day,s.topic,s.type,s.area])},{title:'Methods and filters',heads:['Definition'],rows:filterNote.split('\\n').map(n=>[n])}],period)}>Excel</button>}<button className={buttonClass} disabled={exporting} onClick={exportPdf}>PDF</button><button className={buttonClass} onClick={print}>Print</button></div></details><button className={buttonClass} onClick={()=>{setMoreFilters(false);setFormatDraft(null);setColumnsOpen(v=>!v);}}>Columns</button><label className=\"text-xs\">Density <select aria-label=\"Table row density\" className={inputClass} value={density} onChange={e=>chooseDensity(e.target.value as 'compact'|'comfortable')}><option value=\"compact\">Compact</option><option value=\"comfortable\">Comfortable</option></select></label><button ref={tableOpenButton} hidden={tableFull} className=\"cne-report-purple\" disabled={exporting||dashBusy||forceCharts} onClick={enterTableFull}>Full Screen Table</button><button type=\"button\" className={buttonClass} aria-expanded={expandedTable} onClick={()=>setExpandedTable(v=>!v)}>{expandedTable?'Collapse table':'Expand table'}</button></div>{exportError&&<p className=\"text-xs text-rose-700\">{exportError}</p>}{matrix&&!matrixAllowed&&<p className=\"text-xs\">Matrix requires individual participant grouping without a secondary group and at most 150 selected CNEs.</p>}{activeMatrix&&<div className=\"flex gap-2 items-center text-xs print:hidden\"><span>Matrix columns {matrixPage*20+1}\u2013{Math.min(completed.length,(matrixPage+1)*20)} of {completed.length} (CSV includes all)</span><button className={buttonClass} disabled={!matrixPage} onClick={()=>setMatrixPage(p=>p-1)}>Previous sessions</button><button className={buttonClass} disabled={(matrixPage+1)*20>=completed.length} onClick={()=>setMatrixPage(p=>p+1)}>Next sessions</button></div>}\n {!rows.length&&<p role=\"status\" className=\"text-xs text-slate-600\">No matching report rows for {reportPeriodLabel(period)}. {filterCount>0?'Review or clear active filters.':'Choose a different period or grouping.'} {filterCount>0&&<button className={buttonClass} onClick={()=>{setExtra({});setSessionSelection(null);setParticipantType(null);setSource(null);setEmployeeSearch('');setIncludeZero(false);setTableSearch('');releaseSync();setDetail(null);setPage(1);}}>Clear report filters</button>}</p>}\n"],[150,151," </Panel></div><section ref={dashboardRef} hidden={tableFull} role={presentation?'dialog':undefined} aria-modal={presentation?true:undefined} aria-label={presentation?'Dashboard presentation':undefined} tabIndex={presentation?-1:undefined} className={`cne-visual-dashboard ${presentation?'cne-dashboard-present':''} ${presentation&&fit?'cne-dashboard-fit':''}`}>\n"],[157,158," </section></div><div className=\"cne-report-edit-workspace\" hidden={!!presentation||tableFull}><Panel title=\"Calculation Methods\"><details open={printing||notesOpen} onToggle={e=>{if(!printing)setNotesOpen(e.currentTarget.open);}}><summary className=\"text-xs cursor-pointer\">Selected field definitions</summary><div className=\"space-y-1 mt-2 text-xs text-slate-600\"><p className=\"hidden print:block whitespace-pre-line\">{filterNote.split(\"\\n\").slice(0,4).join(\"\\n\")}</p>{activeMatrix&&<p>Matrix: Yes = matching confirmed attendance; dash = no matching confirmed attendance. Totals are attendance visits.</p>}{notes.map(n=><p key={n}>{n}</p>)}{total.sessions.some(s=>s.durationHours===null)&&<p className=\"text-amber-800\">Some contributing CNEs have missing durations; known hour totals may be incomplete.</p>}{dataset==='employees'&&!includeZero&&<p>Enable Include zero-attendance current roster to calculate full-roster coverage.</p>}{includeZero&&<p>Current roster coverage is not historical workforce compliance. Attendance source and participant filters affect the selected population.</p>}</div></details></Panel></div>\n {(!presentation&&(moreFilters||columnsOpen||!!formatDraft))&&<div className=\"cne-report-config-overlay print:hidden\"><div ref={settingsRef} role=\"dialog\" aria-modal=\"true\" aria-label={moreFilters?'More filters':columnsOpen?'Select report columns':'Report format'} tabIndex={-1} className=\"cne-report-config-dialog\"><div className=\"flex justify-between items-center gap-2\"><h2 className=\"font-semibold text-sm\">{moreFilters?'More filters':columnsOpen?'Select report columns':'Report format'}</h2><button className={buttonClass} onClick={closeSettings}>Close</button></div> {moreFilters&&<div className=\"cne-report-filters border border-slate-200 rounded-md p-2 space-y-2 print:hidden\"><div className=\"flex flex-wrap gap-2\">{(['type','category','area','topic','mode','module'] as ExplorerDimension[]).map(d=><MultiSelect key={d} label={groupLabel(d)} options={filterOptions[d]} selected={extra[d]??null} onCommit={v=>{setExtra(old=>{const next={...old};if(v===null)delete next[d];else next[d]=v;return next;});setPage(1);}}/>)}<MultiSelect label=\"Choose CNE sessions\" allLabel=\"All matching CNEs\" options={filteredOptions.map(s=>({value:s.id,label:`${s.day} \u00b7 ${s.topic} \u00b7 ${s.area} (${s.id})`}))} selected={sessionSelection} onCommit={v=>{setSessionSelection(v);setPage(1);setMatrixPage(0);}}/></div>{dataset==='employees'&&<div className=\"flex flex-wrap gap-2 items-center\"><MultiSelect label=\"Participant type\" options={['INTERNAL','EXTERNAL','UNKNOWN'].map(v=>({value:v,label:v}))} selected={participantType} onCommit={setParticipantType}/><input className={inputClass} placeholder=\"Employee name or ID\" value={employeeSearch} onChange={e=>setEmployeeSearch(e.target.value)}/><MultiSelect label=\"Attendance source\" options={[...new Set(['MANUAL','QR','POST_TEST','RETROSPECTIVE',...(reg?.attendanceRows??[]).map(v=>v.source)])].map(v=>({value:v,label:v||'Unknown'}))} selected={source} onCommit={setSource}/><label className=\"text-xs flex items-center gap-1\"><input type=\"checkbox\" checked={includeZero} disabled={!reg?.coverage.available} onChange={e=>setIncludeZero(e.target.checked)}/>Include zero-attendance current roster</label></div>}<p className=\"text-[11px] text-slate-600\">{categoryNote}</p><div className=\"flex justify-end\"><button className={primaryClass} onClick={()=>setMoreFilters(false)}>Done</button></div></div>}\n {columnsOpen&&<div className=\"border border-teal-200 p-2 rounded-md print:hidden\"><p className=\"text-xs mb-1\">Group columns are required. Select and reorder measures.</p><div className=\"grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1\">{[...activeColumns,...available.filter(id=>!activeColumns.includes(id))].map(id=><div key={id} className=\"flex gap-1 items-center text-xs\"><label className=\"flex gap-1 items-center flex-1\"><input type=\"checkbox\" checked={activeColumns.includes(id)} disabled={activeColumns.length===1&&activeColumns.includes(id)} onChange={e=>{setColumns(old=>e.target.checked?[...new Set([...activeColumns,id])]:activeColumns.filter(x=>x!==id));setPreset('Custom Report');}}/>{explorerLabel(id,dataset)}</label>{activeColumns.includes(id)&&<><button className={buttonClass} aria-label={`Move ${id} up`} disabled={activeColumns.indexOf(id)===0} onClick={()=>{const a=[...activeColumns],i=a.indexOf(id);[a[i-1],a[i]]=[a[i],a[i-1]];setColumns(a);}}>\u2191</button><button className={buttonClass} aria-label={`Move ${id} down`} disabled={activeColumns.indexOf(id)===activeColumns.length-1} onClick={()=>{const a=[...activeColumns],i=a.indexOf(id);[a[i],a[i+1]]=[a[i+1],a[i]];setColumns(a);}}>\u2193</button></>}</div>)}</div><button className={buttonClass} onClick={()=>setColumnsOpen(false)}>Done</button></div>}\n {formatDraft&&!activeMatrix&&<div className=\"cne-report-filters border border-slate-200 rounded-md p-3 space-y-2 print:hidden\" aria-label=\"Report formatting\"><p className=\"text-xs font-semibold\">Report Format</p><div className=\"flex flex-wrap gap-3 items-end\"><label className=\"text-xs flex-1 min-w-[220px]\">Report title<input aria-label=\"Report title\" className={`${inputClass} w-full`} maxLength={100} value={formatDraft.title} placeholder={rawSection.title} onChange={e=>setFormatDraft(v=>v?{...v,title:e.target.value}:v)}/></label><label className=\"text-xs\">Month display format<select aria-label=\"Month display format\" className={inputClass} value={formatDraft.monthFormat} onChange={e=>setFormatDraft(v=>v?{...v,monthFormat:e.target.value as ReportMonthFormat}:v)}><option value=\"iso\">2025-10</option><option value=\"short\">Oct 2025</option><option value=\"long\">October 2025</option></select></label><label className=\"text-xs flex items-center gap-1\"><input type=\"checkbox\" checked={formatDraft.serial} onChange={e=>setFormatDraft(v=>v?{...v,serial:e.target.checked}:v)}/>Include serial number column</label></div><p className=\"text-xs text-slate-600\">Customize visible column headings. Blank restores the original heading. Calculation definitions remain unchanged.</p><div className=\"grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2\">{formatKeys.map((key,i)=><label key={key} className=\"text-xs\">{heads[i]}<input aria-label={`Heading for ${heads[i]}`} className={`${inputClass} w-full`} maxLength={70} placeholder={heads[i]} value={formatDraft.headings[key]||''} onChange={e=>setFormatDraft(v=>v?{...v,headings:{...v.headings,[key]:e.target.value}}:v)}/></label>)}</div><div className=\"flex flex-wrap justify-end gap-2\"><button className={buttonClass} onClick={()=>setFormatDraft(defaultReportFormat())}>Reset format</button><button className={buttonClass} onClick={()=>setFormatDraft(null)}>Cancel</button><button className={primaryClass} onClick={()=>{setFormat(formatDraft);setFormatDraft(null);}}>Done</button></div></div>}\n</div></div>}\n"],[160,161," {detail&&!presentation&&<ExplorerModal asPopup={tableFull} title={detail.title} section={detailSection} period={period} printing={printing} retrieved={refreshed} notice={!detailSection?(registerNotice||<p className=\"text-xs p-2\">Supporting records unavailable. Refresh if the report generation has changed.</p>):null} onClose={()=>setDetail(null)}/>}\n"]]},"src/styles/reports.css":{"edits":[[58,58,"\n/* ZIP43: desktop-first report workspace. Layout preferences are UI-only. */\n.cne-reports-v2 .cne-report-purple,.cne-reports-v2 .cne-report-preset {display:inline-flex;align-items:center;gap:.35rem;background:#7e22ce;color:#fff;border:1px solid #7e22ce;border-radius:6px;padding:6px 10px;font-size:.75rem;font-weight:600;cursor:pointer;max-width:100%;}\n.cne-reports-v2 .cne-report-purple:hover,.cne-reports-v2 .cne-report-preset:hover {background:#6b21a8;}\n.cne-reports-v2 .cne-report-purple-outline {background:#fff;color:#7e22ce;border:1px solid #7e22ce;border-radius:6px;padding:6px 10px;font-size:.75rem;font-weight:600;}\n.cne-reports-v2 .cne-report-purple:disabled {opacity:.45;cursor:not-allowed;}\n.cne-reports-v2 .cne-report-preset-picker {position:relative;min-width:0;max-width:100%;}\n.cne-reports-v2 .cne-report-preset {white-space:normal;text-align:left;overflow-wrap:anywhere;list-style:none;}\n.cne-reports-v2 .cne-report-preset::-webkit-details-marker {display:none;}\n.cne-reports-v2 .cne-report-workspace,.cne-reports-v2 .cne-report-table-pane,.cne-reports-v2 .cne-report-result-grid {min-width:0;max-width:100%;}\n.cne-reports-v2 .cne-report-result-grid {display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;}\n.cne-reports-v2 .cne-report-table-pane {flex:3 1 460px;}\n.cne-reports-v2 .cne-report-result-grid>.cne-visual-dashboard {flex:2 1 320px;}\n.cne-reports-v2 [data-layout=\"table\"] .cne-report-result-grid>.cne-visual-dashboard:not(.cne-dashboard-present) {display:none;}\n.cne-reports-v2 [data-layout=\"chart\"] .cne-report-table-pane:not(.cne-table-fullscreen) {display:none;}\n.cne-reports-v2 [data-layout=\"table\"][data-force-charts=\"true\"] .cne-report-result-grid>.cne-visual-dashboard:not(.cne-dashboard-present) {display:flex;position:absolute;left:-100000px;width:960px;}\n.cne-reports-v2 .cne-report-layout-switch {display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;}\n.cne-reports-v2 .cne-report-config>.cne-report-panel {padding:8px 10px;}\n.cne-reports-v2 .cne-report-data-table {width:max-content;min-width:min(100%,420px);max-width:none;}\n.cne-reports-v2 .cne-report-data-table th,.cne-reports-v2 .cne-report-data-table td {vertical-align:top;}\n.cne-reports-v2 .cne-report-data-table td:not(.tabular-nums) {min-width:3rem;max-width:24rem;overflow-wrap:anywhere;}\n.cne-reports-v2 .cne-report-data-table th button {white-space:normal;max-width:16rem;}\n.cne-reports-v2 [data-density=\"compact\"] .cne-report-data-table :is(th,td) {padding:.35rem .55rem;line-height:1.35;}\n.cne-reports-v2 [data-density=\"comfortable\"] .cne-report-data-table :is(th,td) {padding:.65rem .7rem;line-height:1.5;}\n.cne-reports-v2 .cne-report-data-table[data-matrix=\"true\"] td {white-space:nowrap;}\n.cne-reports-v2 .cne-report-data-table tfoot {position:sticky;bottom:0;z-index:21;}\n.cne-reports-v2 .cne-report-export {position:relative;}\n.cne-reports-v2 .cne-report-export-menu {position:absolute;top:100%;right:0;min-width:120px;display:grid;gap:4px;background:white;border:1px solid #a9c2c7;border-radius:8px;padding:6px;z-index:50;box-shadow:0 4px 16px #18343f22;}\n.cne-reports-v2 .cne-report-config-overlay {position:fixed;inset:0;z-index:108;display:flex;align-items:center;justify-content:center;padding:12px;background:#0005;}\n.cne-reports-v2 .cne-report-config-dialog {background:#fff;color:#18343f;border-radius:10px;border:1px solid #a9c2c7;width:min(760px,100%);max-height:85dvh;overflow:auto;padding:12px;}\n.cne-reports-v2 .cne-overview-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}\n.cne-reports-v2 .cne-overview-status {align-content:start;align-items:center;}\n.cne-reports-v2 .cne-overview-status>span {flex:1 1 100%;display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #e6f1f2;}\n@media(min-width:1000px){.cne-reports-v2 .cne-overview-grid {grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start;}}\n/* Fit split panes by their actual available width, not viewport width alone. */\n.cne-reports-v2 .cne-dashboard-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));}\n.cne-reports-v2 .cne-dashboard-grid[data-columns=\"1\"] {grid-template-columns:minmax(0,1fr);}\n.cne-reports-v2 .cne-dashboard-grid[data-columns=\"2\"] {grid-template-columns:repeat(auto-fit,minmax(min(100%,max(320px,48%)),1fr));}\n.cne-reports-v2 .cne-dashboard-grid[data-columns=\"3\"] {grid-template-columns:repeat(auto-fit,minmax(min(100%,max(270px,31%)),1fr));}\n.cne-reports-v2 .cne-table-fullscreen {position:fixed;inset:0;z-index:95;background:#e5eff1;padding:clamp(8px,1.5vw,20px);overflow:auto;overscroll-behavior:contain;max-width:none;}\n.cne-reports-v2 .cne-table-fullscreen>.cne-report-panel {min-height:100%;display:flex;flex-direction:column;}\n.cne-reports-v2 .cne-table-fullscreen .cne-report-results {flex:1 1 auto;max-height:none;min-height:0;}\n.cne-reports-v2 .cne-table-fullscreen>.cne-report-panel {height:100%;}\n.cne-reports-v2 .cne-full-table-toolbar {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;}\n.cne-reports-v2 .cne-table-fullscreen .cne-report-pagination {flex-shrink:0;}\n.cne-reports-v2 .cne-report-workspace [hidden] {display:none!important;}\n@media(max-width:640px){.cne-reports-v2 .cne-report-result-grid {display:block;}.cne-reports-v2 .cne-report-result-grid>.cne-visual-dashboard {margin-top:10px;}.cne-reports-v2 .cne-report-preset-picker {width:100%;}.cne-reports-v2 .cne-report-preset {width:100%;}.cne-reports-v2 .cne-report-config-dialog {max-height:calc(100dvh - 32px);}.cne-reports-v2 .cne-table-fullscreen {padding:8px 8px max(8px,env(safe-area-inset-bottom));}.cne-reports-v2 .cne-report-data-table {min-width:min(100%,320px);}.cne-reports-v2 .cne-report-export-menu {right:auto;left:0;}}\n@media print {\n .cne-reports-v2 .cne-report-result-grid {display:block;}\n .cne-reports-v2 [data-layout=\"table\"] .cne-report-result-grid>.cne-visual-dashboard:not([hidden]),.cne-reports-v2 [data-layout=\"chart\"] .cne-report-table-pane:not([hidden]) {display:block;position:static;}\n .cne-reports-v2 .cne-report-data-table {width:100%;min-width:0;}\n .cne-reports-v2 .cne-report-data-table tfoot {position:static;}\n body:has(.cne-table-fullscreen) * {visibility:hidden!important;}\n body:has(.cne-table-fullscreen) .cne-table-fullscreen,body:has(.cne-table-fullscreen) .cne-table-fullscreen * {visibility:visible!important;}\n body:has(.cne-table-fullscreen) .cne-table-fullscreen {position:absolute!important;inset:0 auto auto 0!important;width:100%!important;max-width:100%!important;height:auto!important;overflow:visible!important;padding:0!important;}\n body:has(.cne-table-fullscreen) .cne-table-fullscreen>.cne-report-panel {height:auto;display:block;}\n body:has(.cne-table-fullscreen) .cne-table-fullscreen .cne-report-results {max-height:none!important;overflow:visible!important;}\n body:has(.cne-table-fullscreen) .cne-table-fullscreen button:not(table button),body:has(.cne-table-fullscreen) .cne-table-fullscreen .print\\:hidden {display:none!important;}\n body:has(.cne-table-fullscreen) .cne-table-fullscreen td button {color:inherit!important;}\n}\n\n@media screen and (max-width:640px){\n .cne-reports-v2 :is(.cne-report-purple,.cne-report-purple-outline,.cne-report-preset,.cne-report-layout-switch button,.cne-report-config-dialog button,.cne-report-table-pane button:not(td button)) {min-height:40px;}\n .cne-reports-v2 :is(.cne-report-config-dialog,.cne-report-table-pane) :is(input:not([type=\"checkbox\"]),select) {max-width:100%;font-size:16px;}\n}\n"]]}}
+<<<END EXACT LINE PATCH>>>
+

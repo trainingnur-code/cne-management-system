@@ -1,0 +1,34 @@
+// Historical ZIP 48 scoring oracle; test-only, never deployed.
+function cneHybridBankScoreConcept_(concept,row,cols) {
+  var variants=concept.variants||[concept.name];
+  // Topic, subtopic, keywords and question stem provide primary evidence.
+  // A broad textbook chapter alone must NEVER qualify a question.
+  var fields=[['topic',55],['subtopic',50],['keywords',45],['question',40]];
+  var best=0;
+  fields.forEach(function(pair){
+    var value=cneHybridClinicalText_(row[cols[pair[0]]]);
+    variants.forEach(function(phrase){
+      var p=cneHybridClinicalText_(phrase);
+      if(!p)return;
+      var exact=cneHybridClinicalContains_(value,p);
+      // Unknown titles require phrase overlap of >= 2 meaningful tokens,
+      // preventing one generic word ("care") or broad chapter from matching.
+      var terms=cneHybridClinicalDistinctive_(p);
+      var hits=terms.filter(function(t){return cneHybridClinicalContains_(value,t);}).length;
+      var minHits=terms.length===1?1:Math.max(2,Math.ceil(terms.length*0.8));
+      var matches=exact || (concept.kind==='literal' && terms.length && hits>=minHits);
+      if(matches) best=Math.max(best,pair[1]+(exact?25:Math.floor(15*hits/terms.length)));
+    });
+  });
+  return best;
+}
+
+function cneHybridBankScore_(topic,row,cols,analysis) {
+  var recognized=analysis||cneHybridClinicalAnalyze_(topic);
+  if(recognized.requiresClarification)return 0;
+  var score=0;
+  recognized.concepts.forEach(function(concept){
+    score=Math.max(score,cneHybridBankScoreConcept_(concept,row,cols));
+  });
+  return score;
+}

@@ -9,8 +9,7 @@ import {
   Mail,
   Send,
   UserRound,
-  X,
-  XCircle
+  X
 } from 'lucide-react';
 import { SessionUser, CNEQuestion, PostTestSubmissionResult } from '../../types';
 import {
@@ -19,7 +18,8 @@ import {
 } from '../../services/api';
 import { useToast } from '../Toast';
 import { CNEQuestionImage } from './CNEQuestionImage';
-import { formatCneDateTimeDisplay } from '../../utils';
+import { formatEventTimestampIST } from '../../utils';
+import { PostTestResults } from './PostTestResults';
 
 interface CNEPostTestModalProps {
   cneId?: string;
@@ -39,7 +39,7 @@ const normalizeEmployeeId = (value: string) => value.trim().toUpperCase();
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
 
 function formatPostTestTimestamp(ts?: string | null): string {
-  return formatCneDateTimeDisplay(ts);
+  return formatEventTimestampIST(ts);
 }
 
 export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
@@ -69,6 +69,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [priorSubmission, setPriorSubmission] = useState<any>(null);
   const [resolvedCneId, setResolvedCneId] = useState(cneId || '');
+  const [topic,setTopic] = useState('');
   const [questions, setQuestions] = useState<CNEQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [imagesReady, setImagesReady] = useState<Record<string, boolean>>({});
@@ -98,6 +99,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
   };
 
   const resetQuestionState = () => {
+    setTopic('');
     setQuestions([]);
     setAnswers({});
     setAlreadySubmitted(false);
@@ -167,6 +169,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
       if (res.success && res.data) {
         setResolvedCneId(res.data.cneId);
+        setTopic(res.data.topic || '');
         // An existing verified submission goes straight to the SAME result/review UI.
         setAlreadySubmitted(Boolean(res.data.alreadySubmitted && !res.data.recoveredResult));
         setPriorSubmission(res.data.submission || null);
@@ -575,11 +578,12 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
         {/* Header */}
         <div className="px-6 py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/70">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
               <Award className="w-5 h-5" />
             </div>
             <div>
               <h3 id="cne-posttest-dialog-title" className="text-sm sm:text-base font-bold text-slate-900 leading-snug">CNE Post-Test Evaluation</h3>
+              {topic && <p className="break-words text-sm font-medium text-teal-900">{topic}</p>}
               {resolvedCneId && <p className="text-[11px] text-slate-500 mt-0.5">CNE ID: {resolvedCneId}</p>}
             </div>
           </div>
@@ -904,113 +908,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
             </div>
           ) : submissionResult ? (
-            /* Post-Submission Results & Review View */
-            <div className="space-y-6">
-              {submissionResult.recovered && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold text-xs flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4" /> Your previously saved Post-Test result has been retrieved. No new attempt was created.
-                </div>
-              )}
-              {(() => {
-                const isPassed = Boolean(submissionResult.passed ?? ((submissionResult.percentage || 0) >= 60));
-                return (
-                  <div className={`p-5 rounded-2xl border text-center space-y-2.5 ${
-                    isPassed
-                      ? 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
-                      : 'bg-amber-50/90 border-amber-200 text-amber-950'
-                  }`}>
-                    <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto ${
-                      isPassed ? 'bg-emerald-200 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {isPassed ? <Award className="w-6 h-6 text-emerald-700" /> : <AlertTriangle className="w-6 h-6 text-amber-700" />}
-                    </div>
-                    <h4 className={`text-base font-bold ${isPassed ? 'text-emerald-950' : 'text-amber-950'}`}>
-                      {isPassed ? 'Passed' : 'Needs Improvement'}
-                    </h4>
-                    {verifiedLabel && (
-                      <p className={`text-xs font-semibold ${isPassed ? 'text-emerald-900' : 'text-amber-900'}`}>
-                        {verifiedLabel}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center justify-center gap-2.5 text-xs pt-1">
-                      <div className={`px-3.5 py-1.5 rounded-xl border shadow-xs ${
-                        isPassed ? 'bg-white border-emerald-200 text-emerald-800' : 'bg-white border-amber-200 text-amber-800'
-                      }`}>
-                        <span className="text-slate-500 font-medium">Score: </span>
-                        <strong className="font-mono font-bold">
-                          {submissionResult.score} / {submissionResult.totalQuestions}
-                        </strong>
-                      </div>
-                      <div className={`px-3.5 py-1.5 rounded-xl border shadow-xs ${
-                        isPassed ? 'bg-white border-emerald-200 text-emerald-800' : 'bg-white border-amber-200 text-amber-800'
-                      }`}>
-                        <span className="text-slate-500 font-medium">Percentage: </span>
-                        <strong className="font-mono font-bold">
-                          {submissionResult.percentage}%
-                        </strong>
-                      </div>
-                      <div className={`px-3.5 py-1.5 rounded-xl border shadow-xs ${
-                        isPassed ? 'bg-white border-emerald-200 text-emerald-700' : 'bg-white border-amber-200 text-amber-700'
-                      }`}>
-                        <span className="text-slate-500 font-medium">Status: </span>
-                        <strong className="font-bold">
-                          {isPassed ? 'Passed' : 'Needs Improvement'}
-                        </strong>
-                      </div>
-                      <div className="bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-xs">
-                        <span className="text-slate-500 font-medium">Pass threshold: </span>
-                        <strong className="text-slate-700 font-bold">60%</strong>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="space-y-3">
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wider">Detailed Answer Review &amp; Clinical Rationales</h5>
-                <div className="grid grid-cols-1 gap-4 items-start">
-                  {submissionResult.review.map((item, idx) => (
-                    <div
-                      key={item.questionId || idx}
-                      className={`p-4 rounded-xl border text-xs bg-white shadow-xs ${item.isCorrect ? 'border-emerald-200' : 'border-rose-200'}`}
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-700">Q{idx + 1}.</span>
-                          <span className="font-semibold text-slate-900">{item.question}</span>
-                        </div>
-                        {item.isCorrect ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0">
-                            <CheckCircle2 className="w-3 h-3" /> Correct
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full shrink-0">
-                            <XCircle className="w-3 h-3" /> Incorrect
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] mt-2 pt-2 border-t border-slate-100">
-                        <div>
-                          <span className="text-slate-500">Your Answer: </span>
-                          <strong className={item.isCorrect ? 'text-emerald-800' : 'text-rose-800'}>Option {item.userAnswer || 'None'}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500">Correct Answer: </span>
-                          <strong className="text-emerald-800">Option {item.correctAnswer}</strong>
-                        </div>
-                      </div>
-
-                      {item.explanation && (
-                        <p className="mt-2 text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200 leading-relaxed">
-                          <strong>Rationale:</strong> {item.explanation}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <PostTestResults key={`${resolvedCneId}:${submissionResult.participantId}:${submissionResult.submittedAt}`} result={submissionResult} topic={topic} participantLabel={verifiedLabel} qrToken={qrToken} participantVerificationToken={participantVerificationToken}/>
           ) : questions.length === 0 ? (
             <div className="py-20 text-center p-8 bg-white rounded-2xl border border-slate-200 space-y-2 max-w-md mx-auto my-8">
               <AlertCircle className="w-8 h-8 text-amber-500 mx-auto" />
@@ -1019,10 +917,10 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
-              <div className="p-3 bg-teal-50 rounded-xl border border-teal-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+              <div className="p-3 bg-teal-50 rounded-xl border border-teal-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm">
                 <div className="text-teal-900 font-medium">
                   <div className="font-bold text-teal-950">{verifiedParticipant?.participantName || user?.name || 'Verified Participant'}</div>
-                  <div className="text-[11px] mt-0.5">
+                  <div className="text-xs mt-0.5">
                     {verifiedParticipant?.participantType === 'EXTERNAL'
                       ? `External Participant${verifiedParticipant.email ? ` • ${verifiedParticipant.email}` : ''}`
                       : `Employee ID: ${verifiedParticipant?.employeeId || user?.employeeId || ''}${verifiedParticipant?.designation ? ` • ${verifiedParticipant.designation}` : ''}`}
@@ -1033,26 +931,31 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
                 </span>
               </div>
 
+              <section aria-label="Assessment progress" className="space-y-2 rounded-xl border border-teal-200 bg-white p-3">
+                <div className="flex justify-between gap-2 text-sm font-semibold text-slate-700"><span>Questions answered</span><span>{answeredCount} / {questions.length}</span></div>
+                <div role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={questions.length} aria-valuenow={answeredCount} className="h-2.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full bg-teal-600 rounded-full" style={{width:`${questions.length?100*answeredCount/questions.length:0}%`}}/></div>
+                <nav aria-label="Jump to question" className="flex flex-wrap gap-2">{questions.map((q,idx)=><button key={q.id} type="button" disabled={isSubmitting||checkingSavedSubmission} aria-label={`Question ${idx+1}, ${answers[q.id]?'answered':'unanswered'}`} onClick={()=>document.getElementById(`post-test-question-${idx}`)?.scrollIntoView({block:'start',behavior:'smooth'})} className={`min-h-11 min-w-11 rounded-lg border text-sm font-bold ${answers[q.id]?'bg-teal-700 border-teal-700 text-white':'bg-white border-slate-300 text-slate-700'}`}>{idx+1}</button>)}</nav>
+              </section>
               <div className="grid grid-cols-1 gap-4 items-start">
                 {questions.map((q, idx) => {
                   const selectedOption = answers[q.id];
                   return (
-                    <div key={q.id || idx} className="p-4 rounded-xl border border-slate-200 bg-white shadow-xs space-y-3">
+                    <div id={`post-test-question-${idx}`} key={q.id || idx} className="scroll-mt-4 min-w-0 p-3 sm:p-4 rounded-xl border border-slate-200 bg-white shadow-xs space-y-3">
                       <div className="flex items-start gap-2.5">
-                        <span className="w-6 h-6 rounded-full bg-indigo-50 text-indigo-700 font-bold flex items-center justify-center text-xs shrink-0 mt-0.5">{idx + 1}</span>
-                        <p className="font-semibold text-slate-900 text-xs leading-relaxed">{q.question}</p>
+                        <span className="w-6 h-6 rounded-full bg-teal-50 text-teal-800 font-bold flex items-center justify-center text-xs shrink-0 mt-0.5">{idx + 1}</span>
+                        <p className="font-semibold text-slate-900 text-[15px] sm:text-base leading-relaxed break-words">{q.question}</p>
                       </div>
 
-                      {q.questionType==='IMAGE' && <div className="pl-8"><CNEQuestionImage cneId={resolvedCneId} questionId={q.id} imageFileId={q.imageFileId} qrToken={qrToken} participantVerificationToken={participantVerificationToken} onAvailabilityChange={ready=>setImagesReady(prev=>prev[q.id]===ready?prev:{...prev,[q.id]:ready})} /></div>}
-                      <div className="space-y-2 pl-8">
+                      {q.questionType==='IMAGE' && <div className="sm:pl-8"><CNEQuestionImage cneId={resolvedCneId} questionId={q.id} imageFileId={q.imageFileId} qrToken={qrToken} participantVerificationToken={participantVerificationToken} onAvailabilityChange={ready=>setImagesReady(prev=>prev[q.id]===ready?prev:{...prev,[q.id]:ready})} /></div>}
+                      <div className="space-y-2 sm:pl-8">
                         {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
                           const isSelected = selectedOption === optKey;
                           return (
                             <label
                               key={optKey}
-                              className={`flex items-center gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${
+                              className={`flex items-center gap-2.5 min-h-11 p-3 rounded-lg border text-[15px] sm:text-base cursor-pointer transition-all ${
                                 isSelected
-                                  ? 'bg-indigo-50/80 border-indigo-300 text-indigo-950 font-medium'
+                                  ? 'bg-teal-50 border-teal-400 text-teal-950 font-medium'
                                   : 'bg-slate-50/60 border-slate-200 text-slate-700 hover:bg-slate-50'
                               }`}
                             >
@@ -1062,10 +965,10 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
                                 checked={isSelected}
                                 onChange={() => handleSelectOption(q.id, optKey)}
                                 disabled={isSubmitting}
-                                className="text-indigo-600 focus:ring-indigo-500"
+                                className="accent-teal-700 focus:ring-teal-500"
                               />
                               <span className="font-bold w-4">{optKey}.</span>
-                              <span className="flex-1">{q.options[optKey]}</span>
+                              <span className="flex-1 min-w-0 break-words whitespace-pre-wrap">{q.options[optKey]}</span>
                             </label>
                           );
                         })}
@@ -1080,7 +983,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting || submissionUncertain || checkingSavedSubmission}
-                  className="flex items-center justify-center gap-2 px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  className="flex items-center justify-center gap-2 min-h-11 px-6 py-3 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-bold text-sm shadow-md disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   {isSubmitting ? (
                     <><Loader2 className="w-4 h-4 animate-spin" /><span>Grading &amp; Recording Submission...</span></>

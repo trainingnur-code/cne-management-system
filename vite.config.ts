@@ -3,6 +3,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {createRequire} from 'node:module';
+const {excludeInstallers} = createRequire(import.meta.url)('./scripts/exclude-installers.cjs') as {excludeInstallers: (outDir: string) => number};
 
 function applyLocalEnvOverrides() {
   const envPath = path.resolve(__dirname, '.env');
@@ -28,6 +30,13 @@ export default defineConfig(() => {
   applyLocalEnvOverrides();
   return {
     plugins: [
+      {
+        name: 'exclude-historical-installers',
+        apply: 'build',
+        writeBundle(options) {
+          if (options.dir) excludeInstallers(path.resolve(options.dir));
+        },
+      },
       react(),
       tailwindcss(),
       {

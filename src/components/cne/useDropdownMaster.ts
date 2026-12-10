@@ -1,0 +1,7 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+export function useDropdownMaster<T>(enabled:boolean,scope:string,load:(fresh:boolean)=>Promise<{success:boolean;data?:T[];message?:string}>,normalize:(items:T[])=>T[] = items=>items,trigger=''){
+ const [state,setState]=useState<{scope:string;items:T[];error:string;loading:boolean}>({scope,items:[],error:'',loading:false});const epoch=useRef(0),pending=useRef(false);const loader=useRef(load),normalizer=useRef(normalize);loader.current=load;normalizer.current=normalize;
+ const retrieve=useCallback(async(fresh=false)=>{if(!enabled||pending.current)return;pending.current=true;const id=++epoch.current;setState(old=>({scope,items:old.scope===scope?old.items:[],error:fresh&&old.scope===scope?old.error:'',loading:true}));try{const res=await loader.current(fresh);if(id!==epoch.current)return;if(!res.success||!Array.isArray(res.data))throw new Error(res.message||'Unable to load options.');setState({scope,items:normalizer.current(res.data),error:'',loading:false});}catch(e){if(id===epoch.current)setState(old=>({...old,error:e instanceof Error?e.message:'Unable to load options.',loading:false}));}finally{if(id===epoch.current)pending.current=false;}},[enabled,scope]);
+ useEffect(()=>{if(enabled)void retrieve();return()=>{epoch.current++;pending.current=false;};},[retrieve,trigger]);
+ const current=state.scope===scope?state:{items:[] as T[],error:'',loading:false};return {...current,retry:()=>{void retrieve(true);}};
+}

@@ -25,7 +25,7 @@ import { ApiService } from '../../services/api';
 import { useToast } from '../Toast';
 import { AddResourceModal } from './AddResourceModal';
 import { FilterBarShell } from '../common/FilterBarShell';
-import { formatCneDateDisplay } from '../../utils';
+import { formatEventTimestampIST } from '../../utils';
 
 interface LearningResourcesPageProps {
   user: SessionUser | null;
@@ -570,7 +570,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
                       <td className="py-4 px-4 text-slate-500">
                         <div className="flex items-center gap-1 text-[11px]">
                           <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <span>{formatCneDateDisplay(item.uploadedAt)}</span>
+                          <span>{formatEventTimestampIST(item.uploadedAt)}</span>
                         </div>
                         {item.updatedBy && (
                           <div className="text-[10px] text-slate-400 mt-0.5">

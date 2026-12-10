@@ -217,40 +217,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     draftOriginSnapshotRef.current = new Map();
     persistedQuestionSnapshotRef.current = new Map();
 
-    const questionRequestId = ++questionsRequestRef.current;
-    const quotaRequestId = ++quotaRequestRef.current;
-    void loadQuestions(questionRequestId, cneId);
-    void loadQuota(quotaRequestId, cneId);
-    // Bank discovery is nonblocking: show the modal immediately, then fetch at most 20
-    // ranked matches for this CNE. No material-status API call occurs at popup open.
-    if (isAuthorized && !isClosedCne(cne)) {
-      const searchId = ++bankRequestRef.current;
-      void ApiService.searchCNEReferenceQuestions(cneId, '').then(result => {
-        if (searchId !== bankRequestRef.current || cneId !== currentCneIdRef.current) return;
-        if (result.success) {
-          setBankMatches((result.data || []).slice(0, 20));
-          setBankClinicalSearch(result.clinicalSearch || null);
-          setBankSearched(true);
-        } else {
-          setBankError(result.message || 'Question Bank search unavailable.');
-        }
-      }).catch(err => {
-        if (searchId === bankRequestRef.current) setBankError(err?.message || 'Question Bank search failed.');
-      }).finally(() => {
-        if (searchId === bankRequestRef.current) setBankLoading(false);
-      });
-      setBankLoading(true);
-    }
-    // A blueprint may have been completed after an earlier browser timeout.
-    // Offer an explicit Resume action; do not re-reserve quota or auto-generate.
-    setResumeJob(null);
-    const initialJobRequest = generationRequestRef.current;
-    void ApiService.getCNEAiJobStatus(cneId).then(job => {
-      if (initialJobRequest === generationRequestRef.current && cneId === currentCneIdRef.current && job.success) {
-        setPendingGenerationJob(['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(job.data?.state || ''));
-        setResumeJob(job.data?.canResume&&job.data.runId&&job.data.nextStage?{runId:job.data.runId,nextStage:job.data.nextStage}:null);
-      }
-    }).catch(() => {});
+    void loadWorkspace(cneId);
 
     return () => {
       questionsRequestRef.current += 1;
@@ -294,6 +261,22 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     ++questionsRequestRef.current; ++quotaRequestRef.current;
     applyQuestionList(review.questions,review.isLocked||Boolean(review.quota.isLocked));
     setQuotaInfo(review.quota);setQuotaLoadError(null);setLoading(false);setQuotaLoading(false);
+  };
+
+  const loadWorkspace = async (targetCneId=cneId,forceFresh=false) => {
+    const qid=++questionsRequestRef.current, quotaId=++quotaRequestRef.current, jobId=generationRequestRef.current;
+    const current=()=>qid===questionsRequestRef.current&&quotaId===quotaRequestRef.current&&jobId===generationRequestRef.current&&targetCneId===currentCneIdRef.current;
+    setLoading(true);setQuotaLoading(true);setQuestionLoadError(null);setQuotaLoadError(null);
+    try {
+      const res=await ApiService.getCNEQuestionWorkspace(targetCneId,forceFresh);
+      if(!current())return;
+      if(!res.success||!res.data||!Array.isArray(res.data.questions))throw new Error(res.message||'Unable to load Question Management.');
+      applyQuestionList(res.data.questions,res.data.isLocked);setQuotaInfo(res.data.quota);
+      const job=res.data.job;
+      setPendingGenerationJob(['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(job.state));
+      setResumeJob(job.canResume&&job.runId&&job.nextStage?{runId:job.runId,nextStage:job.nextStage}:null);
+    }catch(e:any){if(current()){setQuestionLoadError(e?.message||'Unable to load questions.');setQuotaLoadError(e?.message||'Unable to load AI allowance.');}}
+    finally{if(current()){setLoading(false);setQuotaLoading(false);}}
   };
 
   const loadQuestions = async (requestId = ++questionsRequestRef.current, targetCneId = cneId) => {
@@ -432,7 +415,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const openQuestionBank = () => {
     if (!canModify || !isPageReady || isGenerating || isSaving || importingBankId) return;
     setActiveView('bank');
-    // Background discovery already started when the popup opened. Retry only on error.
+    // Load on demand; reuse the successful result while this workspace is open.
     if (!bankSearched && !bankLoading) void searchBank();
   };
 
@@ -541,7 +524,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
           setGenerationProgressWarning(false);
         }else setGenerationProgressWarning(true);
       }catch(ignore){if(isCurrent()&&generatingRef.current&&!backendFinished)setGenerationProgressWarning(true);}finally{inFlight=false;}
-    },5000);
+    },15000);
     try {
       const res = await runTopicGenerationStages(progressRunId,stage=>ApiService.runCNETopicGenerationStage(requestCneId,progressRunId,stage),isCurrent,(p,phase)=>{applyProgress(p,phase);setGenerationProgressWarning(false);},resume?.nextStage||'PREPARE');
       if (!isCurrent()) return;
@@ -836,10 +819,13 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
 
       if (currentCneIdRef.current !== cneId) return;
       if (res.success) {
+        if(Array.isArray(res.data?.questions))applyQuestionList(res.data.questions);
+        else {
         persistedQuestionIdsRef.current = new Set(payloadQuestions.map((q) => String(q.id || '')).filter(Boolean));
         persistedQuestionSnapshotRef.current = new Map(payloadQuestions.map(q => [String(q.id || ''), editableQuestionFingerprint(q)]));
         draftOriginSnapshotRef.current = new Map();
         setQuestions(payloadQuestions);
+        }
         success(openQR ? `Saved ${validFinalized.length} finalized questions. Opening QR.` : 'Draft question set saved. Post-Test needs 5–10 finalized questions.');
         if (onUpdated) onUpdated();
         if (openQR && onNavigateToQR) onNavigateToQR();
@@ -945,7 +931,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               <p className="text-sm text-slate-700 leading-relaxed">{failureDialog.message}</p>
               <div className="flex gap-2 justify-end flex-wrap">
                 {failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); void requestAiGeneration(); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Retry AI Generation</button>}
-                {failureDialog.type === 'technical' && !failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); void loadQuestions(); void loadQuota(); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Recheck Saved Questions & Quota</button>}
+                {failureDialog.type === 'technical' && !failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); void loadWorkspace(cneId,true); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Recheck Saved Questions & Quota</button>}
                 <button type="button" onClick={() => setFailureDialog(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold text-xs">Close</button>
               </div>
             </div>
@@ -1103,7 +1089,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               <AlertTriangle className="w-9 h-9 mx-auto text-rose-600" />
               <h4 className="text-sm font-bold text-rose-900">Unable to Load Questions</h4>
               <p className="text-xs text-slate-600">{questionLoadError || quotaLoadError}</p>
-              <button type="button" onClick={() => { void loadQuestions(); void loadQuota(); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white text-xs font-bold">Retry Loading</button>
+              <button type="button" onClick={() => { void loadWorkspace(cneId,true); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white text-xs font-bold">Retry Loading</button>
             </div>
           ) : showManualTypePicker && activeQuestions.length === 0 && replacedQuestions.length === 0 ? null : activeQuestions.length === 0 && replacedQuestions.length === 0 ? (
             <div className="mx-auto w-full max-w-[560px] rounded-xl border border-dashed border-purple-200 bg-white px-4 py-5 text-center space-y-1.5">

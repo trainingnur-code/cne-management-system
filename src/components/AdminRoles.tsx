@@ -1,6 +1,7 @@
 import { CneButton, CneCard, CneInput, CnePagination, CneSpinner, CneTableShell } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { ShieldCheck as PageRoleIcon } from 'lucide-react';
+import {DropdownRetry} from './cne/DropdownRetry';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Search,
@@ -80,13 +81,14 @@ interface AreaMultiSelectProps {
   employeeId: string;
   assignedAreas: string[];
   areasList: string[];
+  areasError?:string;areasBusy?:boolean;onRetryAreas?:()=>void;
   disabled?: boolean;
   onSave: (newAreas: string[]) => void;
 }
 
 const AreaMultiSelect: React.FC<AreaMultiSelectProps> = ({
   assignedAreas,
-  areasList,
+  areasList,areasError="",areasBusy=false,onRetryAreas,
   disabled,
   onSave
 }) => {
@@ -152,7 +154,7 @@ const AreaMultiSelect: React.FC<AreaMultiSelectProps> = ({
   };
 
   return (
-    <div className="relative inline-block text-left" ref={popoverRef}>
+    <div className="relative inline-block text-left" ref={popoverRef}><DropdownRetry error={areasError} loading={areasBusy} onRetry={onRetryAreas} label="Clinical areas"/>
       <button
         type="button"
         disabled={disabled}
@@ -274,6 +276,8 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
   const [officers, setOfficers] = useState<Employee[]>(() => getCachedOfficers() || []);
   const [rolesMap, setRolesMap] = useState<{ [empId: string]: OfficerRoleState }>({});
   const [areasList, setAreasList] = useState<string[]>([]);
+  const [areasError,setAreasError]=useState(''),[areasBusy,setAreasBusy]=useState(false);const areasPending=React.useRef(false);
+  const loadAreas=async(fresh=false)=>{if(areasPending.current)return;areasPending.current=true;setAreasBusy(true);try{const res=await ApiService.getAreas(fresh);if(!res.success||!Array.isArray(res.data))throw new Error(res.message||'Unable to load clinical areas.');setAreasList(res.data.filter(a=>a.status==='ACTIVE').map(a=>a.name));setInactiveAreaNames(new Set(res.data.filter(a=>a.status==='INACTIVE').map(a=>String(a.name||'').trim().toUpperCase()).filter(Boolean)));setAreasError('');}catch(e){setAreasError(e instanceof Error?e.message:'Unable to load clinical areas.');}finally{areasPending.current=false;setAreasBusy(false);}};
   const [inactiveAreaNames, setInactiveAreaNames] = useState<Set<string>>(() => new Set<string>());
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -303,22 +307,8 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
       .catch(() => {});
 
     try {
-      const [rolesRes, areasRes] = await Promise.all([
-        ApiService.getRoles(),
-        ApiService.getAreas()
-      ]);
+      const [rolesRes] = await Promise.all([ApiService.getRoles(),loadAreas()]);
 
-      if (areasRes.success && areasRes.data) {
-        setAreasList(areasRes.data.filter((a) => a.status === 'ACTIVE').map((a) => a.name));
-        setInactiveAreaNames(
-          new Set(
-            areasRes.data
-              .filter((a) => a.status === 'INACTIVE')
-              .map((a) => String(a.name || '').trim().toUpperCase())
-              .filter(Boolean)
-          )
-        );
-      }
 
       if (rolesRes.success && rolesRes.data) {
         const map: { [empId: string]: OfficerRoleState } = {};
@@ -652,7 +642,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
                           <AreaMultiSelect
                             employeeId={officer.employeeId}
                             assignedAreas={assignedAreas}
-                            areasList={areasList}
+                            areasList={areasList} areasError={areasError} areasBusy={areasBusy} onRetryAreas={()=>{void loadAreas(true);}}
                             disabled={updatingEmpId === officer.employeeId}
                             onSave={(newAreas) => {
                               // Editing wards cannot change role; server rejects

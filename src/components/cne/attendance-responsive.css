@@ -1,0 +1,26 @@
+ .cne-attendance-shell{container-type:inline-size;min-width:0;max-width:100%;}
+.cne-attendance-roster{min-width:600px;}
+.cne-attendance-roster th{position:sticky;top:0;background:#f8fafc;}
+.cne-attendance-roster td{overflow-wrap:anywhere;}
+.cne-attendance-list .cne-attendance-roster{display:block;min-width:0;}
+.cne-attendance-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+.cne-attendance-list tbody{display:grid;gap:8px;padding:6px;}
+.cne-attendance-list tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid #cbd5e1;border-radius:10px;padding:8px;}
+.cne-attendance-list td{display:block;min-width:0;padding:5px;white-space:normal;text-align:left;}
+.cne-attendance-list td[data-field="Staff details"]{grid-column:1/-1;grid-row:1;font-size:14px;}
+.cne-attendance-list td[data-field="Serial"]{grid-column:1/-1;}
+.cne-attendance-list td[data-field="Evaluation score"]::before,.cne-attendance-list td[data-field="Date / time"]::before,.cne-attendance-list td[data-field="Serial"]::before{content:attr(data-field) ": ";display:block;color:#64748b;font-size:10px;}
+.cne-attendance-list td[data-field="Action"]{grid-column:1/-1;text-align:right;}
+.cne-attendance-list td[data-field="Action"] button{min-height:44px;}
+@container (max-width:620px){
+.cne-attendance-auto .cne-attendance-roster{display:block;min-width:0;}
+.cne-attendance-auto thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+.cne-attendance-auto tbody{display:grid;gap:8px;padding:6px;}
+.cne-attendance-auto tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid #cbd5e1;border-radius:10px;padding:8px;}
+.cne-attendance-auto td{display:block;min-width:0;padding:5px;white-space:normal;text-align:left;}
+.cne-attendance-auto td[data-field="Staff details"]{grid-column:1/-1;grid-row:1;font-size:14px;}
+.cne-attendance-auto td[data-field="Serial"]{grid-column:1/-1;}
+.cne-attendance-auto td[data-field="Evaluation score"]::before,.cne-attendance-auto td[data-field="Date / time"]::before,.cne-attendance-auto td[data-field="Serial"]::before{content:attr(data-field) ": ";display:block;color:#64748b;font-size:10px;}
+.cne-attendance-auto td[data-field="Action"]{grid-column:1/-1;text-align:right;}
+.cne-attendance-auto td[data-field="Action"] button{min-height:44px;}
+}

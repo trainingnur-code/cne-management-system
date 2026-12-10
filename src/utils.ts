@@ -531,11 +531,20 @@ export function formatCneDateTimeDisplay(
   if (typeof fromDate === 'string' && !/[T\s]\d{1,2}:\d{2}/.test(original)) {
     return formatCneDateDisplay(fromDate);
   }
-  const epoch = parseCneStartTimestamp(fromDate);
+  const epoch = fromDate instanceof Date ? fromDate.getTime() : parseCneStartTimestamp(fromDate);
   if (!Number.isFinite(epoch)) return '—';
   const p = indiaDateParts(epoch);
   const h12 = p.hour % 12 || 12;
   return `${String(p.day).padStart(2, '0')}-${MONTH_NAMES[p.month - 1]}-${p.year} ${String(h12).padStart(2, '0')}:${String(p.minute).padStart(2, '0')} ${p.hour >= 12 ? 'PM' : 'AM'}`;
+}
+
+/** Display a system event timestamp in institutional time; leave stored values untouched. */
+export function formatEventTimestampIST(value?: string | number | Date | null): string {
+  const input = typeof value === 'number' ? new Date(value) : value;
+  if (!input || !Number.isFinite(input instanceof Date ? input.getTime() : parseCneStartTimestamp(input))) return '—';
+  const formatted = formatCneDateTimeDisplay(input);
+  if (formatted === '—') return formatted;
+  return typeof input === 'string' && !/[T\s]\d{1,2}:\d{2}/.test(input.trim()) ? formatted : `${formatted} IST`;
 }
 
 /**

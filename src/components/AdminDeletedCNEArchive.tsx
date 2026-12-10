@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, ChevronLeft, ChevronRight, Download, Eye, LoaderCircle, Search, ShieldCheck, X } from 'lucide-react';
 import type { DeletedCNEArchiveDetails, DeletedCNEArchiveParticipant, DeletedCNEArchiveRecord, SessionUser } from '../types';
 import { ApiService } from '../services/api';
+import { formatEventTimestampIST } from '../utils';
 
 const PAGE_SIZE = 20;
 const EXPORT_LIMIT = 2000;
@@ -234,7 +235,7 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
                   <td className="px-3 py-3"><div className="max-w-[360px] font-semibold text-slate-900">{c.topic}</div><div className="text-[11px] text-slate-500">{c.cneId}</div></td>
                   <td className="px-3 py-3">{c.cneType}<div className="text-slate-500">{c.area}</div></td>
                   <td className="px-3 py-3"><span className={`rounded-md border px-2 py-1 text-[11px] ${badgeClass(c.status)}`}>{c.status}</span></td>
-                  <td className="px-3 py-3">{dateLabel(c.deletedAt)}</td>
+                  <td className="px-3 py-3">{formatEventTimestampIST(c.deletedAt)}</td>
                   <td className="px-3 py-3">{c.deletedBy || '—'}</td>
                   <td className="px-3 py-3"><CneButton type="button" onClick={() => openDetails(c)}
                     className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-teal-200 px-3 font-semibold text-teal-800 hover:bg-teal-50"><Eye className="h-4 w-4" /> View</CneButton></td>
@@ -246,7 +247,7 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
                 <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-sm font-semibold text-slate-900">{c.topic}</p>
                   <p className="text-xs text-slate-500">{c.cneId} · {c.area}</p></div>
                   <span className={`shrink-0 rounded-md border px-2 py-1 text-[11px] ${badgeClass(c.status)}`}>{c.status}</span></div>
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>Deleted {dateLabel(c.deletedAt)}</span>
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>Deleted {formatEventTimestampIST(c.deletedAt)}</span>
                   <CneButton type="button" onClick={() => openDetails(c)} className="min-h-10 rounded-lg bg-teal-700 px-3 font-semibold text-white">View details</CneButton></div>
               </article>)}
             </div>
@@ -285,7 +286,7 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
                     <div><strong>External RP:</strong> {detail.record.externalResourcePersons || '—'}</div>
                   </div>
                   <div className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900">
-                    <strong>Deleted:</strong> {detail.record.deletedAt} · <strong>By:</strong> {detail.record.deletedBy || '—'}
+                    <strong>Deleted:</strong> {formatEventTimestampIST(detail.record.deletedAt)} · <strong>By:</strong> {detail.record.deletedBy || '—'}
                     <p className="mt-1"><strong>Reason:</strong> {detail.record.deleteReason || '—'}</p>
                   </div>
                 </div>
