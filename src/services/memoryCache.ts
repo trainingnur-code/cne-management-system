@@ -1,6 +1,7 @@
 /** Session-scoped serialized RAM cache. Budgets are estimates, not JS heap limits. */
 const MIB = 1024 * 1024;
 const GENERAL_LIMIT = 4 * MIB;
+const INSIGHT_LIMIT = 9 * MIB; // independent, at most two images; never evict Schedule or reports
 const MAX_ENTRIES = 100;
 const MAX_PROGRESS_ENTRIES = 50;
 const MAX_DETAIL_ENTRIES = 20;
@@ -16,8 +17,17 @@ export function responseRetrievedAt(response:unknown):number|null {return respon
 const inFlight = new Map<string,Pending>();
 let hits=0, misses=0, joined=0, evictions=0;
 let generation=0;
-const bucket = (action:string) => REPORT_ACTIONS.has(action) ? 'reporting' : 'general';
-const limit = (action:string) => bucket(action)==='reporting' ? REPORT_LIMIT : GENERAL_LIMIT;
+type CacheMeasurement={action:string;hits:number;misses:number;joined:number;warmMs:number;coldMs:number;coldCompleted:number;joinedMs:number;joinedCompleted:number};
+const measurements=new Map<string,CacheMeasurement>();
+let measurementGeneration=0;
+function cacheMeasurement(action:string){
+  let m=measurements.get(action);if(!m){m={action,hits:0,misses:0,joined:0,warmMs:0,coldMs:0,coldCompleted:0,joinedMs:0,joinedCompleted:0};if(measurements.size>=150)measurements.delete(measurements.keys().next().value!);measurements.set(action,m);}return m;
+}
+export function getCacheMeasurements(){return [...measurements.values()].map(m=>({...m}));}
+export function resetCacheMeasurements(){measurementGeneration++;measurements.clear();}
+const measurementNow=()=>typeof performance!=='undefined'?performance.now():Date.now();
+const bucket = (action:string) => action==='getClinicalInsightImage'?'insight':REPORT_ACTIONS.has(action) ? 'reporting' : 'general';
+const limit = (action:string) => bucket(action)==='insight'?INSIGHT_LIMIT:bucket(action)==='reporting' ? REPORT_LIMIT : GENERAL_LIMIT;
 const groupFor = (action:string) => action === 'getCNEActivityProgress' ? 'progress' : ['getCNEQuestionWorkspace','getCNEParticipants','getCNEQuestions','getReferenceMaterial','getCNEScheduleById','getDeletedCNEArchiveDetails','getMyCneInterestStatus'].includes(action) ? 'detail' : 'general';
 // Normalize object key order only; never reorder arrays, change values or collapse identities.
 function canonical(value:unknown):unknown {
@@ -33,14 +43,14 @@ function evictToBudget() {
     const list=[...entries.values()].filter(e=>groupFor(e.action)===group);
     while(list.length>max){entries.delete(list.shift()!.key);evictions++;}
   }
-  for(const b of ['general','reporting']){
+  for(const b of ['general','reporting','insight']){
     const list=[...entries.values()].filter(e=>bucket(e.action)===b);let bytes=list.reduce((sum,e)=>sum+e.bytes,0);
-    while(list.length>MAX_ENTRIES || bytes>(b==='general'?GENERAL_LIMIT:REPORT_LIMIT)){
+    while(list.length>(b==='insight'?2:MAX_ENTRIES) || bytes>(b==='insight'?INSIGHT_LIMIT:b==='general'?GENERAL_LIMIT:REPORT_LIMIT)){
       const e=list.shift()!;bytes-=e.bytes;entries.delete(e.key);evictions++;
     }
   }
 }
-export function clearMemoryCache():void { generation++;entries.clear();inFlight.clear();hits=misses=joined=evictions=0; }
+export function clearMemoryCache():void { generation++;entries.clear();inFlight.clear();hits=misses=joined=evictions=0;resetCacheMeasurements(); }
 export function invalidateMemoryCache(action?:string, match?:(params:unknown,scope:string)=>boolean):void {
   if(!action){clearMemoryCache();return;}
   generation++;
@@ -75,15 +85,18 @@ export function seedMemoryResponse<T extends {success:boolean}>(action:string,sc
   if(generation===revision&&!isMemoryResponsePending(action,scope,params)&&!peekMemoryResponse(action,scope,params))store(action,scope,params,ttlMs,response);
 }
 export async function readMemoryCached<T extends {success:boolean}>(action:string,scope:string,params:unknown,ttlMs:number,loader:()=>Promise<T>):Promise<T>{
-  const key=keyFor(action,scope,params),found=peekMemoryResponse<T>(action,scope,params);if(found){hits++;return found;}
-  const existing=inFlight.get(key);if(existing){joined++;return existing.promise as Promise<T>;}
-  misses++;
+  const started=measurementNow(),revision=measurementGeneration;
+  const m=cacheMeasurement(action);
+  const key=keyFor(action,scope,params),found=peekMemoryResponse<T>(action,scope,params);if(found){hits++;m.hits++;m.warmMs+=Math.max(0,measurementNow()-started);return found;}
+  const existing=inFlight.get(key);if(existing){joined++;m.joined++;try{return await existing.promise as T;}finally{if(revision===measurementGeneration){m.joinedMs+=Math.max(0,measurementNow()-started);m.joinedCompleted++;}}}
+  misses++;m.misses++;
   const promise:Promise<T>=Promise.resolve().then(async()=>{const response=await loader();if(inFlight.get(key)?.promise!==promise)return {success:false,errorCode:'CACHE_INVALIDATED',message:'Data changed while loading. Retrieve again.'} as unknown as T;if(response?.success)responseTimes.set(response,Date.now());store(action,scope,params,ttlMs,response);return response;});
   inFlight.set(key,{action,scope,params:canonical(params),promise});
-  try{return await promise;}finally{if(inFlight.get(key)?.promise===promise)inFlight.delete(key);}
+  try{return await promise;}finally{if(revision===measurementGeneration){m.coldMs+=Math.max(0,measurementNow()-started);m.coldCompleted++;}if(inFlight.get(key)?.promise===promise)inFlight.delete(key);}
 }
 export function getMemoryCacheStats(){
   evictExpired();const list=[...entries.values()];const generalBytes=list.filter(e=>bucket(e.action)==='general').reduce((s,e)=>s+e.bytes,0),reportingBytes=list.filter(e=>bucket(e.action)==='reporting').reduce((s,e)=>s+e.bytes,0);
+  const insightBytes=list.filter(e=>bucket(e.action)==='insight').reduce((s,e)=>s+e.bytes,0);
   const datasets=[...new Set(list.map(e=>e.action))].sort().map(action=>{const rows=list.filter(e=>e.action===action);return {action,entries:rows.length,estimatedBytes:rows.reduce((s,e)=>s+e.bytes,0),retrievedAt:Math.max(...rows.map(e=>e.retrievedAt)),expiresAt:Math.min(...rows.map(e=>e.expiresAt))};});
-  return {entries:list.length,estimatedBytes:generalBytes+reportingBytes,limitBytes:GENERAL_LIMIT+REPORT_LIMIT,generalBytes,reportingBytes,generalLimit:GENERAL_LIMIT,reportingLimit:REPORT_LIMIT,hits,misses,joined,evictions,requestsAvoided:hits+joined,datasets};
+  return {entries:list.length,estimatedBytes:generalBytes+reportingBytes+insightBytes,limitBytes:GENERAL_LIMIT+REPORT_LIMIT+INSIGHT_LIMIT,generalBytes,reportingBytes,insightBytes,insightLimit:INSIGHT_LIMIT,generalLimit:GENERAL_LIMIT,reportingLimit:REPORT_LIMIT,hits,misses,joined,evictions,requestsAvoided:hits+joined,datasets};
 }

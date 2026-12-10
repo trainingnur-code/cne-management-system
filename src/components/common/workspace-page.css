@@ -44,3 +44,16 @@
   .cne-workspace-page .cne-workspace-actions > div > div { flex-wrap:wrap; }
   .cne-workspace-page .cne-workspace-frame :is(input,textarea,select) { scroll-margin-bottom:160px; }
 }
+
+/* ZIP54: compact activity header, and visible Suspense fallback without timing delays. */
+.cne-workspace-nav-row {display:flex;align-items:center;gap:.5rem;min-width:0;background:#dceced;border-radius:.65rem;margin-bottom:.75rem;padding:.3rem;}
+.cne-workspace-nav-row .cne-workspace-tabs {flex:1 1 auto;min-width:0;max-width:100%;margin:0;padding:0;background:transparent;}
+.cne-workspace-back-right {flex:none;margin-left:auto;min-height:40px;}
+.cne-workspace-loading {display:flex;justify-content:space-between;align-items:center;gap:.75rem;min-height:80px;padding:1rem;background:#fff;border:1px solid #dce7e8;border-radius:.65rem;}
+.cne-workspace-loading-message {display:flex;align-items:center;gap:.5rem;color:#075e63;font-weight:600;min-width:0;overflow-wrap:anywhere;}
+.cne-workspace-loading-dot {width:16px;height:16px;flex:none;border:2px solid #b5d5d6;border-top-color:#087e80;border-radius:50%;animation:cne-workspace-spin .8s linear infinite;}
+@keyframes cne-workspace-spin {to{transform:rotate(360deg);}}
+@media(prefers-reduced-motion:reduce){.cne-workspace-loading-dot{animation:none;}}
+.cne-workspace-host:has(>.cne-workspace-loading)>.cne-workspace-page,.cne-workspace-base:has(+.cne-workspace-host>.cne-workspace-loading){display:none!important;}
+@media(max-width:767px){.cne-workspace-back-right{min-height:44px;padding:.3rem .55rem;}}
+@media print{.cne-workspace-nav-row{display:none!important;}}

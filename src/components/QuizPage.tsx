@@ -174,13 +174,13 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     const insightId=home?.clinicalInsight?.insightId;
     let valid=true;
     setInsightImage('');setInsightImageError('');
-    if(insightId) void ApiService.getClinicalInsightImage(insightId).then(res=>{
+    if(insightId) void ApiService.getClinicalInsightImage(insightId,JSON.stringify([home?.clinicalInsight?.imageFileId,home?.clinicalInsight?.updatedAt])).then(res=>{
       if(!valid)return;
       if(res.success&&res.data?.base64Data&&res.data?.mimeType) setInsightImage(`data:${res.data.mimeType};base64,${res.data.base64Data}`);
       else setInsightImageError(res.message||'Unable to load clinical insight image.');
     }).catch(e=>{if(valid)setInsightImageError(e instanceof Error?e.message:'Unable to load clinical insight image.');});
     return ()=>{valid=false;};
-  }, [home?.clinicalInsight?.insightId]);
+  }, [home?.clinicalInsight?.insightId,home?.clinicalInsight?.imageFileId,home?.clinicalInsight?.updatedAt]);
 
   const drainImageDownloads = useCallback(() => {
     while (imageDownloadsRunning.current < MAX_PARALLEL_QUIZ_IMAGES && imageDownloadQueue.current.length) {
@@ -238,11 +238,10 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   }, [getImage]);
 
   const refreshHome = useCallback(async (forceFresh = true) => {
-    if (forceFresh) ApiService.invalidateCache('getQuizHomeDashboard');
     if (mounted.current) { setHomeLoading(true); setDashboardLoading(true); setDashboardError(''); setCoreReady(false); }
     // Do not wait for the expensive Question Bank/leaderboard calculations to
     // resolve before exposing the page and Resume Unfinished Quiz control.
-    const corePromise = ApiService.getQuizHomeCore().then(res => {
+    const corePromise = ApiService.getQuizHomeCore(forceFresh).then(res => {
       if (!res.success || !res.data) throw new Error(res.message || 'Unable to check unfinished Quiz.');
       if (mounted.current) {
         setHome(prev => ({...prev, activeAttempt:res.data!.activeAttempt}));
@@ -254,7 +253,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       if (mounted.current) { setCoreReady(false); setHomeLoading(false); setError(err?.message || 'Unable to check unfinished Quiz.'); }
       throw err;
     });
-    const dashboardPromise = ApiService.getQuizHomeDashboard().then(res => {
+    const dashboardPromise = ApiService.getQuizHomeDashboard(forceFresh).then(res => {
       if (!res.success || !res.data) throw new Error(res.message || 'Quiz dashboard is unavailable.');
       if (mounted.current) setHome(prev => ({...prev, ...res.data}));
       return res.data;
@@ -299,7 +298,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         const completed=await ApiService.completeQuizScored(a.attemptId);
         if(!completed.success||!completed.data)throw new Error(completed.message||'Could not finish the saved quiz.');
         setResults(completed.data);setResultFilter('all');setExpandedReview(null);setAttempt(null);setScoredBatch([]);setQuestion(null);setPage('result');
-        clearDraft(a);void refreshHome().catch(()=>{});return;
+        clearDraft(a);void refreshHome(false).catch(()=>{});return;
       }
       const questions=await fetchBatch(a,start);
       const draft:Record<string,string>={};
@@ -339,7 +338,15 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     setResumingId(a.attemptId);
     setImageReady({});
     prefetchedBatches.current={};
-    try { await loadScoredBatch(a); }
+    try {
+      // The cached Home state is advisory. Resume against the current committed offset
+      // (another device may have advanced or cancelled the attempt).
+      const live=await ApiService.getQuizHomeCore(true);
+      if(!live.success||!live.data)throw new Error(live.message||'Unable to verify unfinished Quiz.');
+      setHome(prev=>({...prev,activeAttempt:live.data!.activeAttempt}));
+      if(!live.data.activeAttempt||live.data.activeAttempt.attemptId!==a.attemptId)throw new Error('The unfinished Quiz changed. Check the dashboard and resume again.');
+      await loadScoredBatch(live.data.activeAttempt);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally { setResumingId(null); }
   };
   const cancelScored = async(id:string) => {
@@ -352,7 +359,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       setAttempt(null);setQuestion(null);setScoredBatch([]);setBatchAnswers({});prefetchedBatches.current={};
       setPage('home');setCancelTarget(null);setHome(prev=>prev?{...prev,activeAttempt:null}:prev);
       setNotice('Scored quiz cancelled. It will not appear in the leaderboard.');
-      try{await refreshHome();}catch(e){setError('Quiz cancelled, but the dashboard could not refresh. Reopen Quiz to reload your data.');}
+      try{await refreshHome(false);}catch(e){setError('Quiz cancelled, but the dashboard could not refresh. Reopen Quiz to reload your data.');}
     }catch(e){setCancelError((e as Error).message||'Cancellation failed.');}
     finally{setBusy(false);setCancellingId(null);}
   };

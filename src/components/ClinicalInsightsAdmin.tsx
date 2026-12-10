@@ -74,7 +74,7 @@ export const ClinicalInsightsAdmin: React.FC = () => {
   };
   const showPreview=async(item:ClinicalInsight)=>{
     setBusy(true);setError('');
-    try{const r=await ApiService.getClinicalInsightImage(item.insightId);
+    try{const r=await ApiService.getClinicalInsightImage(item.insightId,JSON.stringify([item.imageFileId,item.updatedAt]));
       if(!r.success||!r.data?.base64Data)throw new Error(r.message||'Image not available.');
       setPreview(`data:${r.data.mimeType};base64,${r.data.base64Data}`);
     }catch(e){setError(e instanceof Error?e.message:'Preview failed.');}finally{setBusy(false);}

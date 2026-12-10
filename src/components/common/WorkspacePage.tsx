@@ -82,7 +82,7 @@ export function WorkspacePage(props: Props) {
       notify();
       const expected = top();
       if (wasTop) window.requestAnimationFrame(() => {
-        if (top() !== expected || item.url !== window.location.href) return;
+        if (top() !== expected || item.url !== window.location.href || host?.querySelector?.('.cne-workspace-loading')) return;
         window.scrollTo({ top: item.scroll, behavior: 'instant' });
         if (item.opener?.isConnected && item.opener.getClientRects().length) item.opener.focus({ preventScroll: true });
       });
@@ -99,15 +99,17 @@ export function WorkspacePage(props: Props) {
   const parent = entries[entries.length - 2];
   const navigation = navigationParent();
   const sections = navigation?.sections();
+  const compact = !!navigation && !!sections && (props.title===navigation.title() || sections.some(s=>s.pageTitle===props.title));
   return createPortal(<section hidden={!active} className="cne-workspace-page" aria-label={props.title} onClickCapture={rememberOrigin}>
-    <div className="cne-workspace-heading">
+    {compact?<h1 className="sr-only" ref={heading} tabIndex={-1}>{props.title}</h1>:<div className="cne-workspace-heading">
       <button type="button" onClick={requestWorkspaceBack} disabled={props.busy} className="cne-workspace-back"><ArrowLeft size={16} aria-hidden="true"/> Back{active && parent ? ` to ${parent.title()}` : ''}</button>
       <h1 ref={heading} tabIndex={-1}>{props.title}</h1>
       {props.busy && <span role="status" className="cne-workspace-busy">Operation in progress</span>}
-    </div>
-    {active && navigation && sections && <nav aria-label="CNE activities" className="cne-workspace-tabs">
+    </div>}
+    {active && navigation && sections && <div className="cne-workspace-nav-row"><nav aria-label="CNE activities" className="cne-workspace-tabs">
       {[{label:"Overview",pageTitle:navigation.title(),disabled:false},...sections].map(section=><button key={section.pageTitle} type="button" aria-current={props.title===section.pageTitle?"page":undefined} disabled={props.busy||navigation.busy()||section.disabled} onClick={()=>openSection(section.pageTitle)}>{section.label}</button>)}
-    </nav>}
+    </nav>{compact&&<button type="button" onClick={requestWorkspaceBack} disabled={props.busy} className="cne-workspace-back cne-workspace-back-right" aria-label={props.title===navigation.title()?"Back to previous screen":"Back to Overview"}><ArrowLeft size={16} aria-hidden="true"/> Back</button>}</div>}
+    {compact&&props.busy&&<span role="status" className="sr-only">Operation in progress</span>}
     {props.children}
   </section>, target);
 }
@@ -116,4 +118,12 @@ export function WorkspacePage(props: Props) {
 // behaviour and appear above the workspace rather than behind the hidden list.
 export function WorkspaceOverlay({ children }: { children: React.ReactNode }) {
   return typeof document === 'undefined' ? <>{children}</> : createPortal(children, document.body);
+}
+
+// Suspense fallback lives in the visible host, not inside the hidden parent list.
+// It is present only while React cannot render the selected activity.
+export function WorkspaceActivityLoading({title,onCancel,error=false}:{title:string;onCancel:()=>void;error?:boolean}) {
+  const target=host;
+  const content=<div className="cne-workspace-loading"><div role={error?'alert':'status'} className="cne-workspace-loading-message">{!error&&<span className="cne-workspace-loading-dot" aria-hidden="true"/>}<div>{error?`Unable to open ${title}.`:`Opening ${title}…`}{error&&<p className="text-xs">Return and try again. If the page module failed to download, reload the application.</p>}</div></div><button type="button" className="cne-workspace-back" onClick={onCancel}><ArrowLeft size={16} aria-hidden="true"/> Back</button></div>;
+  return target?createPortal(content,target):content;
 }

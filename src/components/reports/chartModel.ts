@@ -2,7 +2,7 @@ import { formatChartDate } from '../../services/reportExports';
 
 import { explorerMetrics, chartPartition, type ChartLevel, type ExplorerDataset, type ExplorerDimension, type ExplorerRow, type ExplorerScope } from '../../services/reportSnapshot';
 
-import { type Period, groupLabel, targetMetricIds } from './reportShared';
+import { type Period, groupLabel, targetMetricIds, typeLabel } from './reportShared';
 export type ChartMethod='auto'|'horizontal'|'vertical'|'grouped'|'stacked'|'pie'|'donut'|'line'|'area'|'histogram'|'scatter';
 export const chartMethods:Record<ChartMethod,string>={auto:'Automatic',horizontal:'Horizontal bar chart',vertical:'Vertical bar chart',grouped:'Grouped bar chart',stacked:'Stacked bar chart',pie:'Pie chart',donut:'Donut chart',line:'Line chart',area:'Area chart',histogram:'Histogram',scatter:'Scatter plot'};
 export const palette=['#087E80','#385CA1','#B26A21','#5C7D40','#8E5688','#56747B','#9C3952','#0F766E','#6D28D9','#A16207','#0369A1','#475569'];
@@ -13,7 +13,7 @@ export function chartIntegerTicks(max:number,integer:boolean):{max:number;ticks:
  const top=Math.max(1,max);if(!integer)return {max:top,ticks:[0,.25,.5,.75,1].map(t=>t*top)};
  const step=Math.max(1,Math.ceil(top/4));const ceiling=Math.ceil(top/step)*step;return {max:ceiling,ticks:Array.from({length:ceiling/step+1},(_,i)=>i*step)};
 }
-export const chartDisplayLabel=(r:ExplorerRow,level:ChartLevel)=>r.labels.map((v,i)=>i===0?formatChartDate(v,level):v).join(' / ');
+export const chartDisplayLabel=(r:ExplorerRow,level:ChartLevel,secondary?:ExplorerDimension)=>r.labels.map((v,i)=>(i===0?level:secondary)==='type'?typeLabel(v):i===0?formatChartDate(v,level):v).join(' / ');
 export type DashboardChartConfig={id:string;title:string;mode:'follow'|'custom';dataset:ExplorerDataset;primary:ExplorerDimension;secondary:ExplorerDimension|'';metrics:string[];chosen?:string[];settings:ChartSettings;inherit:boolean;filters:Record<string,string[]>;from:string;to:string;interaction:string;moduleAssignedOnly?:boolean;participantType?:string[]|null;source?:string[]|null;includeZero?:boolean};
 export const chartSlot=(id:string):DashboardChartConfig=>({id,title:'',mode:'follow',dataset:'activity',primary:'month',secondary:'',metrics:['cnes','attendance'],settings:{...chartDefault},inherit:true,filters:{},from:'',to:'',interaction:'details'});
 export const dashDimensions:ExplorerDimension[]=['type','category','area','topic','mode','module'];

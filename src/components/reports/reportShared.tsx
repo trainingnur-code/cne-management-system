@@ -11,7 +11,7 @@ import { explorerDimensions, explorerMetrics, type ExplorerDataset, type Explore
 
 export type Period = CNEReportPeriod;
 export const num=reportNumber;
-export const typeLabel=(t:string)=>getCneTypeLabel(t)||t;
+export const typeLabel=(t:string)=>{const label=getCneTypeLabel(t);return label&&label!=='CNE'?label:t||label;};
 export const inputClass='min-w-0 rounded-md border border-teal-200 bg-white px-2 py-1.5 text-xs text-[#18343F]';
 export const buttonClass='inline-flex items-center justify-center gap-1 rounded-md border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#075E63] hover:bg-teal-50 disabled:opacity-40';
 export const primaryClass='inline-flex items-center justify-center gap-1 rounded-md bg-[#087E80] px-3 py-2 text-xs font-semibold text-white hover:bg-[#075E63] disabled:opacity-40';

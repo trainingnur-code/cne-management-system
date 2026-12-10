@@ -1,6 +1,7 @@
 import { useDropdownMaster } from './cne/useDropdownMaster';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './cne/VirtualEmployeeList';
-import { WorkspacePage, WorkspaceOverlay, requestWorkspaceBack } from './common/WorkspacePage';
+import { WorkspacePage, WorkspaceOverlay, requestWorkspaceBack, WorkspaceActivityLoading } from './common/WorkspacePage';
+import { WorkspaceActivityBoundary } from './common/WorkspaceActivityBoundary';
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneEmptyState, CneInput, CneModalShell, CnePagination, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
@@ -2123,7 +2124,8 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
         </div>
     </WorkspacePage>
       )}
-      <Suspense fallback={null}>
+      <WorkspaceActivityBoundary key={activeReferenceCne?'material':activeQuestionsCne?'questions':activeQRCne?'qr':activeParticipantsCne?'attendance':activeFinalizeCne?'finalize':activePostTest?'posttest':'none'} title={activeReferenceCne?'Learning Material':activeQuestionsCne?'Question Management':activeQRCne?'QR Code Management':activeParticipantsCne?'Attendance & Participants':activeFinalizeCne?'Attendance & Completion':'Post-Test Evaluation'} onCancel={()=>{setActiveReferenceCne(null);setActiveQuestionsCne(null);setActiveQRCne(null);setActiveParticipantsCne(null);setActiveFinalizeCne(null);setActivePostTest(null);}}>
+      <Suspense fallback={<WorkspaceActivityLoading title={activeReferenceCne?'Learning Material':activeQuestionsCne?'Question Management':activeQRCne?'QR Code Management':activeParticipantsCne?'Attendance & Participants':activeFinalizeCne?'Attendance & Completion':'Post-Test Evaluation'} onCancel={()=>{setActiveReferenceCne(null);setActiveQuestionsCne(null);setActiveQRCne(null);setActiveParticipantsCne(null);setActiveFinalizeCne(null);setActivePostTest(null);}}/>}>
       {activeReferenceCne && (
         <CNEReferenceModal
           cne={activeReferenceCne}
@@ -2214,6 +2216,8 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
         />
       )}
 
+      </Suspense></WorkspaceActivityBoundary>
+      <Suspense fallback={null}>
       {cancelTargetCne && (
         <WorkspaceOverlay>
         <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/65 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">

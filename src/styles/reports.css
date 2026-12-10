@@ -121,3 +121,29 @@
  .cne-reports-v2 :is(.cne-report-purple,.cne-report-purple-outline,.cne-report-preset,.cne-report-layout-switch button,.cne-report-config-dialog button,.cne-report-table-pane button:not(td button)) {min-height:40px;}
  .cne-reports-v2 :is(.cne-report-config-dialog,.cne-report-table-pane) :is(input:not([type="checkbox"]),select) {max-width:100%;font-size:16px;}
 }
+
+/* ZIP54 compact reporting controls: no dataset or export changes. */
+.cne-reports-v2 .cne-report-header-actions {display:flex;align-items:center;justify-content:flex-end;gap:.5rem;flex-wrap:wrap;}
+.cne-reports-v2 .cne-report-header-actions nav {margin-right:auto;}
+.cne-reports-v2 .cne-report-guide {margin-left:auto;}
+.cne-reports-v2 .cne-report-guide[open] {flex-basis:100%;}
+.cne-reports-v2 .cne-report-group-picker {position:relative;min-width:0;max-width:100%;}
+.cne-reports-v2 .cne-report-group-picker>button {white-space:normal;text-align:left;max-width:100%;}
+.cne-reports-v2 .cne-report-toolbar>.cne-report-view {margin-left:auto;flex:0 0 auto;}
+.cne-reports-v2 .cne-report-data-table {min-width:100%;}
+.cne-reports-v2 .cne-table-fullscreen .cne-report-data-table:not([data-matrix="true"]) {min-width:min(100%,1100px);}
+.cne-reports-v2 .cne-report-export-menu {max-width:min(280px,calc(100vw - 24px));}
+.cne-reports-v2 .cne-report-export-menu label {white-space:normal;}
+.cne-reports-v2 .cne-chart-control-menu>summary {cursor:pointer;}
+@media(max-width:640px){.cne-reports-v2 .cne-report-header-actions {justify-content:flex-start;}.cne-reports-v2 .cne-report-toolbar>.cne-report-view {margin-left:0;}.cne-reports-v2 .cne-report-group-picker {width:100%;}.cne-reports-v2 .cne-report-group-picker>button {width:100%;}.cne-reports-v2 .cne-report-export-menu {right:auto;left:0;}.cne-reports-v2 .cne-report-guide {margin-left:0;}}
+@media print{.cne-reports-v2 .cne-report-data-table,.cne-reports-v2 .cne-table-fullscreen .cne-report-data-table {min-width:0;width:100%;}}
+
+.cne-reports-v2 .cne-unified-header .cne-header-actions {flex:1 1 auto;}
+.cne-reports-v2 .cne-report-header-actions nav {margin-left:0;}
+.cne-reports-v2 .cne-report-view select {width:auto;}
+@media(max-width:640px){.cne-reports-v2 .cne-unified-header .cne-header-with-actions {flex-wrap:wrap;} .cne-reports-v2 .cne-report-header-actions {justify-content:space-between;}}
+
+.cne-reports-v2 [data-layout="table"] .cne-report-data-table:not([data-matrix="true"]) {min-width:min(100%,1100px);}
+@media screen and (min-width:641px) and (max-width:1100px){.cne-reports-v2 .cne-group-popup {position:relative;top:auto;left:auto;width:min(340px,100%);}}
+@media screen and (max-width:640px){.cne-reports-v2 .cne-report-toolbar .cne-report-view select {min-height:40px;}.cne-reports-v2 .cne-report-group-picker>button{min-height:40px;}}
+@media print{.cne-reports-v2 [data-layout="table"] .cne-report-data-table:not([data-matrix="true"]) {min-width:0;}}

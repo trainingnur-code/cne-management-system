@@ -1,4 +1,5 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage, requestWorkspaceBack, WorkspaceActivityLoading } from '../common/WorkspacePage';
+import { WorkspaceActivityBoundary } from '../common/WorkspaceActivityBoundary';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CNEActivityProgress, CNERecord, SessionUser, Employee } from '../../types';
 import { Loader2, X } from 'lucide-react';
@@ -219,7 +220,8 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
       onOpenParticipants={() => openActivity('participants')}
       onOpenFinalize={() => openActivity('finalize')}
     />
-    <Suspense fallback={<div role="status" className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 text-white">Opening CNE activity…</div>}>
+    <WorkspaceActivityBoundary key={activeActivity||'none'} title={activeActivity==='material'?'Learning Material':activeActivity==='questions'?'Question Management':activeActivity==='qr'?'QR Code Management':activeActivity==='participants'?'Attendance & Participants':activeActivity==='finalize'?'Attendance & Completion':'Post-Test Evaluation'} onCancel={()=>setActiveActivity(null)}>
+    <Suspense fallback={<WorkspaceActivityLoading title={activeActivity==='material'?'Learning Material':activeActivity==='questions'?'Question Management':activeActivity==='qr'?'QR Code Management':activeActivity==='participants'?'Attendance & Participants':activeActivity==='finalize'?'Attendance & Completion':'Post-Test Evaluation'} onCancel={()=>setActiveActivity(null)}/>}>
       {activeActivity === 'material' && <CNEReferenceModal
         cne={cne} isAuthorized={canOperateNow}
         onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false)}
@@ -254,6 +256,6 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
         cneId={cneId} qrToken={qrPostTestToken} user={user}
         onClose={() => setActiveActivity(null)} onSubmitted={refreshCurrentCne}
       />}
-    </Suspense>
+    </Suspense></WorkspaceActivityBoundary>
   </>;
 };

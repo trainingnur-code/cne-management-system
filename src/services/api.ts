@@ -1,7 +1,7 @@
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
 import type { TopicGenerationStage, TopicGenerationStageResult } from '../components/cne/topicGenerationStages';
 import { getIndiaTodayIsoDate } from '../utils';
-import { recordApiTiming, getApiTimings, clearApiTimings, apiTimingGeneration } from './apiTiming';
+import { recordApiTiming, getApiTimings, clearApiTimings, apiTimingGeneration, beginApiTiming } from './apiTiming';
 import { decodeReportResponse, retrieveReportWire } from './reportTransport';
 import { readMemoryCached, invalidateMemoryCache, clearMemoryCache, peekMemoryResponse, getMemoryCacheStats, getCacheGeneration, seedMemoryResponse, getMemorySnapshot, restoreMemorySnapshot, isMemoryResponsePending, invalidateMemoryKey } from './memoryCache';
 import {
@@ -173,6 +173,8 @@ const PUBLIC_UNAUTHENTICATED_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 type CNEQuestionWorkspace = {questions:CNEQuestion[];isLocked:boolean;quota:CNEAiQuotaInfo;job:{state:string;canResume?:boolean;runId?:string;nextStage?:'VERIFY'|'SAVE'}};
+// Date-sensitive dashboard/image cache cannot carry today's insight across IST midnight.
+const quizDayTtl=(max:number)=>Math.min(max,86_400_000-((Date.now()+19_800_000)%86_400_000));
 const MASTER_MEMORY_TTL_MS = 60 * 60 * 1000;
 const CACHE_INVALIDATION_KEY = 'cne_cache_invalidation_v26';
 const CACHE_PUBLIC_TTLS: Record<string,number> = {getNewsEvents:30*60_000,getQuickLinks:60*60_000,getCoordinatorDesk:60*60_000,getGallery:30*60_000};
@@ -415,32 +417,34 @@ export function formatDurationValue(rawValue: any, displayValue?: any): string {
 
 export class ApiService {
   static getClinicalInsightsAdmin(): Promise<ApiResponse<{insights:ClinicalInsight[]}>> {return this.executeAction('getClinicalInsightsAdmin');}
-  static getClinicalInsightImage(insightId:string): Promise<ApiResponse<{insightId:string;mimeType:string;base64Data:string}>> {return this.executeAction('getClinicalInsightImage',{insightId});}
+  static getClinicalInsightImage(insightId:string,revision=''): Promise<ApiResponse<{insightId:string;mimeType:string;base64Data:string}>> {return this.cachedRead('getClinicalInsightImage',{insightId,revision,day:getIndiaTodayIsoDate()},quizDayTtl(15*60_000),false,{insightId});}
   static uploadClinicalInsightImage(base64Data:string,mimeType:string): Promise<ApiResponse<{imageFileId:string}>> {return this.executeAction('uploadClinicalInsightImage',{base64Data,mimeType});}
   static async saveClinicalInsight(data:{insightId?:string;imageFileId:string;displayOrder:number;active:boolean;mode?:string;overrideDate?:string}): Promise<ApiResponse<{insightId:string;saved:boolean}>> {
     const res = await this.executeAction<{insightId:string;saved:boolean}>('saveClinicalInsight',data);
-    this.invalidateCache('getQuizHomeDashboard');
+    publishCacheInvalidation(['getQuizHomeDashboard','getClinicalInsightImage']);
     return res;
   }
   static async syncClinicalInsightFolder(): Promise<ApiResponse<{added:number;scanned:number;requiresReview:boolean}>> {
     const res = await this.executeAction<{added:number;scanned:number;requiresReview:boolean}>('syncClinicalInsightFolder');
-    this.invalidateCache('getQuizHomeDashboard');
+    publishCacheInvalidation(['getQuizHomeDashboard','getClinicalInsightImage']);
     return res;
   }
   static getQuizMyHistory(offset:number): Promise<ApiResponse<{items:QuizHistoryItem[];hasMore:boolean}>> {return this.executeAction('getQuizMyHistory',{offset});}
-  static getQuizHomeCore(): Promise<ApiResponse<Pick<QuizHomeData, 'activeAttempt'>>> {return this.executeAction('getQuizHomeCore');}
-  static getQuizHomeDashboard(): Promise<ApiResponse<Omit<QuizHomeData, 'activeAttempt'>>> {
+  static getQuizHomeCore(forceFresh=false): Promise<ApiResponse<Pick<QuizHomeData, 'activeAttempt'>>> {return this.cachedRead('getQuizHomeCore',{},60_000,forceFresh);}
+  static getQuizHomeDashboard(forceFresh=false): Promise<ApiResponse<Omit<QuizHomeData, 'activeAttempt'>>> {
     // Only dashboard summaries, never live attempts or scored question keys.
-    return this.getSessionUser() ? this.cachedRead('getQuizHomeDashboard', {}, 30_000) : this.executeAction('getQuizHomeDashboard');
+    return this.getSessionUser() ? this.cachedRead('getQuizHomeDashboard', {day:getIndiaTodayIsoDate()}, quizDayTtl(5*60_000),forceFresh,{}) : this.executeAction('getQuizHomeDashboard');
   }
-  static startQuizScored(units:string[], questionCount:number,responseFormat:string='ALL'): Promise<ApiResponse<QuizAttempt>> {return this.executeAction('startQuizScored',{units,questionCount,responseFormat});}
+  // Invalidate on confirmed or ambiguous outcomes; cancel in-flight stale reads in both tabs.
+  private static async quizMutation<T>(action:string,params:Record<string,any>,dashboard=false):Promise<ApiResponse<T>> {
+    try{return await this.executeAction<T>(action,params);}finally{publishCacheInvalidation(dashboard?['getQuizHomeCore','getQuizHomeDashboard']:['getQuizHomeCore']);}
+  }
+  static startQuizScored(units:string[], questionCount:number,responseFormat:string='ALL'): Promise<ApiResponse<QuizAttempt>> {return this.quizMutation('startQuizScored',{units,questionCount,responseFormat});}
   static getQuizScoredBatch(attemptId:string,start:number): Promise<ApiResponse<{questions:QuizQuestion[];start:number;total:number}>> {return this.executeAction('getQuizScoredBatch',{attemptId,start});}
-  static saveQuizScoredBatch(attemptId:string,start:number,answers:string[]): Promise<ApiResponse<{saved:boolean;committedCount:number;alreadySaved:boolean}>> {return this.executeAction('saveQuizScoredBatch',{attemptId,start,answers});}
-  static cancelQuizScored(attemptId:string): Promise<ApiResponse<{cancelled:boolean}>> {return this.executeAction('cancelQuizScored',{attemptId});}
+  static saveQuizScoredBatch(attemptId:string,start:number,answers:string[]): Promise<ApiResponse<{saved:boolean;committedCount:number;alreadySaved:boolean}>> {return this.quizMutation('saveQuizScoredBatch',{attemptId,start,answers});}
+  static cancelQuizScored(attemptId:string): Promise<ApiResponse<{cancelled:boolean}>> {return this.quizMutation('cancelQuizScored',{attemptId});}
   static async completeQuizScored(attemptId:string): Promise<ApiResponse<QuizResult>> {
-    const res = await this.executeAction<QuizResult>('completeQuizScored',{attemptId});
-    this.invalidateCache('getQuizHomeDashboard'); // also refresh after an ambiguous outcome
-    return res;
+    return this.quizMutation<QuizResult>('completeQuizScored',{attemptId},true);
   }
   static getQuizScoredResult(attemptId:string): Promise<ApiResponse<QuizResult>> {return this.executeAction('getQuizScoredResult',{attemptId});}
   static getQuizPracticeBatch(units:string[],exclude:string[],answeredCount:number,lastImageAt:number,unitCounts:Record<string,number>,responseFormat:string='ALL',formatCounts:Record<string,number>={}): Promise<ApiResponse<{questions:QuizQuestion[];exhausted:boolean;lastImageAt:number;unitCounts:Record<string,number>;formatCounts:Record<string,number>}>> {return this.executeAction('getQuizPracticeBatch',{units,exclude,answeredCount,lastImageAt,unitCounts,responseFormat,formatCounts});}
@@ -652,7 +656,7 @@ export class ApiService {
     const scope = session ? `${session.employeeId.toUpperCase()}:${session.token}` : 'PUBLIC';
     if (!session && !PUBLIC_UNAUTHENTICATED_ACTIONS.has(action) && action!=='getHomeDashboard' && action!=='getGallery') return this.executeAction<T>(action, backendParams || params);
     if (forceFresh) invalidateMemoryKey(action,scope,params);
-    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, () => this.executeAction<T>(action, backendParams || params)).then(response=>{if(session&&this.getSessionUser()?.token!==session.token)return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};return response;});
+    return readMemoryCached<ApiResponse<T>>(action, scope, params, ttlMs, () => this.executeAction<T>(action, backendParams || params, forceFresh || backendParams?.forceFresh===true)).then(response=>{if(session&&this.getSessionUser()?.token!==session.token)return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};return response;});
   }
 
   static getSharedSchedule(): CNERecord[] | null {
@@ -674,7 +678,8 @@ export class ApiService {
 
   static async executeAction<T = any>(
     action: string,
-    params: Record<string, any> = {}
+    params: Record<string, any> = {},
+    explicitRefresh=false
   ): Promise<ApiResponse<T>> {
     const apiUrl = this.getAppsScriptUrl();
     const session = this.getSessionUser();
@@ -696,6 +701,7 @@ export class ApiService {
     if(action==='generateCNEQuestions' && typeof params.cneId==='string')publishCacheInvalidation(['getCNEQuestionWorkspace'],params.cneId);
     const timingStarted = performance.now();
     const timingGeneration = apiTimingGeneration();
+    const timingContext = beginApiTiming(action,params,explicitRefresh || params.forceFresh===true || params.fresh===true);
     const cacheGeneration = getCacheGeneration();
     const timingAction=action==='generateCNEQuestions'&&['PREPARE','GENERATE','VERIFY','SAVE'].includes(params.topicStage)?`${action}:${params.topicStage}`:action;
     // Explicit SERVER_BUSY means the Apps Script mutation lock was NOT acquired,
@@ -741,7 +747,7 @@ export class ApiService {
             continue;
           }
 
-          recordApiTiming(timingAction, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration);
+          recordApiTiming(timingAction, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration, timingContext, busyAttempt+1, result?._perfSheet, result?._perfStages);
           // An old request must not clear a newer login or publish old private data.
           const independentQr = ['getPostTestQuestions','submitPostTest','getPostTestSubmissionResult'].includes(action) && !!params.qrToken;
           if (action !== 'logoutSession' && shouldSendSession && session && !independentQr && this.getSessionUser()?.token !== session.token) {
@@ -813,7 +819,7 @@ export class ApiService {
           return result as ApiResponse<T>;
         }
 
-        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration);
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1);
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
           console.warn(`[CNE Service] HTTP ${response.status} on ${action}. Serving cached public dataset.`);
@@ -830,7 +836,7 @@ export class ApiService {
         if (timeoutId) clearTimeout(timeoutId);
         console.warn(`[CNE Service] Network notice executing ${action} against ${apiUrl}:`, err);
         const isTimeout = err?.name === 'AbortError';
-        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration);
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1);
 
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
@@ -1100,7 +1106,7 @@ export class ApiService {
     else publishCacheInvalidation([actionOrKey]);
   }
   static clearDataCache(action?:string){if(action)publishCacheInvalidation([action]);else publishCacheInvalidation(null);}
-  static invalidateReportPeriod(fromDate:string,toDate:string){invalidateMemoryCache('getCNEAnalytics',p=>{const v=p as CNEReportPeriod;return v.fromDate===fromDate&&v.toDate===toDate;});}
+  static invalidateReportPeriod(fromDate:string,toDate:string,includeEmployees?:boolean){invalidateMemoryCache('getCNEAnalytics',p=>{const v=p as CNEReportPeriod & {includeEmployees?:boolean};return v.fromDate===fromDate&&v.toDate===toDate&&(includeEmployees===undefined||Boolean(v.includeEmployees)===includeEmployees);});}
 
   /**
    * Safe read from local storage cache for instant UI hydration (strictly public allowlisted CMS actions only)
@@ -1314,7 +1320,7 @@ export class ApiService {
     if (session?.role !== 'ADMIN') return this.executeAction<CNEAnalytics | CNEAnalyticsRegister>('getCNEAnalytics', canonical);
     const scope=`${session.employeeId.toUpperCase()}:${session.token}`;
     const sameSession=()=>{const current=this.getSessionUser();return current?.role==='ADMIN'&&current.token===session.token;};
-    if(params.fresh===true)this.invalidateReportPeriod(canonical.fromDate,canonical.toDate);
+    if(params.fresh===true)this.invalidateReportPeriod(canonical.fromDate,canonical.toDate,canonical.includeEmployees?true:undefined);
     // Cache compact wire data within the existing browser budget, not expanded duplicate records.
     const response=await readMemoryCached<ApiResponse<unknown>>('getCNEAnalytics',scope,canonical,(canonical.toDate<getIndiaTodayIsoDate()?30:15)*60_000,()=>retrieveReportWire({...canonical,...(params.fresh===true?{fresh:true}:{})},p=>this.executeAction<unknown>('getCNEAnalytics',p),sameSession));
     if(!sameSession())return {success:false,errorCode:'SESSION_CHANGED',message:'Session changed. Please sign in again.'};

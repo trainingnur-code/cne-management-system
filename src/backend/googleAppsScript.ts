@@ -54,6 +54,7 @@ function sanitizeCellInput(val) {
 // Performance Diagnostic Logger (Lightweight server-side timing, no secrets or sensitive data)
 function logPerf(tag, startedAt, extra) {
   var elapsedMs = Date.now() - startedAt;
+  /*ZIP53_STAGE*/ if (typeof _cnePerf53Stages!=='undefined' && _cnePerf53Stages && CNE_PERF53_TAGS_.indexOf(tag)>=0) _cnePerf53Stages[tag]=Math.max(0,elapsedMs);
   Logger.log('[PERF] ' + tag + ': ' + elapsedMs + 'ms' + (extra ? ' | ' + extra : ''));
   return elapsedMs;
 }
@@ -798,7 +799,12 @@ function doPost(e) {
 /**
  * Main Request Router with Strict Server-Side Role Enforcement
  */
+var _cnePerf53Stages = null;
+var CNE_PERF53_TAGS_ = ["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]"];
+var _cnePerf52 = null; // request-local observed value-operation attempts
 function handleRequest(e, method) {
+  _cnePerf52 = {reads:0,writes:0};
+  /*ZIP53_STAGE*/ _cnePerf53Stages = Object.create(null);
   var requestStart = Date.now();
   _inMemoryRoleCache = {};
   _inMemoryOfficerMap = null;
@@ -859,6 +865,8 @@ function handleRequest(e, method) {
     // endpoints authenticate separately and must not depend on login revocation.
     var qrParticipantAction=['getPostTestQuestions','submitPostTest','getPostTestSubmissionResult'].indexOf(action)>=0;
     if (params.token && !PUBLIC_NO_SESSION_ACTIONS_[action] && !session && !qrParticipantAction) {
+      _cnePerf52 = null;
+      /*ZIP53_STAGE*/ _cnePerf53Stages = null;
       return ContentService.createTextOutput(JSON.stringify({success:false,errorCode:'UNAUTHORIZED',message:'Session expired or revoked. Please sign in again.',_perfMs:Date.now()-requestStart})).setMimeType(ContentService.MimeType.JSON);
     }
     switch (action) {
@@ -1325,7 +1333,11 @@ function handleRequest(e, method) {
   cneReportInvalidateAfterMutation_(action,output);
   if (output && typeof output === 'object') {
     output._perfMs = Date.now() - requestStart;
+    if (_cnePerf52 && (_cnePerf52.reads || _cnePerf52.writes)) output._perfSheet = _cnePerf52;
+    /*ZIP53_STAGE*/ if (_cnePerf53Stages && Object.keys(_cnePerf53Stages).length) output._perfStages = _cnePerf53Stages;
   }
+  _cnePerf52 = null;
+  /*ZIP53_STAGE*/ _cnePerf53Stages = null;
   logPerf('handleRequest [' + (action || 'unknown') + ']', requestStart);
 
   return ContentService.createTextOutput(JSON.stringify(output))
@@ -4921,9 +4933,9 @@ function cneReadSelectedRowsBounded_(sheet, rowNumbers, columnCount, withDisplay
   var resultByRow = {};
   windows.forEach(function(window) {
     var range = sheet.getRange(window[0], 1, window[1] - window[0] + 1, columnCount);
-    var values = range.getValues();
-    var display = withDisplay ? range.getDisplayValues() : null;
-    var durations = reportDurationCol === undefined ? null : sheet.getRange(window[0], reportDurationCol + 1, window[1] - window[0] + 1, 1).getDisplayValues();
+    var values = (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,range.getValues());
+    var display = withDisplay ? (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,range.getDisplayValues()) : null;
+    var durations = reportDurationCol === undefined ? null : (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(window[0], reportDurationCol + 1, window[1] - window[0] + 1, 1).getDisplayValues());
     for (var k = 0; k < values.length; k++) {
       if(durations)values[k]._reportDuration=durations[k][0];
       var number = window[0] + k;
@@ -8290,7 +8302,7 @@ function getHeaderMap(sheet, headerRow) {
   if (!sheet) return {};
   var lastCol = sheet.getLastColumn();
   if (lastCol < 1) return {};
-  return buildHeaderMapFromRow_(sheet.getRange(1, 1, 1, lastCol).getValues()[0]);
+  return buildHeaderMapFromRow_((/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(1, 1, 1, lastCol).getValues())[0]);
 }
 
 /** Fail closed when a physical Sheets column cannot be resolved by header name.
@@ -8373,7 +8385,7 @@ function cneAssertVerifySchemaMutation_() {
 function cneHeaderLayout_(sheet, names) {
   if (!sheet) throw new Error('HEADER_SHEET_MISSING');
   var width=Math.max(1,sheet.getLastColumn());
-  var row=sheet.getRange(1,1,1,width).getValues()[0];
+  var row=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(1,1,1,width).getValues())[0];
   var keys={},duplicates={};
   for(var i=0;i<row.length;i++){
     var key=String(row[i]===null||row[i]===undefined?'':row[i]).trim().toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -8393,7 +8405,7 @@ function cneHeaderLayout_(sheet, names) {
 function cneReadHeaderRows_(sheet,names,startRow,rowCount,layout){
   if(!rowCount)return [];
   var m=layout||cneHeaderLayout_(sheet,names);
-  return sheet.getRange(startRow,1,rowCount,m.width).getValues().map(function(row){
+  return (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(startRow,1,rowCount,m.width).getValues()).map(function(row){
     return m.positions.map(function(col){return row[col];});
   });
 }
@@ -8405,9 +8417,9 @@ function cneReadHeaderRows_(sheet,names,startRow,rowCount,layout){
 function cnePhysicalRowById_(sheet, layout, id) {
   var wanted=String(id||'').trim().toUpperCase(), idCol=layout.positions[0], last=sheet.getLastRow();
   if(last<2)return null;
-  var ids=sheet.getRange(2,idCol+1,last-1,1).getValues();
+  var ids=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(2,idCol+1,last-1,1).getValues());
   for(var i=0;i<ids.length;i++)if(String(ids[i][0]||'').trim().toUpperCase()===wanted){
-    var row=sheet.getRange(i+2,1,1,layout.width).getValues()[0];
+    var row=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(i+2,1,1,layout.width).getValues())[0];
     if(String(row[idCol]||'').trim().toUpperCase()!==wanted)throw new Error('CNE_ROW_CHANGED: Refresh and retry.');
     return {rowIndex:i+2,row:row};
   }
@@ -8419,8 +8431,8 @@ function cneWriteAdjacentFields_(sheet,row,changes) {
   for(var i=0;i<cols.length;){
     var start=cols[i], values=[changes[start]],last=start;i++;
     while(i<cols.length&&cols[i]===last+1){last=cols[i++];values.push(changes[last]);}
-    if(values.length===1)sheet.getRange(row,start+1).setValue(values[0]);
-    else sheet.getRange(row,start+1,1,values.length).setValues([values]);
+    if(values.length===1)(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.writes++,sheet.getRange(row,start+1).setValue(values[0]));
+    else (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.writes++,sheet.getRange(row,start+1,1,values.length).setValues([values]));
   }
 }
 function cneReadCanonicalById_(sheetName,cneId){
@@ -8428,7 +8440,7 @@ function cneReadCanonicalById_(sheetName,cneId){
   if(!sheet)throw new Error('MISSING_SHEET: '+sheetName+'. Run Admin Verify Sheets to create it.');
   var layout=cneHeaderLayout_(sheet,names),last=sheet.getLastRow();
   if(last<2)return null;
-  var ids=sheet.getRange(2,layout.positions[0]+1,last-1,1).getValues();
+  var ids=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(2,layout.positions[0]+1,last-1,1).getValues());
   var wanted=String(cneId||'').trim().toUpperCase();
   for(var i=0;i<ids.length;i++){
     if(String(ids[i][0]||'').trim().toUpperCase()!==wanted)continue;
@@ -8454,7 +8466,7 @@ function cneWriteHeaderRows_(sheet,names,canonicalRows,startRow,layout){
     m.positions.forEach(function(col,i){physical[col]=row[i];});
     return physical;
   });
-  sheet.getRange(startRow,1,rows.length,m.width).setValues(rows);
+  (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.writes++,sheet.getRange(startRow,1,rows.length,m.width).setValues(rows));
 }
 /** Reproject canonical rows onto physical headers, preserving extra columns and formulas.
  * A contiguous setValues() call remains the single participant transaction write.
@@ -8463,15 +8475,15 @@ function cneUpdateHeaderRows_(sheet,names,startRow,canonicalRows,layout){
   if(!canonicalRows.length)return;
   var m=layout||cneHeaderLayout_(sheet,names);
   var range=sheet.getRange(startRow,1,canonicalRows.length,m.width);
-  var physical=range.getValues();
-  var formulas=typeof range.getFormulas==='function'?range.getFormulas():[];
+  var physical=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,range.getValues());
+  var formulas=typeof range.getFormulas==='function'?(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,range.getFormulas()):[];
   for(var i=0;i<canonicalRows.length;i++){
     if(canonicalRows[i].length!==names.length)throw new Error('HEADER_ROW_WIDTH: '+sheet.getName());
     var formulaRow=formulas[i]||[];
     for(var f=0;f<formulaRow.length;f++)if(formulaRow[f])physical[i][f]=formulaRow[f];
     for(var c=0;c<m.positions.length;c++)physical[i][m.positions[c]]=canonicalRows[i][c];
   }
-  range.setValues(physical);
+  (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.writes++,range.setValues(physical));
 }
 /** Canonical 19-column participant row projection, regardless of physical order. */
 function cneParticipantLayout_(sheet){return cneHeaderLayout_(sheet,CNE_SHEET_HEADERS['CNE_Participants']);}
@@ -8491,7 +8503,7 @@ function cneReadNamedColumns_(sheet,names,startRow,count,validatedLayout){
   for(var k=0;k<pairs.length;){
     var start=k,first=pairs[k].column,last=first;k++;
     while(k<pairs.length&&pairs[k].column===last+1){last=pairs[k].column;k++;}
-    var values=sheet.getRange(startRow,first+1,count,last-first+1).getValues();
+    var values=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(startRow,first+1,count,last-first+1).getValues());
     for(var r=0;r<count;r++)for(var c=start;c<k;c++)result[r][pairs[c].index]=values[r][pairs[c].column-first];
   }
   return result;
@@ -8570,11 +8582,11 @@ function cneUpdateHeaderFields_(sheet,rowNum,changes,layout){
   if(!names.length)return;
   var m=layout||cneHeaderLayout_(sheet,names);
   var rowRange=sheet.getRange(rowNum,1,1,m.width);
-  var existing=rowRange.getValues()[0];
+  var existing=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,rowRange.getValues())[0];
   // Reinsert formulas in untouched columns rather than replacing them with
   // their evaluated values when a full-row batch update is used.
   if(typeof rowRange.getFormulas==='function'){
-    var formulas=rowRange.getFormulas()[0]||[];
+    var formulas=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,rowRange.getFormulas())[0]||[];
     formulas.forEach(function(formula,index){if(formula)existing[index]=formula;});
   }
   names.forEach(function(name){
@@ -8582,7 +8594,7 @@ function cneUpdateHeaderFields_(sheet,rowNum,changes,layout){
     if(i<0)throw new Error('HEADER_NOT_REQUESTED: '+name);
     existing[m.positions[i]]=changes[name];
   });
-  rowRange.setValues([existing]);
+  (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.writes++,rowRange.setValues([existing]));
 }
 /** 1-based column number to A1 notation, for header-directed range lists. */
 function cneColumnLetter_(number){
@@ -11699,7 +11711,7 @@ function cneBankReadProjection_(sheet,cols,count) {
   for(var k=0;k<pairs.length;){
     var start=k,first=pairs[k].col,last=first;k++;
     while(k<pairs.length&&pairs[k].col===last+1){last=pairs[k++].col;}
-    var values=sheet.getRange(2,first+1,count,last-first+1).getValues();
+    var values=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(2,first+1,count,last-first+1).getValues());
     for(var r=0;r<count;r++)for(var j=start;j<k;j++)result[r][pairs[j].i]=values[r][pairs[j].col-first];
   }
   return result;
@@ -11715,7 +11727,7 @@ function cneBankReadShortlist_(sheet,indices,width,count) {
     spans[best].end=spans[best+1].end;spans.splice(best+1,1);
   }
   if(spans.reduce(function(n,s){return n+s.end-s.start+1;},0)>count*0.6)return null;
-  spans.forEach(function(s){var rows=sheet.getRange(s.start+2,1,s.end-s.start+1,width).getValues();
+  spans.forEach(function(s){var rows=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(s.start+2,1,s.end-s.start+1,width).getValues());
     for(var i=s.start;i<=s.end;i++)out[i]=rows[i-s.start];});
   return out;
 }
@@ -17130,17 +17142,17 @@ function handleSaveQuizResponseDetails(params,session){
  * No cross-request row locations or answer keys are retained. */
 function cneQuizLiveAttemptRows_(sheet,wanted) {
   var count=sheet.getLastRow()-1;
-  if(count<100)return sheet.getDataRange().getValues();
-  var width=sheet.getLastColumn(),header=sheet.getRange(1,1,1,width).getValues()[0];
+  if(count<100)return (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getDataRange().getValues());
+  var width=sheet.getLastColumn(),header=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(1,1,1,width).getValues())[0];
   var fields=cneHybridBankFields_(sheet,header);
   if(!fields.success)return [header]; // Caller reports the existing schema error.
-  var idCol=fields.cols.questionId,ids=sheet.getRange(2,idCol+1,count,1).getValues(),indices=[];
+  var idCol=fields.cols.questionId,ids=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(2,idCol+1,count,1).getValues()),indices=[];
   ids.forEach(function(row,i){if(wanted[cneQuizCell_(row[0])])indices.push(i);});
   var selected=cneBankReadShortlist_(sheet,indices,width,count);
   if(!selected||sheet.getLastRow()!==count+1||sheet.getLastColumn()!==width||
-    JSON.stringify(sheet.getRange(1,1,1,width).getValues()[0])!==JSON.stringify(header)||
+    JSON.stringify((/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(1,1,1,width).getValues())[0])!==JSON.stringify(header)||
     !indices.every(function(i){return cneQuizCell_(selected[i][idCol])===cneQuizCell_(ids[i][0]);}))
-    return sheet.getDataRange().getValues();
+    return (/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getDataRange().getValues());
   return [header].concat(indices.map(function(i){return selected[i];}));
 }
 /** Read approved Quiz questions from the live Question_Index.
