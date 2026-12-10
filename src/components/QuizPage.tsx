@@ -1,3 +1,7 @@
+import { RenderRecoveryBoundary } from './common/RenderRecoveryBoundary';
+import { validateQuizResult, quizResultFormatLabel } from '../utils/quizResult';
+import { readQuizRecovery, writeQuizRecovery, clearQuizRecovery, type QuizRecovery } from '../services/quizRecovery';
+import { measureQuizAction, recordQuizDiagnostic } from '../services/quizDiagnostics';
 import { PageHeader } from './common/PageHeader';
 import {TimedToast,ToastLayer,TOAST_DURATION} from './common/TimedToast';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -16,6 +20,9 @@ const SCORED_BATCH_SIZE = 10;
 const MAX_PARALLEL_QUIZ_IMAGES = 2;
 // Bound retained Base64 images so a long scored Quiz does not exhaust phone memory.
 const MAX_CACHED_QUIZ_IMAGES = 12;
+// 5 MiB source images can expand to >6.6 MiB Base64. Estimate two bytes
+// per JS character, and cap retained resolved strings separately from request slots.
+const MAX_RETAINED_QUIZ_IMAGE_BYTES = 24*1024*1024;
 type PracticeGroup = {questions:QuizQuestion[];exhausted:boolean;lastImageAt:number;unitCounts:Record<string,number>;formatCounts:Record<string,number>};
 const batchMessages = ['Great progress — giving your neurons a moment to recharge!', 'Your answers are being saved securely. Stay sharp!', 'Clinical knowledge grows one question at a time.', 'Mental stretch! Your next set of questions is almost ready.'];
 
@@ -103,6 +110,12 @@ const quizAnswerText = (q: QuizQuestion, value: string): string => {
   return choices.join(responseFormat(q)==='ORDERED_RESPONSE'?' → ':'; ');
 };
 
+// Render the result under the boundary, not while creating its parent JSX.
+const QuizResultContent: React.FC<{render:()=>React.ReactNode}>=({render})=>{
+  useEffect(()=>{recordQuizDiagnostic('result-render','success');},[]);
+  return <>{render()}</>;
+};
+
 export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const [page,setPage] = useState<Page>('home');
   // Render the static clinical dashboard on the first React paint.
@@ -123,6 +136,12 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const [selected,setSelected] = useState('');
   const [scoredBatch,setScoredBatch] = useState<QuizQuestion[]>([]);
   const [batchAnswers,setBatchAnswers] = useState<Record<string,string>>({});
+  const batchAnswersRef=useRef<Record<string,string>>({});
+  // Ref gate closes the double-tap window before React commits disabled controls.
+  const scoredOperation=useRef(false);
+  const [recovery,setRecovery]=useState<QuizRecovery|null>(()=>readQuizRecovery(user.employeeId));
+  const recoveryRef=useRef(recovery);
+  const [resultRevision,setResultRevision]=useState(0);
   const [batchMessage,setBatchMessage] = useState('');
   const prefetchedBatches = useRef<Record<string,Promise<QuizQuestion[]>>>({});
   const [practiceCorrect,setPracticeCorrect] = useState(0);
@@ -159,6 +178,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const practiceUnitCounts = useRef<Record<string,number>>({});
   const practiceFormatCounts = useRef<Record<string,number>>({});
   const imageCache = useRef<Map<string,Promise<string>>>(new Map());
+  const imageSizes=useRef<Map<string,number>>(new Map());
   const imageDownloadQueue = useRef<Array<{run: () => void; background: boolean}>>([]);
   const imageDownloadsRunning = useRef(0);
   const [imageReady, setImageReady] = useState<Record<string, boolean>>({});
@@ -167,6 +187,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   }, []);
   const isCurrentImageReady = !question || question.questionType !== 'IMAGE' || imageReady[question.questionId] === true;
   const mounted = useRef(true);
+  const homeEpoch=useRef(0);
   const practiceEpoch = useRef(0);
   const preparedPractice = useRef<{epoch:number;promise:Promise<PracticeGroup>} | null>(null);
 
@@ -195,14 +216,15 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   // Foreground images enter ahead of queued preloads; every network request goes
   // through one two-slot queue (not just the prefetch requests).
   const invalidateImage = useCallback((q: QuizQuestion, id?: string) => {
-    imageCache.current.delete(`${user.employeeId}|${id || 'practice'}|${q.questionId}`);
+    const key=`${user.employeeId}|${id || 'practice'}|${q.questionId}`;
+    imageCache.current.delete(key);imageSizes.current.delete(key);
   }, [user.employeeId]);
 
   const getImage = useCallback((q: QuizQuestion, id?: string, background = false): Promise<string> => {
     const key = `${user.employeeId}|${id || 'practice'}|${q.questionId}`;
     const cache = imageCache.current;
     const cached = cache.get(key);
-    if (cached) return cached;
+    if (cached) {cache.delete(key);cache.set(key,cached);return cached;}
     const promise = new Promise<string>((resolve, reject) => {
       const run = () => {
         void ApiService.getQuizImage(q.questionId, id).then(res => {
@@ -221,12 +243,24 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         else imageDownloadQueue.current.splice(nextBackground, 0, work);
       }
       drainImageDownloads();
-    }).catch(e => { if (cache.get(key) === promise) cache.delete(key); throw e; });
+    }).then(source=>{
+      if(cache.get(key)===promise){
+        imageSizes.current.set(key,source.length*2);
+        let retained=[...imageSizes.current.values()].reduce((a,b)=>a+b,0);
+        for(const old of cache.keys()){
+          if(retained<=MAX_RETAINED_QUIZ_IMAGE_BYTES)break;
+          const bytes=imageSizes.current.get(old);if(bytes===undefined||old===key)continue;
+          cache.delete(old);imageSizes.current.delete(old);retained-=bytes;
+        }
+        if(retained>MAX_RETAINED_QUIZ_IMAGE_BYTES){cache.delete(key);imageSizes.current.delete(key);}
+      }
+      return source;
+    }).catch(e => { if (cache.get(key) === promise) {cache.delete(key);imageSizes.current.delete(key);} throw e; });
     cache.set(key, promise);
     while (cache.size > MAX_CACHED_QUIZ_IMAGES) {
       const oldest = cache.keys().next().value;
       if (!oldest) break;
-      cache.delete(oldest);
+      cache.delete(oldest);imageSizes.current.delete(oldest);
     }
     return promise;
   }, [user.employeeId, drainImageDownloads]);
@@ -238,29 +272,30 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   }, [getImage]);
 
   const refreshHome = useCallback(async (forceFresh = true) => {
-    if (mounted.current) { setHomeLoading(true); setDashboardLoading(true); setDashboardError(''); setCoreReady(false); }
+    const epoch=++homeEpoch.current, current=()=>mounted.current&&homeEpoch.current===epoch;
+    if (current()) { setHomeLoading(true); setDashboardLoading(true); setDashboardError(''); setCoreReady(false); }
     // Do not wait for the expensive Question Bank/leaderboard calculations to
     // resolve before exposing the page and Resume Unfinished Quiz control.
     const corePromise = ApiService.getQuizHomeCore(forceFresh).then(res => {
       if (!res.success || !res.data) throw new Error(res.message || 'Unable to check unfinished Quiz.');
-      if (mounted.current) {
+      if (current()) {
         setHome(prev => ({...prev, activeAttempt:res.data!.activeAttempt}));
         setCoreReady(true);
         setHomeLoading(false);
       }
       return res.data;
     }).catch(err => {
-      if (mounted.current) { setCoreReady(false); setHomeLoading(false); setError(err?.message || 'Unable to check unfinished Quiz.'); }
+      if (current()) { setCoreReady(false); setHomeLoading(false); setError(err?.message || 'Unable to check unfinished Quiz.'); }
       throw err;
     });
     const dashboardPromise = ApiService.getQuizHomeDashboard(forceFresh).then(res => {
       if (!res.success || !res.data) throw new Error(res.message || 'Quiz dashboard is unavailable.');
-      if (mounted.current) setHome(prev => ({...prev, ...res.data}));
+      if (current()) setHome(prev => ({...prev, ...res.data}));
       return res.data;
     }).catch(err => {
-      if (mounted.current) setDashboardError(err?.message || 'Unable to load Quiz summary.');
+      if (current()) setDashboardError(err?.message || 'Unable to load Quiz summary.');
       throw err;
-    }).finally(() => { if (mounted.current) setDashboardLoading(false); });
+    }).finally(() => { if (current()) setDashboardLoading(false); });
     // Keep prior refresh callers awaiting both parts, but settle both even if
     // one fails. Every section can show its own retry without blanking the page.
     const [core,dashboard] = await Promise.allSettled([corePromise,dashboardPromise]);
@@ -271,34 +306,57 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   useEffect(() => {
     mounted.current=true;
     void refreshHome(false).catch(e => {if(mounted.current)setError(String(e.message || e));});
-    return () => { mounted.current=false;practiceEpoch.current+=1;imageDownloadQueue.current=[];imageCache.current.clear(); };
+    return () => { mounted.current=false;homeEpoch.current++;practiceEpoch.current+=1;imageDownloadQueue.current=[];imageCache.current.clear();imageSizes.current.clear(); };
   },[refreshHome]);
 
   const draftKey = (a:QuizAttempt) => `cne.quiz.batch.v1:${user.employeeId}:${a.attemptId}`;
   const clearDraft = (a:QuizAttempt) => {try{window.sessionStorage.removeItem(draftKey(a));}catch(_ignored){/* private-mode storage */}};
+  const persistDraft=(a:QuizAttempt,answers:Record<string,string>)=>{try{window.sessionStorage.setItem(draftKey(a),JSON.stringify({start:a.committedCount,answers}));}catch(_ignored){/* storage unavailable; keep current RAM draft */}};
+  const replaceBatchAnswers=(answers:Record<string,string>)=>{batchAnswersRef.current=answers;setBatchAnswers(answers);};
+  const markRecovery=(id:string,phase:QuizRecovery['phase'])=>{const value={attemptId:id,phase};recoveryRef.current=value;writeQuizRecovery(user.employeeId,value);if(mounted.current)setRecovery(value);};
+  const forgetRecovery=(id:string)=>{clearQuizRecovery(user.employeeId,id);if(recoveryRef.current?.attemptId===id)recoveryRef.current=null;if(mounted.current)setRecovery(old=>old?.attemptId===id?null:old);};
+  const acceptResult=(data:unknown,id:string)=>{
+    // A successful result response with matching ID confirms completion even
+    // if optional review data is malformed. Never claim this on timeout.
+    if(data&&typeof data==='object'&&(data as {attemptId?:unknown}).attemptId===id){
+      const current=readQuizRecovery(user.employeeId)||recoveryRef.current;
+      if(!current||current.attemptId===id||current.phase==='confirmed')markRecovery(id,'confirmed');
+      clearDraft({attemptId:id} as QuizAttempt);
+    }
+    let result:QuizResult;
+    try{result=validateQuizResult(data,id);}catch(e){recordQuizDiagnostic('result-render','invalid-response');throw e;}
+    if(!mounted.current)return;
+    setResults(result);setResultFilter('all');setExpandedReview(null);setResultRevision(n=>n+1);
+    setAttempt(null);setScoredBatch([]);replaceBatchAnswers({});setQuestion(null);setBatchMessage('');setPage('result');
+    prefetchedBatches.current={};
+    setHome(prev=>({...prev,activeAttempt:prev.activeAttempt?.attemptId===id?null:prev.activeAttempt}));
+  };
+
 
   const fetchBatch = useCallback((a:QuizAttempt,start:number):Promise<QuizQuestion[]> => {
     const key=`${a.attemptId}:${start}`;
     if(!prefetchedBatches.current[key]){
-      prefetchedBatches.current[key]=ApiService.getQuizScoredBatch(a.attemptId,start).then(res=>{
-        if(!res.success||!res.data||res.data.start!==start||res.data.questions.length!==Math.min(SCORED_BATCH_SIZE,a.questionCount-start))
+      const pending=ApiService.getQuizScoredBatch(a.attemptId,start).then(res=>{
+        if(!res.success||!res.data||res.data.start!==start||res.data.total!==a.questionCount||!Array.isArray(res.data.questions)||res.data.questions.length!==Math.min(SCORED_BATCH_SIZE,a.questionCount-start)||res.data.questions.some((q,i)=>q?.questionId!==a.questionIds[start+i]))
           throw new Error(res.message||'Could not load scored questions.');
         return res.data.questions;
-      }).catch(e=>{delete prefetchedBatches.current[key];throw e;});
+      }).catch(e=>{if(prefetchedBatches.current[key]===pending)delete prefetchedBatches.current[key];throw e;});
+      prefetchedBatches.current[key]=pending;
     }
     return prefetchedBatches.current[key];
   },[]);
 
   const loadScoredBatch = useCallback(async(a:QuizAttempt) => {
     const start=a.committedCount;
-    setAttempt(a);
+    setAttempt(a);setQuestion(null);setScoredBatch([]);replaceBatchAnswers({});setPage('scored');
     setBusy(true);setError('');
     try{
       if(start>=a.questionCount){
-        const completed=await ApiService.completeQuizScored(a.attemptId);
-        if(!completed.success||!completed.data)throw new Error(completed.message||'Could not finish the saved quiz.');
-        setResults(completed.data);setResultFilter('all');setExpandedReview(null);setAttempt(null);setScoredBatch([]);setQuestion(null);setPage('result');
-        clearDraft(a);void refreshHome(false).catch(()=>{});return;
+        markRecovery(a.attemptId,'committed');
+        const completed=await measureQuizAction('complete',()=>ApiService.completeQuizScored(a.attemptId));
+        if(!completed.success||!completed.data)throw new Error(completed.message||'Could not confirm completion. Check the saved attempt.');
+        acceptResult(completed.data,a.attemptId);
+        if(mounted.current)void refreshHome(false).catch(()=>{});return;
       }
       const questions=await fetchBatch(a,start);
       const draft:Record<string,string>={};
@@ -308,34 +366,34 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
           questions.forEach(q=>{const answer=data.answers[q.questionId];if(typeof answer==='string'&&isValidResponse(q,answer))draft[q.questionId]=normalizeResponse(q,answer);});
         }}
       }catch(_ignored){/* storage unavailable */}
-      setAttempt(a);setScoredBatch(questions);setBatchAnswers(draft);
+      if(!mounted.current)return;
+      setAttempt(a);setScoredBatch(questions);replaceBatchAnswers(draft);
+      forgetRecovery(a.attemptId);
       setIndex(start);setQuestion(questions[0]);setSelected(draft[questions[0].questionId]||'');setPage('scored');setBatchMessage('');
       if(questions[0].questionType === 'IMAGE') void getImage(questions[0], a.attemptId).catch(() => {});
       prefetchUpcomingImages(questions, 0, a.attemptId);
       if(start+questions.length<a.questionCount){void fetchBatch(a,start+questions.length).catch(()=>{});}
-    }catch(e){setError(String((e as Error).message||e));setQuestion(null);setScoredBatch([]);setPage('scored');}
-    finally{setBusy(false);}
+    }catch(e){if(mounted.current){setError(String((e as Error).message||e));setQuestion(null);setScoredBatch([]);setPage('scored');}}
+    finally{if(mounted.current)setBusy(false);}
   },[fetchBatch,refreshHome,user.employeeId,getImage,prefetchUpcomingImages]);
 
-  useEffect(()=>{
-    if(page!=='scored'||!attempt||!scoredBatch.length)return;
-    try{window.sessionStorage.setItem(draftKey(attempt),JSON.stringify({start:attempt.committedCount,answers:batchAnswers}));}
-    catch(_ignored){/* session storage can be disabled; backend commits remain safe */}
-  },[page,attempt,scoredBatch,batchAnswers,user.employeeId]);
+  const retryScoredBatch=async(a:QuizAttempt)=>{if(scoredOperation.current||busy)return;scoredOperation.current=true;try{await loadScoredBatch(a);}finally{scoredOperation.current=false;}};
 
   const beginScored = async() => {
-    setBusy(true);setError('');setImageReady({});
+    if(busy||scoredOperation.current||recovery?.phase==='pending'||recovery?.phase==='committed')return;
+    scoredOperation.current=true;setBusy(true);setError('');setImageReady({});
     try{
       const res=await ApiService.startQuizScored(selectedUnits,count,selectedFormat);
       if(!res.success||!res.data)throw new Error(res.message || 'Could not start quiz.');
+      if(!mounted.current)return;
       prefetchedBatches.current={};
       await loadScoredBatch(res.data);
     }catch(e){setError(String((e as Error).message||e));}
-    finally{setBusy(false);}
+    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}
   };
   const resume = async(a:QuizAttempt) => {
-    if(busy||resumingId)return;
-    setResumingId(a.attemptId);
+    if(busy||resumingId||scoredOperation.current)return;
+    scoredOperation.current=true;setBusy(true);setResumingId(a.attemptId);
     setImageReady({});
     prefetchedBatches.current={};
     try {
@@ -343,66 +401,74 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       // (another device may have advanced or cancelled the attempt).
       const live=await ApiService.getQuizHomeCore(true);
       if(!live.success||!live.data)throw new Error(live.message||'Unable to verify unfinished Quiz.');
+      if(!mounted.current)return;
       setHome(prev=>({...prev,activeAttempt:live.data!.activeAttempt}));
       if(!live.data.activeAttempt||live.data.activeAttempt.attemptId!==a.attemptId)throw new Error('The unfinished Quiz changed. Check the dashboard and resume again.');
       await loadScoredBatch(live.data.activeAttempt);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
-    finally { setResumingId(null); }
+    finally { scoredOperation.current=false;if(mounted.current){setBusy(false);setResumingId(null);} }
   };
   const cancelScored = async(id:string) => {
-    if(busy)return;
-    setBusy(true);setCancellingId(id);setError('');setCancelError('');
+    if(busy||scoredOperation.current)return;
+    scoredOperation.current=true;setBusy(true);setCancellingId(id);setError('');setCancelError('');
     try{
       const res=await ApiService.cancelQuizScored(id);
       if(!res.success)throw new Error(res.message||'Could not cancel the quiz.');
-      clearDraft({attemptId:id} as QuizAttempt);
-      setAttempt(null);setQuestion(null);setScoredBatch([]);setBatchAnswers({});prefetchedBatches.current={};
+      clearDraft({attemptId:id} as QuizAttempt);forgetRecovery(id);
+      if(!mounted.current)return;
+      setAttempt(null);setQuestion(null);setScoredBatch([]);replaceBatchAnswers({});prefetchedBatches.current={};
       setPage('home');setCancelTarget(null);setHome(prev=>prev?{...prev,activeAttempt:null}:prev);
       setNotice('Scored quiz cancelled. It will not appear in the leaderboard.');
       try{await refreshHome(false);}catch(e){setError('Quiz cancelled, but the dashboard could not refresh. Reopen Quiz to reload your data.');}
     }catch(e){setCancelError((e as Error).message||'Cancellation failed.');}
-    finally{setBusy(false);setCancellingId(null);}
+    finally{scoredOperation.current=false;if(mounted.current){setBusy(false);setCancellingId(null);}}
   };
   const chooseScored = (choice:string) => {
-    if(!question||busy||!isCurrentImageReady)return;
+    if(!question||!attempt||busy||scoredOperation.current||recovery?.phase==='pending'||!isCurrentImageReady)return;
     const answer=normalizeResponse(question,choice);
-    setSelected(answer);
-    setBatchAnswers(prev=>({...prev,[question.questionId]:answer}));
+    const draft={...batchAnswersRef.current,[question.questionId]:answer};
+    setSelected(answer);replaceBatchAnswers(draft);persistDraft(attempt,draft);
   };
   const chooseAnswer = (answer:string) => {
     if(!question || busy || !isCurrentImageReady || (page==='practice'&&practiceSubmitted))return;
     if(page==='scored')chooseScored(answer);else setSelected(normalizeResponse(question,answer));
   };
   const changeScoredQuestion = (position:number) => {
-    if(!attempt||busy)return;
+    if(!attempt||busy||scoredOperation.current)return;
     const relative=position-attempt.committedCount;
     if(relative<0||relative>=scoredBatch.length)return;
     const q=scoredBatch[relative];
     setImageReady(previous=>({...previous,[q.questionId]:false}));
-    setQuestion(q);setIndex(position);setSelected(batchAnswers[q.questionId]||'');
+    setQuestion(q);setIndex(position);setSelected(batchAnswersRef.current[q.questionId]||'');
     if(q.questionType === 'IMAGE') void getImage(q,attempt.attemptId).catch(()=>{});
     prefetchUpcomingImages(scoredBatch,relative,attempt.attemptId);
     setError('');
   };
   const submitScoredBatch = async() => {
-    if(!attempt||busy||scoredBatch.length===0)return;
-    const answers=scoredBatch.map(q=>batchAnswers[q.questionId]||'');
+    if(!attempt||busy||scoredOperation.current||recovery?.phase==='pending'||scoredBatch.length===0)return;
+    const answers=scoredBatch.map(q=>batchAnswersRef.current[q.questionId]||'');
     if(!isCurrentImageReady){setError('Please wait for the clinical image to load before submitting.');return;}
     if(answers.some((x,i)=>!validQuizResponse(scoredBatch[i],x))){
       setError('Answer all questions in this batch before submitting.');return;
     }
+    scoredOperation.current=true;
+    persistDraft(attempt,batchAnswersRef.current);markRecovery(attempt.attemptId,'pending');
     setBusy(true);setError('');
     setBatchMessage(batchMessages[Math.floor(attempt.committedCount/SCORED_BATCH_SIZE)%batchMessages.length]);
     try{
-      const res=await ApiService.saveQuizScoredBatch(attempt.attemptId,attempt.committedCount,answers);
-      if(!res.success||!res.data)throw new Error(res.message||'Your answers could not be saved. Retry without changing pages.');
+      const res=await measureQuizAction('save',()=>ApiService.saveQuizScoredBatch(attempt.attemptId,attempt.committedCount,answers));
+      if(!res.success||!res.data||res.data.saved!==true)throw new Error(res.message||'Save was not confirmed. Check the saved attempt before retrying.');
       const committed=res.data.committedCount;
+      if(!Number.isInteger(committed)||committed<attempt.committedCount+answers.length||committed>attempt.questionCount||(committed<attempt.questionCount&&committed%SCORED_BATCH_SIZE!==0)){recordQuizDiagnostic('save','invalid-response');throw new Error('Saved position could not be confirmed. Check the saved attempt.');}
       const updated={...attempt,committedCount:committed,answeredCount:committed,
         answers:{...attempt.answers,...Object.fromEntries(scoredBatch.map((q,i)=>[q.questionId,answers[i]]))}};
-      clearDraft(attempt);setAttempt(updated);setBatchAnswers({});
+      clearDraft(attempt);markRecovery(attempt.attemptId,'committed');
+      if(!mounted.current)return;
+      delete prefetchedBatches.current[`${attempt.attemptId}:${attempt.committedCount}`];
+      setAttempt(updated);replaceBatchAnswers({});setQuestion(null);setScoredBatch([]);
       await loadScoredBatch(updated);
-    }catch(e){setError(String((e as Error).message||e));setBatchMessage('');}
-    finally{setBusy(false);}
+    }catch(e){if(mounted.current){setError(String((e as Error).message||e));setBatchMessage('');}}
+    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}
   };
   const loadPracticeGroup = useCallback(async(exclude:string[],loadedCount:number,imageAt:number,epoch:number,unitCounts:Record<string,number>):Promise<PracticeGroup> => {
     const res=await ApiService.getQuizPracticeBatch(selectedUnits,exclude.slice(-400),loadedCount,imageAt,unitCounts,selectedFormat,practiceFormatCounts.current);
@@ -514,17 +580,36 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     finally {setHistoryBusy(false);}
   };
   const openCompletedResult = async (id:string) => {
-    setBusy(true);setError('');
+    if(busy||scoredOperation.current)return;
+    scoredOperation.current=true;setBusy(true);setError('');
     try {
-      const res = await ApiService.getQuizScoredResult(id);
+      const res = await measureQuizAction('recover-result',()=>ApiService.getQuizScoredResult(id));
       if(!res.success || !res.data)throw new Error(res.message || 'Result unavailable.');
-      setResults(res.data);setResultFilter('all');setExpandedReview(null);setPage('result');
-    }catch(e){setError((e as Error).message||'Result unavailable.');}
-    finally{setBusy(false);}
+      acceptResult(res.data,id);
+    }catch(e){if(mounted.current)setError((e as Error).message||'Result unavailable.');}
+    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}
   };
-  const goHome=() => {practiceEpoch.current++;preparedPractice.current=null;setPage('home');setQuestion(null);setError('');setConfirmBack(false);void refreshHome(false).catch(e=>setError((e as Error).message));};
+  const recoverSavedAttempt=async(id:string)=>{
+    if(busy||scoredOperation.current)return;
+    scoredOperation.current=true;setBusy(true);setError('');
+    try{
+      // Only an explicit recovery action performs this read. Never send answers
+      // again if the attempt has completed, or trust an expired Home cache.
+      const result=await measureQuizAction('recover-result',()=>ApiService.getQuizScoredResult(id));
+      if(result.success&&result.data){acceptResult(result.data,id);if(mounted.current)void refreshHome(false).catch(()=>{});return;}
+      if(recovery?.phase==='confirmed'||result.errorCode!=='QUIZ_NOT_COMPLETED')throw new Error(result.message||'Could not check the saved result. Try again.');
+      const live=await measureQuizAction('recover-status',()=>ApiService.getQuizHomeCore(true));
+      if(!live.success||!live.data)throw new Error(live.message||'Could not check saved answers.');
+      if(!mounted.current)return;
+      setHome(prev=>({...prev,activeAttempt:live.data!.activeAttempt}));
+      if(live.data.activeAttempt?.attemptId!==id){forgetRecovery(id);setPage('home');throw new Error('No matching unfinished Quiz was found. Check My History or contact the administrator. No answers were resubmitted.');}
+      prefetchedBatches.current={};setImageReady({});await loadScoredBatch(live.data.activeAttempt);
+    }catch(e){if(mounted.current)setError((e as Error).message||'Unable to check the saved attempt.');}
+    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}
+  };
+  const goHome=() => {if(page==='result'&&results)forgetRecovery(results.attemptId);practiceEpoch.current++;preparedPractice.current=null;setPage('home');setResults(null);setQuestion(null);setError('');setConfirmBack(false);void refreshHome(false).catch(e=>setError((e as Error).message));};
   const resetHome=() => {
-    if(busy)return;
+    if(busy||scoredOperation.current)return;
     if(page==='scored' && Object.keys(batchAnswers).length>0){setConfirmBack(true);return;}
     goHome();
   };
@@ -561,6 +646,11 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         <div className="h-full rounded-full bg-teal-600 transition-all" style={{width:`${attempt.questionCount ? Math.min(100,Math.round((attempt.committedCount+batchAnswered)/attempt.questionCount*100)) : 0}%`}}/>
       </div>
     </section>}
+    {(page==='home'||page==='scored'||page==='scored-setup')&&recovery&&<div role="status" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-slate-800">
+      <p className="font-bold">{recovery.phase==='confirmed'?'Your Quiz has been completed':recovery.phase==='committed'?'Your last batch was confirmed saved':'Check the saved Quiz attempt'}</p>
+      <p>{recovery.phase==='confirmed'?'Open the saved result without submitting again.':recovery.phase==='committed'?'Check the saved position or finish the attempt if all answers were saved.':'The last save or submission has not been confirmed here. Check its status before submitting again.'}</p>
+      <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void recoverSavedAttempt(recovery.attemptId)} className="min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white disabled:opacity-50">{recovery.phase==='confirmed'?'Retry Result':'Check saved attempt'}</button>{recovery.phase==='confirmed'&&<button type="button" disabled={busy} onClick={()=>forgetRecovery(recovery.attemptId)} className="min-h-11 rounded-lg border px-3 py-2 font-bold">Dismiss</button>}</div>
+    </div>}
     {error&&home&&<div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
     {notice&&<ToastLayer><TimedToast key={notice} duration={TOAST_DURATION.success} onDismiss={()=>setNotice('')} className="flex items-start gap-2 rounded-xl border border-teal-200 bg-white px-4 py-3 text-sm font-medium text-slate-800 shadow-xl">
       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" aria-hidden="true"/>
@@ -657,7 +747,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         </div>
         {home.activeAttempt&&<p role="alert" className="text-sm text-amber-700">Resume or cancel your unfinished Scored Quiz on the dashboard first.</p>}
         <div className="flex justify-end border-t border-slate-100 pt-4">
-          <button type="button" disabled={busy||!available||!!home.activeAttempt||(page==='scored-setup'&&available<count)} onClick={()=>void(page==='scored-setup'?beginScored():beginPractice())} className="inline-flex min-w-[175px] items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-wait disabled:opacity-40" aria-busy={busy}>
+          <button type="button" disabled={busy||!available||!!home.activeAttempt||(page==='scored-setup'&&(available<count||recovery?.phase==='pending'||recovery?.phase==='committed'))} onClick={()=>void(page==='scored-setup'?beginScored():beginPractice())} className="inline-flex min-w-[175px] items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-wait disabled:opacity-40" aria-busy={busy}>
             {busy?<><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true"/>{page==='scored-setup'?'Preparing Quiz…':'Loading Questions…'}</>:<>{page==='scored-setup'?'Start Scored Quiz':'Start Practice'}<ChevronRight className="h-4 w-4" aria-hidden="true"/></>}
           </button>
         </div>
@@ -665,9 +755,9 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     </div>}
     {page==='scored'&&attempt&&!question&&<div className="mx-auto max-w-2xl space-y-3 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
       <Loader2 className={`mx-auto h-8 w-8 text-teal-600 ${busy?'animate-spin':''}`}/>
-      <h2 className="text-base font-bold text-slate-900">{busy?'Loading your quiz…':'Your submitted answers are safe'}</h2>
-      <p className="text-sm text-slate-600">{busy?'Preparing your next group of questions.':'The last saved batch remains locked. Retry to open the next batch or finish your quiz.'}</p>
-      {!busy&&<button type="button" onClick={()=>void loadScoredBatch(attempt)} className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white">Retry loading quiz</button>}
+      <h2 className="text-base font-bold text-slate-900">{busy?'Loading your quiz…':recovery?.phase==='confirmed'?'Your Quiz has been completed':attempt.committedCount>0?'Your saved answers are retained':'Quiz questions could not be loaded'}</h2>
+      <p className="text-sm text-slate-600">{busy?'Preparing your next group of questions.':recovery?'Check the saved attempt above before submitting again.':'Retry loading your questions. Confirmed saved batches remain locked.'}</p>
+      {!busy&&!recovery&&<button type="button" onClick={()=>void retryScoredBatch(attempt)} className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white">Retry loading quiz</button>}
     </div>}
     {(page==='scored'||page==='practice')&&question&&<div className="space-y-3.5 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:space-y-4 sm:p-5 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -689,7 +779,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       {!isCurrentImageReady && <p role="status" className="text-xs font-medium text-teal-800">Image question: answer options will unlock after the clinical image loads.</p>}
       <QuizResponseInput key={`${question.questionId}-${page}`} question={question} value={selected}
         onChange={chooseAnswer} seed={page==='scored'?attempt?.attemptId||'scored':'practice'}
-        disabled={busy||!isCurrentImageReady||Boolean(page==='practice'&&practiceSubmitted)}
+        disabled={busy||!isCurrentImageReady||Boolean(page==='practice'&&practiceSubmitted)||Boolean(page==='scored'&&recovery?.phase==='pending')}
         review={page==='practice'&&practiceSubmitted}/>
       {page==='practice'&&practiceSubmitted&&<div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:p-4" aria-label="Answer Review">
         <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-bold text-slate-900">Answer Review</h4><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${isCorrectResponse(question,selected)?'bg-emerald-100 text-emerald-800':'bg-rose-100 text-rose-800'}`}>{isCorrectResponse(question,selected)?'Correct · 1/1 mark':'Incorrect · 0/1 mark'}</span></div>
@@ -704,7 +794,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
             <button type="button" disabled={busy||!attempt||index>=attempt.committedCount+scoredBatch.length-1} onClick={()=>changeScoredQuestion(index+1)} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-teal-200 bg-white px-3 py-2.5 text-xs font-bold text-teal-800 transition hover:bg-teal-50 disabled:opacity-40">Next <ChevronRight className="h-4 w-4"/></button></div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button type="button" disabled={busy} onClick={()=>{if(attempt){setCancelError('');setCancelTarget(attempt.attemptId);}}} className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-rose-200 bg-white px-3.5 py-2.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:opacity-40"><XCircle className="h-4 w-4"/> Cancel Quiz</button>
-            <button type="button" disabled={busy||!isCurrentImageReady||scoredBatch.length===0||batchRemaining>0} onClick={()=>void submitScoredBatch()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-40">{busy?<><Loader2 className="h-4 w-4 animate-spin"/> Saving…</>:<>{attempt&&attempt.committedCount+scoredBatch.length>=attempt.questionCount?'Save & Finish':'Save & Next Batch'} <ChevronRight className="h-4 w-4"/></>}</button>
+            <button type="button" disabled={busy||recovery?.phase==='pending'||!isCurrentImageReady||scoredBatch.length===0||batchRemaining>0} onClick={()=>void submitScoredBatch()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-40">{busy?<><Loader2 className="h-4 w-4 animate-spin"/> Saving…</>:<>{attempt&&attempt.committedCount+scoredBatch.length>=attempt.questionCount?'Save & Finish':'Save & Next Batch'} <ChevronRight className="h-4 w-4"/></>}</button>
           </div>
         </div>
         {busy&&batchMessage&&<div role="status" className="rounded-xl border border-teal-100 bg-teal-50 p-3 text-center text-sm font-medium text-teal-800"><Loader2 className="mr-2 inline h-4 w-4 animate-spin"/>{batchMessage}</div>}
@@ -719,7 +809,10 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         </div>}
       <p className="text-xs text-slate-500">{page==='scored'?'Answers and explanations appear only after completing the quiz. Submitted batches are recoverable.':'Practice answers and scores exist only in this page session.'}</p>
     </div>}
-    {page==='result'&&results&&<div className="space-y-5">
+    {page==='result'&&results&&<RenderRecoveryBoundary key={`${results.attemptId}:${resultRevision}`} scope="result-render" fallback={()=> <div role="alert" className="space-y-3 rounded-xl border border-amber-200 bg-white p-4">
+      <h2 className="font-bold">Your Quiz has been completed</h2><p className="text-sm">Your result was confirmed by the server, but the detailed display could not be opened. Do not submit again.</p>
+      <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void openCompletedResult(results.attemptId)} className="min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Retry Result</button><span className="self-center text-xs text-slate-600">Use the header’s Back button to return to the dashboard.</span></div>
+    </div>}><QuizResultContent render={()=> <div className="space-y-5">
       <div className="overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-cyan-50 px-3 py-2.5 sm:px-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white"><Award className="h-6 w-6" aria-hidden="true"/></span>
@@ -757,7 +850,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
           </div>
         </div>)}</div>
       </div>}
-      {results.formatScores&&<div className="rounded-2xl border border-slate-200 bg-white p-4"><h3 className="mb-3 font-bold text-slate-800">Response Format Performance</h3><div className="grid gap-2 sm:grid-cols-3">{results.formatScores.map(f=><div key={f.format} className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{f.format.replace('_',' ')}</strong><p>{f.correct}/{f.total} correct</p></div>)}</div></div>}
+      {!!results.formatScores?.length&&<div className="rounded-2xl border border-slate-200 bg-white p-4"><h3 className="mb-3 font-bold text-slate-800">Response Format Performance</h3><div className="grid gap-2 sm:grid-cols-3">{results.formatScores.map((f,i)=><div key={`${f.responseFormat}:${i}`}  className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{quizResultFormatLabel(f.responseFormat)}</strong><p>{f.correct}/{f.total} correct</p></div>)}</div></div>}
       <section className="space-y-3" aria-label="Completed Scored Quiz question review">
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 sm:text-base"><BookOpenCheck className="h-5 w-5 text-teal-700" aria-hidden="true"/> Question Review & Explanations</h3>
@@ -767,15 +860,15 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         <div role="group" aria-label="Filter completed question review" className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 sm:inline-flex sm:gap-2">
           {([
             {key:'all' as const,label:'All',total:results.review.length},
-            {key:'incorrect' as const,label:'Incorrect',total:results.review.filter(r=>!isCorrectResponse(r.question,r.selectedOption)).length},
-            {key:'correct' as const,label:'Correct',total:results.review.filter(r=>isCorrectResponse(r.question,r.selectedOption)).length}
+            {key:'incorrect' as const,label:'Incorrect',total:results.review.filter(r=>!(r.correct??isCorrectResponse(r.question,r.selectedOption))).length},
+            {key:'correct' as const,label:'Correct',total:results.review.filter(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))).length}
           ]).map(item=><button key={item.key} type="button" aria-pressed={resultFilter===item.key} onClick={()=>{setResultFilter(item.key);setExpandedReview(null);}} className={`inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 sm:px-4 sm:text-sm ${resultFilter===item.key?'bg-teal-700 text-white shadow-sm':'text-slate-700 hover:bg-slate-100'}`}>
             {item.label} <span className={resultFilter===item.key?'text-teal-100':'text-slate-500'}>({item.total})</span>
           </button>)}
         </div>
         <p className="text-xs leading-relaxed text-slate-500">Select a question to expand its answer review and clinical explanation.</p>
         <div role="status" aria-live="polite" className="sr-only">Showing {resultFilter} question reviews</div>
-        {results.review.map((r,i)=>({r,i,wasCorrect:isCorrectResponse(r.question,r.selectedOption)}))
+        {results.review.map((r,i)=>({r,i,wasCorrect:(r.correct??isCorrectResponse(r.question,r.selectedOption))}))
           .filter(({wasCorrect})=>resultFilter==='all'||(resultFilter==='correct'?wasCorrect:!wasCorrect))
           .map(({r,i,wasCorrect})=>{
             const isExpanded=expandedReview===i;
@@ -805,7 +898,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
             </article>;
           })}
       </section>
-    </div>}
+    </div>}/></RenderRecoveryBoundary>}
     {confirmBack&&<div ref={leaveDialogRef} tabIndex={-1} className="fixed inset-0 z-[155] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4" role="dialog" aria-modal="true" aria-label="Leave unfinished scored quiz">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><h2 className="text-lg font-bold text-slate-900">Return to the Quiz dashboard?</h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">This batch has unsent answers. They are saved temporarily in this browser session, but only submitted batches are permanently stored. Resume from the same browser to restore them.</p>

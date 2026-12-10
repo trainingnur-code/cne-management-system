@@ -1,0 +1,479 @@
+CNE ZIP 54A — SCORED QUIZ RELIABILITY
+SINGLE EXACT INSTALLATION PROMPT — PLAIN TEXT EDITION
+
+BASELINE: exact verified ZIP54, 172 tracked files, remix-cne-management-system-dec-10-2026-3-49-52-pm 2.zip. Expected target: {"manifestMatches": 177, "modified": 5, "unchanged": 167, "newFiles": 5, "deletedFiles": 0, "unexpectedFiles": 0}. Frontend only: Code.gs, Reports.gs, api.ts, generated Apps Script mirror, server scoring, Sheet schema, cache policies, QR, AI, report and Schedule functionality retained. ZIP55 remains on hold. Do not implement its previously approved requirements in this release.
+
+APPROVED SCOPE A1–D8: canonical responseFormat with backward-compatible legacy format normalization, safe unknown labels, strict core result/review checks without changing persisted scores, history recovery; local Quiz-result and route/application render boundaries with retry, Back and safe fallback; synchronous operation guard, draft preservation until acknowledgement, attempt pointer and explicit read-only recovery after uncertain save/completion or refresh; clear stale question batch on successful save, preserve authoritative current offset, no automatic mutation replay; bounded retained question-image cache (12 entries, up to 24 MiB estimated string storage, unchanged two-concurrent-download limit); safe local reliability events (40 entries, maximum 24-hour age, sessionStorage, clear on logout/session change) visible/exportable in System Health Diagnostics. No new routine API calls, Sheet logging or polling. Recovery API calls are user-initiated; existing normal successful flow preserved. A memory-cap eviction may require reloading an image on demand. Browser storage may be unavailable; in that case recovery depends on server history/active attempt and in-memory drafts until refresh.
+
+VERIFICATION: new ZIP54A_QUIZ_RELIABILITY suite uses actual GAS handlers with mocked Sheet and actual transpiled QuizPage/child JSX callbacks and deterministic hooks. 10, 20, 50 mixed-format questions, score/committed count, duplicate taps, save before/after commit loss, completion loss and read-only result recovery, invalid result, legacy and unknown summary field, history, local boundary and bounded safe diagnostics. 390px/1366px viewport fixtures are NOT a real browser layout or physical mobile test. Full lint/build must run in AI Studio with installed app dependencies. Do not claim actual browser/device testing or live backend speed from fixtures. Live acceptance on mobile and desktop must still be completed.
+
+INSTALLATION — execute exactly:
+1. Save this entire TXT verbatim outside project root to /tmp/cne_zip54a_prompt.txt. Extract installer:
+   python3 -c 'from pathlib import Path; p=Path("/tmp/cne_zip54a_prompt.txt").read_bytes().replace(b"\r\n",b"\n"); a=b"<<<BEGIN "+b"INSTALLER>>>\n"; z=b"<<<END "+b"INSTALLER>>>"; assert p.count(a)==1 and p.count(z)==1; Path("/tmp/cne_zip54a_install.py").write_bytes(p.split(a,1)[1].split(z,1)[0])'
+2. Back up project. From application root execute:
+   python3 /tmp/cne_zip54a_install.py /tmp/cne_zip54a_prompt.txt
+   Stop on baseline mismatch. Do not alter manifests or rewrite source. Existing historical installer attachments are ignored and retained, and production exclusion remains active.
+3. Execute and record actual exit codes; stop on failure:
+   npm run sync:gas
+   npm run lint
+   npm run build
+   node scripts/zip54a-quiz-reliability-checks.cjs
+   node scripts/zip54-refinement-checks.cjs
+   node scripts/zip51-cleanup-checks.cjs --dist
+   npm run verify
+   python3 /tmp/cne_zip54a_install.py /tmp/cne_zip54a_prompt.txt --verify-only
+4. Expected ZIP54A_INTEGRITY: {"manifestMatches": 177, "modified": 5, "unchanged": 167, "newFiles": 5, "deletedFiles": 0, "unexpectedFiles": 0}. ZIP54A_QUIZ_RELIABILITY 10/10, all earlier checks and lint/build must pass. Confirm protected SHA-256:
+   Code.gs: c26fd753b7433ab043800d6847ebf0f005375b886c66dfeceaa0df82a63c1e24
+   Reports.gs: 93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32
+   src/services/api.ts: eb4c612d456dfca813c0e1c39f5309140db2d86b0075a10833dbf7820451c2d2
+   src/backend/googleAppsScript.ts: 2e38c1c96cc16a899c880ce8f98338bf6d02e3b7cd7d26f564a73dd2be62262f
+5. No GAS redeployment or Sheet changes if ZIP53/54 backend is already deployed. Publish rebuilt frontend; refresh old tabs. Live acceptance: use mobile and desktop, test 10/20/50 scored questions including single, multiple, ordered response; repeated rapid taps must not duplicate writes; confirm results and history match persisted counts; inspect previous completed results. If interrupted, Check saved attempt or Retry Result rather than starting another attempt; verify saved offset, no duplicate submission, correct history. Do not deliberately alter production data or create unwanted attempts. Local diagnostic events survive refresh if session storage is available. System Health > Diagnostics > Application performance > Quiz reliability shows safe events; export if an issue occurs. Do not resume ZIP55 until ZIP54A verified live.
+
+<<<BEGIN INSTALLER>>>
+import pathlib, hashlib, json, sys, os, tempfile, re
+root=pathlib.Path.cwd()
+raw=pathlib.Path(sys.argv[1]).read_bytes().replace(b'\r\n',b'\n')
+sha=lambda b:hashlib.sha256(b).hexdigest()
+def fail(msg): raise SystemExit(msg)
+def section(name,expected):
+    a=('<<<BEGIN '+name+'>>>\n').encode();z=('<<<END '+name+'>>>').encode()
+    if raw.count(a)!=1 or raw.count(z)!=1: fail('Missing or duplicated section '+name)
+    data=raw.split(a,1)[1].split(z,1)[0]
+    if sha(data)!=expected: fail('Section checksum mismatch: '+name+'; use original TXT verbatim')
+    return data
+def manifest(data):
+    d={}
+    for line in data.decode().splitlines():
+        h,n=line.split(' ',1);p=pathlib.PurePosixPath(n)
+        if len(h)!=64 or any(c not in '0123456789abcdef' for c in h) or p.is_absolute() or '..' in p.parts or n in d:fail('Invalid manifest '+n)
+        d[n]=h
+    return d
+old=manifest(section('BASELINE MANIFEST','7e1ca73e205a6f7dfd9ac8d68081d907f6544b92631fcf8d605e7e50f3eb880d'))
+new=manifest(section('TARGET MANIFEST','41feacbd12ac6fcc4566543260800bda31bdf705f6604352f70f783d5c5602a4'))
+patch=json.loads(section('EXACT LINE PATCH','cd127c1695aed1c3ed2333df54180399e35a86ffbe546ce1d5aa786ac1bfa526'))
+modified={n for n in old.keys()&new.keys() if old[n]!=new[n]};added=set(new)-set(old);deleted=set(old)-set(new)
+if len(old)!=172 or len(new)!=177 or set(patch)!=modified|added|deleted or not (root/'package.json').is_file():fail('Wrong patch or project root')
+ignore={'.git','node_modules','dist','build','.vite','coverage','.cache','.aistudio','.idea','.vscode'}
+def inventory():
+    actual={}
+    for directory,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if d not in ignore]
+        for d in dirs:
+            if (pathlib.Path(directory)/d).is_symlink():fail('Unexpected symlink directory '+d)
+        for f in files:
+            p=pathlib.Path(directory)/f;n=p.relative_to(root).as_posix()
+            if p.is_symlink():fail('Unexpected symlink '+n)
+            if n not in old and n not in new:
+                if n in {'.env','bun.lock'} or re.fullmatch(r'public/assets/aistudio/CNE_ZIP[0-9A-Za-z_]+_SINGLE_Exact_Installation_PROMPT(?:_[0-9a-f]+)?\.txt',n):continue
+                fail('Unexpected file '+n+'; do not delete application sources')
+            actual[n]=sha(p.read_bytes())
+    return actual
+def report():
+    if inventory()!=new:fail('Final source integrity mismatch')
+    print('ZIP54A_INTEGRITY '+json.dumps({'manifestMatches':len(new),'modified':len(modified),'unchanged':len(old)-len(modified)-len(deleted),'newFiles':len(added),'deletedFiles':len(deleted),'unexpectedFiles':0}))
+    for n in sorted(modified|added):print(n,(root/n).stat().st_size,new[n])
+    for n in sorted(deleted):print('DELETED',n)
+    print('UNCHANGED Reports.gs',new['Reports.gs'])
+current=inventory()
+if current==new:report();sys.exit(0)
+if '--verify-only' in sys.argv[2:]:fail('ZIP54A verification failed')
+if current!=old:fail('ZIP54 baseline mismatch; no changes made: '+str(sorted(n for n in set(current)|set(old) if current.get(n)!=old.get(n))))
+originals={n:(root/n).read_bytes() for n in modified|deleted}
+staged={}
+for n in sorted(modified|added):
+    item=patch[n]
+    if n in added:
+        if set(item)!={'create'}:fail('Invalid creation '+n)
+        data=item['create'].encode()
+    else:
+        if set(item)!={'edits'}:fail('Invalid edits '+n)
+        lines=originals[n].decode().splitlines(keepends=True);limit=len(lines)
+        for start,end,text in reversed(item['edits']):
+            if not (0<=start<=end<=limit):fail('Overlapping or invalid edits '+n)
+            lines[start:end]=text.splitlines(keepends=True);limit=start
+        data=''.join(lines).encode()
+    if sha(data)!=new[n]:fail('Staged checksum mismatch '+n)
+    staged[n]=data
+for n in deleted:
+    if patch[n]!={'delete':True}:fail('Invalid deletion '+n)
+if inventory()!=old:fail('Baseline changed during staging; no changes made')
+def replace(n,data):
+    p=root/n;p.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.zip54a-',dir=p.parent)
+    try:
+        with os.fdopen(fd,'wb') as out:out.write(data)
+        os.chmod(tmp,(p.stat().st_mode&0o777) if p.exists() else 0o644)
+        os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+written=[]
+try:
+    for n in sorted(modified|added):replace(n,staged[n]);written.append(n)
+    for n in sorted(deleted):(root/n).unlink();written.append(n)
+    report()
+except BaseException:
+    for n in reversed(written):
+        if n in added:(root/n).unlink(missing_ok=True)
+        else:replace(n,originals[n])
+    raise
+<<<END INSTALLER>>>
+
+<<<BEGIN BASELINE MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+c26fd753b7433ab043800d6847ebf0f005375b886c66dfeceaa0df82a63c1e24 Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32 Reports.gs
+acbdc5992eb5724f09ecfab06ad1636fdbd192339151eb491c2adec61c73f0db index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+3bb2688d6ad9c0e247a3a761b5380e022b1379e5a6eeda3ca26cb5a7ba605cd8 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+b115f5680cee0ed133a4addbd3f9aea02cde1b2d2eaa67d105e884769ab7c664 scripts/ZIP51_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+015e44ce67ccf4eb4ca6b820d5e25a77fa83f9fb902d361a715a9ad0cb0ab559 scripts/browser-cache-checks.cjs
+71743aa45218ba7944dc878d9b2a5769e7c1e3132be14f8b8f3527168fef2416 scripts/exclude-installers.cjs
+0230b8354fb083988d45312448ebe86cdec3bd8e44fc5fdda45cfbeabb40dd37 scripts/fixtures/zip48-bank-scorer.js.txt
+8f657a79b0b322fe0adf0d5a5b4a1be3775accb97496d4517a6ec728b06eed39 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+58f68e3ca034657f2928f6aa78be71b763cd48d8fd080ba1d70aa12fabd029f8 scripts/verify-all.js
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+d1f8d91189b9f6ab4f3088c741e565debf64b5a9a1ee9b93153a561a6fda26d2 scripts/zip36-cleanup-checks.cjs
+1213725dfebff9dec0f0587044d49f71587180f4ed0714cd648fc0037fe96758 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+134a8bc1b71f692ce4ec271a18c11a48ead700740da56d9280f3324e49d7c93e scripts/zip42-workspace-checks.cjs
+e56347ac86229ec60d8f0c04dc0defe6c4a4fc6299e2b07a5a6bdb788b35a9de scripts/zip44-ui-checks.cjs
+1e80987ba36ce620757804c1dffd29aedf81e84913cfc9914b5bf58b30c5439c scripts/zip45-posttest-checks.cjs
+2200021c2b3c8a4665a554a9deed04cd932d570d64085ec89ccc64027c6448f2 scripts/zip45a-performance-checks.cjs
+37776cfff6ed9be5185a4bef1cac8639c2f8f6aa0867e24f2e512123a54f2ea9 scripts/zip47-cache-checks.cjs
+93d5bfa8f80540c0f6fd544dd42461dbf94c667a29fbe10fafffff791e3feac7 scripts/zip48-backend-checks.cjs
+3a85822d632314d76d9da6a33abcbc5d714d321fc8d475a21aaa6a641d65d7d6 scripts/zip49-bank-checks.cjs
+b11a0c70e114f28bc6112f6c473416d7d53f30b7d4cbc8d4d28ed6f3292c2672 scripts/zip50-final-checks.cjs
+806846bce36adf1333e9de3c0161c2751a3ea2acc4c2f412c9b38091a3def090 scripts/zip51-cleanup-checks.cjs
+74c6062bc855b2094e582fd89a381adf369d995ae790c725a25210a2fbfc9f65 scripts/zip52-diagnostics-checks.cjs
+f7207ad6ae4083c4b1249cc99a7bd0bec25ad3ab2df2663034259dbd5f419688 scripts/zip53-measured-checks.cjs
+d18820d6e0a736fed35093d1702e909249e03b9d32e2edb99caba70d09fb9ba2 scripts/zip54-refinement-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+ca5bf9b71c9218876f613e33a2f0b4ce17d56bb1187fb9ea9f8602fdc0e7a2fa src/App.tsx
+2e38c1c96cc16a899c880ce8f98338bf6d02e3b7cd7d26f564a73dd2be62262f src/backend/googleAppsScript.ts
+4303ad856cdd70655dc63e472d0d2d991cf534562526c4c3747c0f83c4369588 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+3e8de8a254add018827a297084157016c5eb4e6d8cd286db8c5375153eb3737c src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+b68aff7450383c1f5b9de6a5f2be37403ee7f4c8c398c9290542f68371295a5a src/components/AdminReports.tsx
+bbac6fff7c2aeeab71bb4c9303f5c0473374ad2ccb385006556d468448c3d43f src/components/AdminRoles.tsx
+b064c229c70eb795ff726c276c17ef471477c6b1998b372797830a7605e05c5a src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+cc79fb85891e5586a5c1235e5b37857b23718d3c0a94a63270f9dd30a9e3b62e src/components/CNECalendar.tsx
+aa1d3398911eb8acf83887af53ebe65616e3cad5a210787445509da40447d7ee src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+fdc3546dd8ece24bf1b1fcec661ccda1e0084566fcd5d32e4cc447d6bd313a88 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+b3e8e08a7457725263278fad6852bfb866b2454dfe72d5568d76953764ae555c src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+68882e84d7ec9b2b375917ed219bc441d51d75a545ae110590a4fa9cd08a9bc9 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+6d02e78db86a81de91497957f80932aaf78a807f0dcff4300a130198fb459eb6 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+e6e8ca81172f6d46e62216c283787e3d5ada643968510d4cfe303a052acc1d45 src/components/cne/AddResourceModal.tsx
+709a967e0963094a2c71a6a1b3af0330ebe2681dd53cc3d3e98b73cf620002b8 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+7e4965c7f8352f659f290512dc2ca65c5f303706b5214bf7e78a04d4ca62c2e7 src/components/cne/CNEParticipantsModal.tsx
+c4a85c476908e5c0edf4df5a85a411c9ff3dda2f046c9e12a4f70da5435896de src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+e1db4e4d36498e036c3a3c52af8de42414c1daed066ca131dcd9e3bceb85f76b src/components/cne/CNEQuestionsModal.tsx
+33ca21df6def7f9c0b665af8887f6cb0ca8dbb88bb1baac3ece493b56125f461 src/components/cne/CNEReferenceModal.tsx
+a2f14e56a56c1c39ad4b5ed1d86b9e262fdf26490ed2f0f08f264620a64ab67e src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+dd5bb1679c0448460607855547dc8145f6810659e8d30e78927522dcb40a9392 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+06593bd1299a9043549fb3217df609578ffd4e01ebc3a60bc95b465fcbe5d77e src/components/cne/DropdownRetry.tsx
+e65273b9695d748ed62c221e00d28b5ba03b641033efc2c1e483a59ae6d1fd29 src/components/cne/InterestedParticipantsModal.tsx
+3e4c9d632764e8441b08e1ff9ebdc226374bcee401e0e4b7377fb019f7c77f66 src/components/cne/KayakalpModuleField.tsx
+98f23f765fa1350f095e5c4e0e6aa1f5ed0e669a8f6280f3bdd5efa04e450271 src/components/cne/LearningResourcesPage.tsx
+2d021ce0b4cc7bfde745557a433063b54049c4e132eced8bd0a7bd2d3b98113c src/components/cne/PostTestResults.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+e408530c495e871db8a56f355244db9c53d2f2eb3f0752b8239a1a71fe979d4d src/components/cne/VirtualEmployeeList.tsx
+0dbed01d2092e716dee662946fe150f378ee9691aa6806401b30783dc12fbbee src/components/cne/WardLevelScheduleModal.tsx
+d5cc16d3ff3b159482e7e5013c2599edaffe9a6946f4f22e71534470fa8570ac src/components/cne/WardMultiSelect.tsx
+dfed820bccdf8563f53eb16cfae45ff95a389dc00f2064042ee637b5f3f4a669 src/components/cne/attendance-responsive.css
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+b6525cb987f547179b43cd2a7811663e0eda23a2b5a41c3238de7b7a6a5b2ed7 src/components/cne/useDropdownMaster.ts
+e72224a804f4335027d9cbfefe71c968f5853dab371db042c7b6c4680b7fd575 src/components/common/ApplicationPerformancePanel.tsx
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+3ae95440e4a0d85f1165f96740804a3b8c7656776b02db98fcf22c43324e6109 src/components/common/TimedToast.tsx
+7d51c57eae228a7ec8fe741fe9a0453d419486398010bb1f4d2ae4473f29de4e src/components/common/WorkspaceActivityBoundary.tsx
+b954c56c8378ceee133dfeb16c90759398f9a7411a5b137b6f7d68c6d35b798c src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+ab659a8e41718561de047737c11c0fad3974bc3a4c3901dbe6dfacdda818495e src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+18acc093e95e5a0b83e5e6160b87c6d4e238466246758ded07c12e6ffc022fb2 src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c9b8b722dfb26f7c6f9aed0ecc3cee6c31b69fecc6f82dd1f17ba97fa50cb87f src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+ac91da54e82021e568d6738c0c7452a0adc8e1414bd3478e43adfd6bb85c55ff src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+5dd598ba4c8e960647b5f09250ca2b84595471dc53dbd0154405bbbb58470858 src/components/reports/reportShared.tsx
+d60a6a5ac1b28d4e28afcc5dbf4398ee6eb2cf913f6766cd27a79e68782addb0 src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+eb4c612d456dfca813c0e1c39f5309140db2d86b0075a10833dbf7820451c2d2 src/services/api.ts
+0fd5ada29b5cff919da0506f1f031d55102877b31b84b92984c9ace61bf31556 src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+e2a2e230cd5a2ce52fa80ba84b3516b5edd92afac7cf68541eb9ce8ca5b9a67f src/services/memoryCache.ts
+75e29a75734ea15453533447e397dff51ff63ed0e7c031883cf87d1758a48bc2 src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+4055588107da77aea2e59be040e97abe092bfbcff150954b43475b27d6a66200 src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+40b8306bdd7f4f951a580b5d305cf8978c90fbd6b61fefbf5a6ebebfd51972fe src/types.ts
+23e82afedb4cfa08384a8e88225fc466c5bb80de3106d6b2516b9608af46891c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+735451630c3b62e4f71e0b98bf2cce9e52bc0e859cc380ee24f5a54c5f422d09 vite.config.ts
+<<<END BASELINE MANIFEST>>>
+
+<<<BEGIN TARGET MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+c26fd753b7433ab043800d6847ebf0f005375b886c66dfeceaa0df82a63c1e24 Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32 Reports.gs
+acbdc5992eb5724f09ecfab06ad1636fdbd192339151eb491c2adec61c73f0db index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+3bb2688d6ad9c0e247a3a761b5380e022b1379e5a6eeda3ca26cb5a7ba605cd8 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+b115f5680cee0ed133a4addbd3f9aea02cde1b2d2eaa67d105e884769ab7c664 scripts/ZIP51_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+015e44ce67ccf4eb4ca6b820d5e25a77fa83f9fb902d361a715a9ad0cb0ab559 scripts/browser-cache-checks.cjs
+71743aa45218ba7944dc878d9b2a5769e7c1e3132be14f8b8f3527168fef2416 scripts/exclude-installers.cjs
+0230b8354fb083988d45312448ebe86cdec3bd8e44fc5fdda45cfbeabb40dd37 scripts/fixtures/zip48-bank-scorer.js.txt
+8f657a79b0b322fe0adf0d5a5b4a1be3775accb97496d4517a6ec728b06eed39 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+aa1d00117cbfabc11a954cd4dce08f91d549deef84a9d76c855491f8335df863 scripts/verify-all.js
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+d1f8d91189b9f6ab4f3088c741e565debf64b5a9a1ee9b93153a561a6fda26d2 scripts/zip36-cleanup-checks.cjs
+1213725dfebff9dec0f0587044d49f71587180f4ed0714cd648fc0037fe96758 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+134a8bc1b71f692ce4ec271a18c11a48ead700740da56d9280f3324e49d7c93e scripts/zip42-workspace-checks.cjs
+e56347ac86229ec60d8f0c04dc0defe6c4a4fc6299e2b07a5a6bdb788b35a9de scripts/zip44-ui-checks.cjs
+1e80987ba36ce620757804c1dffd29aedf81e84913cfc9914b5bf58b30c5439c scripts/zip45-posttest-checks.cjs
+2200021c2b3c8a4665a554a9deed04cd932d570d64085ec89ccc64027c6448f2 scripts/zip45a-performance-checks.cjs
+37776cfff6ed9be5185a4bef1cac8639c2f8f6aa0867e24f2e512123a54f2ea9 scripts/zip47-cache-checks.cjs
+93d5bfa8f80540c0f6fd544dd42461dbf94c667a29fbe10fafffff791e3feac7 scripts/zip48-backend-checks.cjs
+3a85822d632314d76d9da6a33abcbc5d714d321fc8d475a21aaa6a641d65d7d6 scripts/zip49-bank-checks.cjs
+b11a0c70e114f28bc6112f6c473416d7d53f30b7d4cbc8d4d28ed6f3292c2672 scripts/zip50-final-checks.cjs
+806846bce36adf1333e9de3c0161c2751a3ea2acc4c2f412c9b38091a3def090 scripts/zip51-cleanup-checks.cjs
+74c6062bc855b2094e582fd89a381adf369d995ae790c725a25210a2fbfc9f65 scripts/zip52-diagnostics-checks.cjs
+f7207ad6ae4083c4b1249cc99a7bd0bec25ad3ab2df2663034259dbd5f419688 scripts/zip53-measured-checks.cjs
+d18820d6e0a736fed35093d1702e909249e03b9d32e2edb99caba70d09fb9ba2 scripts/zip54-refinement-checks.cjs
+acb9fd5995a6b31ab93892b746bb983d2ef326a8be9df6f8568920e40c224308 scripts/zip54a-quiz-reliability-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+4f28a2ab74a502b2a62bf79b782b04858f4a57eff900457ff2346fb3c30f055a src/App.tsx
+2e38c1c96cc16a899c880ce8f98338bf6d02e3b7cd7d26f564a73dd2be62262f src/backend/googleAppsScript.ts
+4303ad856cdd70655dc63e472d0d2d991cf534562526c4c3747c0f83c4369588 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+3e8de8a254add018827a297084157016c5eb4e6d8cd286db8c5375153eb3737c src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+b68aff7450383c1f5b9de6a5f2be37403ee7f4c8c398c9290542f68371295a5a src/components/AdminReports.tsx
+bbac6fff7c2aeeab71bb4c9303f5c0473374ad2ccb385006556d468448c3d43f src/components/AdminRoles.tsx
+b064c229c70eb795ff726c276c17ef471477c6b1998b372797830a7605e05c5a src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+cc79fb85891e5586a5c1235e5b37857b23718d3c0a94a63270f9dd30a9e3b62e src/components/CNECalendar.tsx
+aa1d3398911eb8acf83887af53ebe65616e3cad5a210787445509da40447d7ee src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+fdc3546dd8ece24bf1b1fcec661ccda1e0084566fcd5d32e4cc447d6bd313a88 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+b3e8e08a7457725263278fad6852bfb866b2454dfe72d5568d76953764ae555c src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+89f2dea7116d408304015caac3596269f422c05ffac97b6686414a2bd72db014 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+6d02e78db86a81de91497957f80932aaf78a807f0dcff4300a130198fb459eb6 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+e6e8ca81172f6d46e62216c283787e3d5ada643968510d4cfe303a052acc1d45 src/components/cne/AddResourceModal.tsx
+709a967e0963094a2c71a6a1b3af0330ebe2681dd53cc3d3e98b73cf620002b8 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+7e4965c7f8352f659f290512dc2ca65c5f303706b5214bf7e78a04d4ca62c2e7 src/components/cne/CNEParticipantsModal.tsx
+c4a85c476908e5c0edf4df5a85a411c9ff3dda2f046c9e12a4f70da5435896de src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+e1db4e4d36498e036c3a3c52af8de42414c1daed066ca131dcd9e3bceb85f76b src/components/cne/CNEQuestionsModal.tsx
+33ca21df6def7f9c0b665af8887f6cb0ca8dbb88bb1baac3ece493b56125f461 src/components/cne/CNEReferenceModal.tsx
+a2f14e56a56c1c39ad4b5ed1d86b9e262fdf26490ed2f0f08f264620a64ab67e src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+dd5bb1679c0448460607855547dc8145f6810659e8d30e78927522dcb40a9392 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+06593bd1299a9043549fb3217df609578ffd4e01ebc3a60bc95b465fcbe5d77e src/components/cne/DropdownRetry.tsx
+e65273b9695d748ed62c221e00d28b5ba03b641033efc2c1e483a59ae6d1fd29 src/components/cne/InterestedParticipantsModal.tsx
+3e4c9d632764e8441b08e1ff9ebdc226374bcee401e0e4b7377fb019f7c77f66 src/components/cne/KayakalpModuleField.tsx
+98f23f765fa1350f095e5c4e0e6aa1f5ed0e669a8f6280f3bdd5efa04e450271 src/components/cne/LearningResourcesPage.tsx
+2d021ce0b4cc7bfde745557a433063b54049c4e132eced8bd0a7bd2d3b98113c src/components/cne/PostTestResults.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+e408530c495e871db8a56f355244db9c53d2f2eb3f0752b8239a1a71fe979d4d src/components/cne/VirtualEmployeeList.tsx
+0dbed01d2092e716dee662946fe150f378ee9691aa6806401b30783dc12fbbee src/components/cne/WardLevelScheduleModal.tsx
+d5cc16d3ff3b159482e7e5013c2599edaffe9a6946f4f22e71534470fa8570ac src/components/cne/WardMultiSelect.tsx
+dfed820bccdf8563f53eb16cfae45ff95a389dc00f2064042ee637b5f3f4a669 src/components/cne/attendance-responsive.css
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+b6525cb987f547179b43cd2a7811663e0eda23a2b5a41c3238de7b7a6a5b2ed7 src/components/cne/useDropdownMaster.ts
+8b2138569869d425ce29ffb656c26b5fbf27e11d83662baddac5b44d16e6430e src/components/common/ApplicationPerformancePanel.tsx
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+8a314acc01b69ee15bd9c733ee8866f836d52623b6c3e2aa6db7c7f595a1f4ad src/components/common/RenderRecoveryBoundary.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+3ae95440e4a0d85f1165f96740804a3b8c7656776b02db98fcf22c43324e6109 src/components/common/TimedToast.tsx
+7d51c57eae228a7ec8fe741fe9a0453d419486398010bb1f4d2ae4473f29de4e src/components/common/WorkspaceActivityBoundary.tsx
+b954c56c8378ceee133dfeb16c90759398f9a7411a5b137b6f7d68c6d35b798c src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+ab659a8e41718561de047737c11c0fad3974bc3a4c3901dbe6dfacdda818495e src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+18acc093e95e5a0b83e5e6160b87c6d4e238466246758ded07c12e6ffc022fb2 src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c9b8b722dfb26f7c6f9aed0ecc3cee6c31b69fecc6f82dd1f17ba97fa50cb87f src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+ac91da54e82021e568d6738c0c7452a0adc8e1414bd3478e43adfd6bb85c55ff src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+5dd598ba4c8e960647b5f09250ca2b84595471dc53dbd0154405bbbb58470858 src/components/reports/reportShared.tsx
+d60a6a5ac1b28d4e28afcc5dbf4398ee6eb2cf913f6766cd27a79e68782addb0 src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+eb4c612d456dfca813c0e1c39f5309140db2d86b0075a10833dbf7820451c2d2 src/services/api.ts
+0fd5ada29b5cff919da0506f1f031d55102877b31b84b92984c9ace61bf31556 src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+e2a2e230cd5a2ce52fa80ba84b3516b5edd92afac7cf68541eb9ce8ca5b9a67f src/services/memoryCache.ts
+75e29a75734ea15453533447e397dff51ff63ed0e7c031883cf87d1758a48bc2 src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+d4cb09c8dfc449c4d72be2cf6c499e69fdc8d9a6b7d6d5999777a21850a1c847 src/services/quizDiagnostics.ts
+1b9ac361833325801f70f79236b39ebae0482e54e458c99342b97dcdb737927c src/services/quizRecovery.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+4055588107da77aea2e59be040e97abe092bfbcff150954b43475b27d6a66200 src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+f43335e44060ec73c07e78e8cea28175989db4d820a7be69d958dc70eb77871e src/types.ts
+23e82afedb4cfa08384a8e88225fc466c5bb80de3106d6b2516b9608af46891c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+6bd1e63d075f952fb1a311efcae6c4185e771d66e6f7e26a658e39e164f89da3 src/utils/quizResult.ts
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+735451630c3b62e4f71e0b98bf2cce9e52bc0e859cc380ee24f5a54c5f422d09 vite.config.ts
+<<<END TARGET MANIFEST>>>
+
+<<<BEGIN EXACT LINE PATCH>>>
+{"scripts/verify-all.js":{"edits":[[11672,11672,"      const clearQuizDiagnostics=()=>{};\n"],[14702,14703,"      assert(quiz.includes('disabled={busy||!isCurrentImageReady||Boolean(page===\\'practice\\'&&practiceSubmitted)||Boolean(page===\\'scored\\'&&recovery?.phase===\\'pending\\')}'));\n"],[17723,17723,"  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip54a-quiz-reliability-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});\n"]]},"src/App.tsx":{"edits":[[0,0,"import { RenderRecoveryBoundary } from './components/common/RenderRecoveryBoundary';\nimport { clearQuizDiagnostics } from './services/quizDiagnostics';\n"],[73,73,"      clearQuizDiagnostics();\n"],[182,182,"    clearQuizDiagnostics();\n"],[262,263,"          <WorkspaceHost><RenderRecoveryBoundary key={activeView+':'+(user?.employeeId||'guest')} scope={activeView==='quiz'?'quiz-render':'app-render'}><Suspense fallback={<PageLoadingFallback />}>\n"],[322,323,"          </Suspense></RenderRecoveryBoundary></WorkspaceHost>\n"],[417,418,"    <RenderRecoveryBoundary scope=\"app-render\"><ToastProvider>\n"],[419,420,"    </ToastProvider></RenderRecoveryBoundary>\n"]]},"src/components/QuizPage.tsx":{"edits":[[0,0,"import { RenderRecoveryBoundary } from './common/RenderRecoveryBoundary';\nimport { validateQuizResult, quizResultFormatLabel } from '../utils/quizResult';\nimport { readQuizRecovery, writeQuizRecovery, clearQuizRecovery, type QuizRecovery } from '../services/quizRecovery';\nimport { measureQuizAction, recordQuizDiagnostic } from '../services/quizDiagnostics';\n"],[18,18,"// 5 MiB source images can expand to >6.6 MiB Base64. Estimate two bytes\n// per JS character, and cap retained resolved strings separately from request slots.\nconst MAX_RETAINED_QUIZ_IMAGE_BYTES = 24*1024*1024;\n"],[105,105,"// Render the result under the boundary, not while creating its parent JSX.\nconst QuizResultContent: React.FC<{render:()=>React.ReactNode}>=({render})=>{\n  useEffect(()=>{recordQuizDiagnostic('result-render','success');},[]);\n  return <>{render()}</>;\n};\n\n"],[125,125,"  const batchAnswersRef=useRef<Record<string,string>>({});\n  // Ref gate closes the double-tap window before React commits disabled controls.\n  const scoredOperation=useRef(false);\n  const [recovery,setRecovery]=useState<QuizRecovery|null>(()=>readQuizRecovery(user.employeeId));\n  const recoveryRef=useRef(recovery);\n  const [resultRevision,setResultRevision]=useState(0);\n"],[161,161,"  const imageSizes=useRef<Map<string,number>>(new Map());\n"],[169,169,"  const homeEpoch=useRef(0);\n"],[197,198,"    const key=`${user.employeeId}|${id || 'practice'}|${q.questionId}`;\n    imageCache.current.delete(key);imageSizes.current.delete(key);\n"],[204,205,"    if (cached) {cache.delete(key);cache.set(key,cached);return cached;}\n"],[223,224,"    }).then(source=>{\n      if(cache.get(key)===promise){\n        imageSizes.current.set(key,source.length*2);\n        let retained=[...imageSizes.current.values()].reduce((a,b)=>a+b,0);\n        for(const old of cache.keys()){\n          if(retained<=MAX_RETAINED_QUIZ_IMAGE_BYTES)break;\n          const bytes=imageSizes.current.get(old);if(bytes===undefined||old===key)continue;\n          cache.delete(old);imageSizes.current.delete(old);retained-=bytes;\n        }\n        if(retained>MAX_RETAINED_QUIZ_IMAGE_BYTES){cache.delete(key);imageSizes.current.delete(key);}\n      }\n      return source;\n    }).catch(e => { if (cache.get(key) === promise) {cache.delete(key);imageSizes.current.delete(key);} throw e; });\n"],[228,229,"      cache.delete(oldest);imageSizes.current.delete(oldest);\n"],[240,241,"    const epoch=++homeEpoch.current, current=()=>mounted.current&&homeEpoch.current===epoch;\n    if (current()) { setHomeLoading(true); setDashboardLoading(true); setDashboardError(''); setCoreReady(false); }\n"],[245,246,"      if (current()) {\n"],[252,253,"      if (current()) { setCoreReady(false); setHomeLoading(false); setError(err?.message || 'Unable to check unfinished Quiz.'); }\n"],[257,258,"      if (current()) setHome(prev => ({...prev, ...res.data}));\n"],[260,261,"      if (current()) setDashboardError(err?.message || 'Unable to load Quiz summary.');\n"],[262,263,"    }).finally(() => { if (current()) setDashboardLoading(false); });\n"],[273,274,"    return () => { mounted.current=false;homeEpoch.current++;practiceEpoch.current+=1;imageDownloadQueue.current=[];imageCache.current.clear();imageSizes.current.clear(); };\n"],[278,278,"  const persistDraft=(a:QuizAttempt,answers:Record<string,string>)=>{try{window.sessionStorage.setItem(draftKey(a),JSON.stringify({start:a.committedCount,answers}));}catch(_ignored){/* storage unavailable; keep current RAM draft */}};\n  const replaceBatchAnswers=(answers:Record<string,string>)=>{batchAnswersRef.current=answers;setBatchAnswers(answers);};\n  const markRecovery=(id:string,phase:QuizRecovery['phase'])=>{const value={attemptId:id,phase};recoveryRef.current=value;writeQuizRecovery(user.employeeId,value);if(mounted.current)setRecovery(value);};\n  const forgetRecovery=(id:string)=>{clearQuizRecovery(user.employeeId,id);if(recoveryRef.current?.attemptId===id)recoveryRef.current=null;if(mounted.current)setRecovery(old=>old?.attemptId===id?null:old);};\n  const acceptResult=(data:unknown,id:string)=>{\n    // A successful result response with matching ID confirms completion even\n    // if optional review data is malformed. Never claim this on timeout.\n    if(data&&typeof data==='object'&&(data as {attemptId?:unknown}).attemptId===id){\n      const current=readQuizRecovery(user.employeeId)||recoveryRef.current;\n      if(!current||current.attemptId===id||current.phase==='confirmed')markRecovery(id,'confirmed');\n      clearDraft({attemptId:id} as QuizAttempt);\n    }\n    let result:QuizResult;\n    try{result=validateQuizResult(data,id);}catch(e){recordQuizDiagnostic('result-render','invalid-response');throw e;}\n    if(!mounted.current)return;\n    setResults(result);setResultFilter('all');setExpandedReview(null);setResultRevision(n=>n+1);\n    setAttempt(null);setScoredBatch([]);replaceBatchAnswers({});setQuestion(null);setBatchMessage('');setPage('result');\n    prefetchedBatches.current={};\n    setHome(prev=>({...prev,activeAttempt:prev.activeAttempt?.attemptId===id?null:prev.activeAttempt}));\n  };\n\n"],[282,284,"      const pending=ApiService.getQuizScoredBatch(a.attemptId,start).then(res=>{\n        if(!res.success||!res.data||res.data.start!==start||res.data.total!==a.questionCount||!Array.isArray(res.data.questions)||res.data.questions.length!==Math.min(SCORED_BATCH_SIZE,a.questionCount-start)||res.data.questions.some((q,i)=>q?.questionId!==a.questionIds[start+i]))\n"],[286,287,"      }).catch(e=>{if(prefetchedBatches.current[key]===pending)delete prefetchedBatches.current[key];throw e;});\n      prefetchedBatches.current[key]=pending;\n"],[293,294,"    setAttempt(a);setQuestion(null);setScoredBatch([]);replaceBatchAnswers({});setPage('scored');\n"],[297,301,"        markRecovery(a.attemptId,'committed');\n        const completed=await measureQuizAction('complete',()=>ApiService.completeQuizScored(a.attemptId));\n        if(!completed.success||!completed.data)throw new Error(completed.message||'Could not confirm completion. Check the saved attempt.');\n        acceptResult(completed.data,a.attemptId);\n        if(mounted.current)void refreshHome(false).catch(()=>{});return;\n"],[310,311,"      if(!mounted.current)return;\n      setAttempt(a);setScoredBatch(questions);replaceBatchAnswers(draft);\n      forgetRecovery(a.attemptId);\n"],[315,317,"    }catch(e){if(mounted.current){setError(String((e as Error).message||e));setQuestion(null);setScoredBatch([]);setPage('scored');}}\n    finally{if(mounted.current)setBusy(false);}\n"],[319,324,"  const retryScoredBatch=async(a:QuizAttempt)=>{if(scoredOperation.current||busy)return;scoredOperation.current=true;try{await loadScoredBatch(a);}finally{scoredOperation.current=false;}};\n"],[326,327,"    if(busy||scoredOperation.current||recovery?.phase==='pending'||recovery?.phase==='committed')return;\n    scoredOperation.current=true;setBusy(true);setError('');setImageReady({});\n"],[330,330,"      if(!mounted.current)return;\n"],[333,334,"    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}\n"],[336,338,"    if(busy||resumingId||scoredOperation.current)return;\n    scoredOperation.current=true;setBusy(true);setResumingId(a.attemptId);\n"],[345,345,"      if(!mounted.current)return;\n"],[349,350,"    finally { scoredOperation.current=false;if(mounted.current){setBusy(false);setResumingId(null);} }\n"],[352,354,"    if(busy||scoredOperation.current)return;\n    scoredOperation.current=true;setBusy(true);setCancellingId(id);setError('');setCancelError('');\n"],[357,359,"      clearDraft({attemptId:id} as QuizAttempt);forgetRecovery(id);\n      if(!mounted.current)return;\n      setAttempt(null);setQuestion(null);setScoredBatch([]);replaceBatchAnswers({});prefetchedBatches.current={};\n"],[363,364,"    finally{scoredOperation.current=false;if(mounted.current){setBusy(false);setCancellingId(null);}}\n"],[366,367,"    if(!question||!attempt||busy||scoredOperation.current||recovery?.phase==='pending'||!isCurrentImageReady)return;\n"],[368,370,"    const draft={...batchAnswersRef.current,[question.questionId]:answer};\n    setSelected(answer);replaceBatchAnswers(draft);persistDraft(attempt,draft);\n"],[376,377,"    if(!attempt||busy||scoredOperation.current)return;\n"],[381,382,"    setQuestion(q);setIndex(position);setSelected(batchAnswersRef.current[q.questionId]||'');\n"],[387,389,"    if(!attempt||busy||scoredOperation.current||recovery?.phase==='pending'||scoredBatch.length===0)return;\n    const answers=scoredBatch.map(q=>batchAnswersRef.current[q.questionId]||'');\n"],[393,393,"    scoredOperation.current=true;\n    persistDraft(attempt,batchAnswersRef.current);markRecovery(attempt.attemptId,'pending');\n"],[396,398,"      const res=await measureQuizAction('save',()=>ApiService.saveQuizScoredBatch(attempt.attemptId,attempt.committedCount,answers));\n      if(!res.success||!res.data||res.data.saved!==true)throw new Error(res.message||'Save was not confirmed. Check the saved attempt before retrying.');\n"],[399,399,"      if(!Number.isInteger(committed)||committed<attempt.committedCount+answers.length||committed>attempt.questionCount||(committed<attempt.questionCount&&committed%SCORED_BATCH_SIZE!==0)){recordQuizDiagnostic('save','invalid-response');throw new Error('Saved position could not be confirmed. Check the saved attempt.');}\n"],[401,402,"      clearDraft(attempt);markRecovery(attempt.attemptId,'committed');\n      if(!mounted.current)return;\n      delete prefetchedBatches.current[`${attempt.attemptId}:${attempt.committedCount}`];\n      setAttempt(updated);replaceBatchAnswers({});setQuestion(null);setScoredBatch([]);\n"],[403,405,"    }catch(e){if(mounted.current){setError(String((e as Error).message||e));setBatchMessage('');}}\n    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}\n"],[516,517,"    if(busy||scoredOperation.current)return;\n    scoredOperation.current=true;setBusy(true);setError('');\n"],[518,519,"      const res = await measureQuizAction('recover-result',()=>ApiService.getQuizScoredResult(id));\n"],[520,523,"      acceptResult(res.data,id);\n    }catch(e){if(mounted.current)setError((e as Error).message||'Result unavailable.');}\n    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}\n"],[524,525,"  const recoverSavedAttempt=async(id:string)=>{\n    if(busy||scoredOperation.current)return;\n    scoredOperation.current=true;setBusy(true);setError('');\n    try{\n      // Only an explicit recovery action performs this read. Never send answers\n      // again if the attempt has completed, or trust an expired Home cache.\n      const result=await measureQuizAction('recover-result',()=>ApiService.getQuizScoredResult(id));\n      if(result.success&&result.data){acceptResult(result.data,id);if(mounted.current)void refreshHome(false).catch(()=>{});return;}\n      if(recovery?.phase==='confirmed'||result.errorCode!=='QUIZ_NOT_COMPLETED')throw new Error(result.message||'Could not check the saved result. Try again.');\n      const live=await measureQuizAction('recover-status',()=>ApiService.getQuizHomeCore(true));\n      if(!live.success||!live.data)throw new Error(live.message||'Could not check saved answers.');\n      if(!mounted.current)return;\n      setHome(prev=>({...prev,activeAttempt:live.data!.activeAttempt}));\n      if(live.data.activeAttempt?.attemptId!==id){forgetRecovery(id);setPage('home');throw new Error('No matching unfinished Quiz was found. Check My History or contact the administrator. No answers were resubmitted.');}\n      prefetchedBatches.current={};setImageReady({});await loadScoredBatch(live.data.activeAttempt);\n    }catch(e){if(mounted.current)setError((e as Error).message||'Unable to check the saved attempt.');}\n    finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}\n  };\n  const goHome=() => {if(page==='result'&&results)forgetRecovery(results.attemptId);practiceEpoch.current++;preparedPractice.current=null;setPage('home');setResults(null);setQuestion(null);setError('');setConfirmBack(false);void refreshHome(false).catch(e=>setError((e as Error).message));};\n"],[526,527,"    if(busy||scoredOperation.current)return;\n"],[563,563,"    {(page==='home'||page==='scored'||page==='scored-setup')&&recovery&&<div role=\"status\" className=\"space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-slate-800\">\n      <p className=\"font-bold\">{recovery.phase==='confirmed'?'Your Quiz has been completed':recovery.phase==='committed'?'Your last batch was confirmed saved':'Check the saved Quiz attempt'}</p>\n      <p>{recovery.phase==='confirmed'?'Open the saved result without submitting again.':recovery.phase==='committed'?'Check the saved position or finish the attempt if all answers were saved.':'The last save or submission has not been confirmed here. Check its status before submitting again.'}</p>\n      <div className=\"flex flex-wrap gap-2\"><button type=\"button\" disabled={busy} onClick={()=>void recoverSavedAttempt(recovery.attemptId)} className=\"min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white disabled:opacity-50\">{recovery.phase==='confirmed'?'Retry Result':'Check saved attempt'}</button>{recovery.phase==='confirmed'&&<button type=\"button\" disabled={busy} onClick={()=>forgetRecovery(recovery.attemptId)} className=\"min-h-11 rounded-lg border px-3 py-2 font-bold\">Dismiss</button>}</div>\n    </div>}\n"],[659,660,"          <button type=\"button\" disabled={busy||!available||!!home.activeAttempt||(page==='scored-setup'&&(available<count||recovery?.phase==='pending'||recovery?.phase==='committed'))} onClick={()=>void(page==='scored-setup'?beginScored():beginPractice())} className=\"inline-flex min-w-[175px] items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-wait disabled:opacity-40\" aria-busy={busy}>\n"],[667,670,"      <h2 className=\"text-base font-bold text-slate-900\">{busy?'Loading your quiz…':recovery?.phase==='confirmed'?'Your Quiz has been completed':attempt.committedCount>0?'Your saved answers are retained':'Quiz questions could not be loaded'}</h2>\n      <p className=\"text-sm text-slate-600\">{busy?'Preparing your next group of questions.':recovery?'Check the saved attempt above before submitting again.':'Retry loading your questions. Confirmed saved batches remain locked.'}</p>\n      {!busy&&!recovery&&<button type=\"button\" onClick={()=>void retryScoredBatch(attempt)} className=\"rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white\">Retry loading quiz</button>}\n"],[691,692,"        disabled={busy||!isCurrentImageReady||Boolean(page==='practice'&&practiceSubmitted)||Boolean(page==='scored'&&recovery?.phase==='pending')}\n"],[706,707,"            <button type=\"button\" disabled={busy||recovery?.phase==='pending'||!isCurrentImageReady||scoredBatch.length===0||batchRemaining>0} onClick={()=>void submitScoredBatch()} className=\"inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 disabled:opacity-40\">{busy?<><Loader2 className=\"h-4 w-4 animate-spin\"/> Saving…</>:<>{attempt&&attempt.committedCount+scoredBatch.length>=attempt.questionCount?'Save & Finish':'Save & Next Batch'} <ChevronRight className=\"h-4 w-4\"/></>}</button>\n"],[721,722,"    {page==='result'&&results&&<RenderRecoveryBoundary key={`${results.attemptId}:${resultRevision}`} scope=\"result-render\" fallback={()=> <div role=\"alert\" className=\"space-y-3 rounded-xl border border-amber-200 bg-white p-4\">\n      <h2 className=\"font-bold\">Your Quiz has been completed</h2><p className=\"text-sm\">Your result was confirmed by the server, but the detailed display could not be opened. Do not submit again.</p>\n      <div className=\"flex flex-wrap gap-2\"><button type=\"button\" disabled={busy} onClick={()=>void openCompletedResult(results.attemptId)} className=\"min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white\">Retry Result</button><span className=\"self-center text-xs text-slate-600\">Use the header’s Back button to return to the dashboard.</span></div>\n    </div>}><QuizResultContent render={()=> <div className=\"space-y-5\">\n"],[759,760,"      {!!results.formatScores?.length&&<div className=\"rounded-2xl border border-slate-200 bg-white p-4\"><h3 className=\"mb-3 font-bold text-slate-800\">Response Format Performance</h3><div className=\"grid gap-2 sm:grid-cols-3\">{results.formatScores.map((f,i)=><div key={`${f.responseFormat}:${i}`}  className=\"rounded-lg bg-slate-50 p-3 text-sm\"><strong>{quizResultFormatLabel(f.responseFormat)}</strong><p>{f.correct}/{f.total} correct</p></div>)}</div></div>}\n"],[769,771,"            {key:'incorrect' as const,label:'Incorrect',total:results.review.filter(r=>!(r.correct??isCorrectResponse(r.question,r.selectedOption))).length},\n            {key:'correct' as const,label:'Correct',total:results.review.filter(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))).length}\n"],[777,778,"        {results.review.map((r,i)=>({r,i,wasCorrect:(r.correct??isCorrectResponse(r.question,r.selectedOption))}))\n"],[807,808,"    </div>}/></RenderRecoveryBoundary>}\n"]]},"src/components/common/ApplicationPerformancePanel.tsx":{"edits":[[0,0,"import {getQuizDiagnostics,clearQuizDiagnostics} from '../../services/quizDiagnostics';\n"],[4,5,"const snapshot=()=>({rows:getApiTimings().filter(x=>x.action!=='getSystemHealth'),cache:getCacheMeasurements(),started:getTimingStartedAt(),label:getMeasurementLabel(),memory:getMemoryCacheStats(),quizEvents:getQuizDiagnostics()});\n"],[31,31,"    for(const event of fresh.quizEvents)addRow(['quiz_reliability',event.action+' / '+event.outcome,new Date(event.at).toISOString(),null,null,null,null,event.elapsedMs],['local event'], 'Across refresh');\n"],[47,47,"    <details><summary>Quiz reliability events ({data.quizEvents.length})</summary><p className=\"sh-muted\">Last 40 local workflow events, up to 24 hours, retained across page refresh. No answers or identifiers. Separate from current measurement session.</p><button onClick={()=>{clearQuizDiagnostics();refresh();}}>Clear Quiz events</button><div className=\"sh-scroll\"><table><thead><tr><th>Time</th><th>Action</th><th>Outcome</th><th>Elapsed</th></tr></thead><tbody>{data.quizEvents.map((e,i)=><tr key={i}><td>{new Date(e.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})}</td><td>{e.action}</td><td>{e.outcome}</td><td>{ms(e.elapsedMs)}</td></tr>)}</tbody></table></div></details>\n"]]},"src/types.ts":{"edits":[[678,679,"  review: Array<{question:QuizQuestion;selectedOption:string;correct?:boolean}>;\n"],[680,681,"  formatScores?: Array<{responseFormat:string;total:number;correct:number;wrong:number}>;\n"]]},"scripts/zip54a-quiz-reliability-checks.cjs":{"create":"/* Actual GAS scoring/commit handlers + actual transpiled QuizPage JSX/event handlers.\n * In-memory Sheet, deterministic React hooks and local storage; no live service calls.\n * No dependency on a browser test runner; full live/mobile acceptance is separate. */\nconst assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');\nlet ts;try{ts=require('typescript')}catch{ts=require(require('node:child_process').execSync('npm root -g',{encoding:'utf8'}).trim()+'/typescript')}\nconst root=path.resolve(__dirname,'..'),read=n=>fs.readFileSync(path.join(root,n),'utf8'),plain=x=>JSON.parse(JSON.stringify(x));\nconst gas=require('./apps-script-source.cjs').readAppsScriptSource(root),owner={employeeId:'TEST-OWNER',role:'ADMIN',name:'Test user'};\nconst formats=['SINGLE_SELECT','MULTI_SELECT','ORDERED_RESPONSE'];\nfunction backend(){\n const context={console:{log(){}},Date,Math,JSON,Number,String,Object,Array,Set};vm.createContext(context);vm.runInContext(gas,context,{timeout:15000});\n const bank=Array.from({length:75},(_,i)=>({questionId:'FIXTURE-'+i,unit:'Unit '+i%3,topic:'Test fixture',question:'Question '+i,questionType:'TEXT',options:{A:'One',B:'Two',C:'Three',D:'Four',E:'',F:''},correctOption:['B','A,C','C,A,D,B'][i%3],responseFormat:formats[i%3],orderedItems:i%3===2?['A','B','C','D']:[],explanation:'A. Test explanation. B. Test explanation.',verificationStatus:'CLINICALLY_APPROVED',imageFileId:''}));\n const grid=[Array.from(context.CNE_SHEET_HEADERS.Quiz_Attempts)];let writes=0,uid=0;\n const sh={getLastRow:()=>grid.length,getLastColumn:()=>grid[0].length,getName:()=> 'Quiz_Attempts',appendRow(row){grid.push([...row]);writes++},getRange(r,c,n=1,w=1){return {getValues:()=>Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>grid[r+i-1]?.[c+j-1]??'')),getValue:()=>grid[r-1]?.[c-1]??'',setValues(rows){writes++;rows.forEach((row,i)=>{while(grid.length<r+i)grid.push([]);row.forEach((val,j)=>grid[r+i-1][c+j-1]=val);});return this;},setValue(v){return this.setValues([[v]])},createTextFinder(value){return {matchEntireCell(){return this},findAll(){return Array.from({length:n},(_,i)=>i).filter(i=>String(grid[r+i-1]?.[c-1])===String(value)).map(i=>({getRow:()=>r+i}));}}}}}};\n context.cneQuizSheet_=()=>sh;context.cneQuizApprovedPool_=()=>({success:true,questions:bank});context.cneQuizImageEligible_=()=>true;context.cneQuizEmployeeName_=()=>owner.name;context.refreshMutationSession=s=>({success:true,session:s});context.LockService={getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})};context.Utilities={getUuid:()=>`fixture-${++uid}`};\n const calls=[],faults={}; const api={};\n const invoke=(name,params,handler)=>{calls.push(name);const fault=faults[name];if(fault)delete faults[name];if(fault==='before')return {success:false,errorCode:'BACKEND_UNAVAILABLE',message:'Timeout'};const res=plain(handler());if(fault==='after')return {success:false,errorCode:'BACKEND_UNAVAILABLE',message:'Timeout'};if(fault==='malformed'&&res.success){res.data.review=null;}return res;};\n const wrap=(name,map)=>api[name]=async(...args)=>invoke(name,args,()=>context['handle'+name[0].toUpperCase()+name.slice(1)](map(...args),owner));\n wrap('getQuizHomeCore',()=>({}));wrap('startQuizScored',(units,questionCount,responseFormat)=>({units,questionCount,responseFormat}));wrap('getQuizScoredBatch',(attemptId,start)=>({attemptId,start}));wrap('saveQuizScoredBatch',(attemptId,start,answers)=>({attemptId,start,answers}));wrap('completeQuizScored',attemptId=>({attemptId}));wrap('getQuizScoredResult',attemptId=>({attemptId}));wrap('getQuizMyHistory',offset=>({offset}));wrap('cancelQuizScored',attemptId=>({attemptId}));\n api.getQuizHomeDashboard=async()=>{calls.push('getQuizHomeDashboard');const history=await api.getQuizMyHistory(0);calls.pop();return {success:true,data:{units:[{name:'Unit 0',available:75}],total:75,imageCount:0,leaderboard:[],clinicalInsight:null,myProgress:{completedTests:history.data.items.length,questionsAnswered:0,accuracy:0,recent:history.data.items}}}};\n api.getQuizImage=async()=>{calls.push('getQuizImage');return {success:true,data:{mimeType:'image/png',base64Data:'abc'}}};\n return {api,context,bank,grid,calls,faults,writes:()=>writes};\n}\nfunction storage(){const data=new Map();return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}}\nfunction harness(b,store=storage(),width=390){\n const el=(type,props)=>({type,props:props||{}}),Fragment=Symbol('fragment');let current,cursor=0,effects=[],rootHooks=[],childHooks=new Map();let revision=0;\n const hook=init=>{const i=cursor++;if(!(i in current))current[i]=init();return current[i]};const equal=(a,b)=>a&&b&&a.length===b.length&&a.every((x,i)=>Object.is(x,b[i]));\n class Component {constructor(props){this.props=props;}setState(update){this.state={...this.state,...(typeof update==='function'?update(this.state):update)}}}\n const React={Component,Fragment,useState:init=>{const h=hook(()=>({value:typeof init==='function'?init():init}));return [h.value,v=>{h.value=typeof v==='function'?v(h.value):v;revision++}]},useRef:v=>hook(()=>({current:v})),useCallback:(fn,deps)=>{const h=hook(()=>({value:fn,deps}));if(!equal(h.deps,deps)){h.value=fn;h.deps=deps;}return h.value;},useEffect:(fn,deps)=>{const h=hook(()=>({deps:null,cleanup:null}));if(!equal(h.deps,deps))effects.push(()=>{h.cleanup?.();h.deps=deps;h.cleanup=fn();})}};\n const icons=new Proxy({},{get:(_,k)=>String(k)}), modules=new Map();\n const win={sessionStorage:store,innerWidth:width,location:{reload(){}}};\n const load=file=>{file=path.resolve(root,file);if(modules.has(file))return modules.get(file).exports;const m={exports:{}};modules.set(file,m);const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;\n  vm.runInNewContext(code,{module:m,exports:m.exports,console,window:win,sessionStorage:store,require(n){if(n==='react')return React;if(n==='react/jsx-runtime')return {jsx:el,jsxs:el,Fragment};if(n==='lucide-react')return icons;if(n.endsWith('/services/api'))return {ApiService:b.api};if(n.endsWith('/PageHeader'))return {PageHeader:props=>el('header',{children:[props.title,props.actions]})};if(n.endsWith('/TimedToast'))return {TimedToast:p=>p.children,ToastLayer:p=>p.children,TOAST_DURATION:{success:2000}};if(n.endsWith('/useAccessibleDialog'))return {useAccessibleDialog:()=>({current:null})};if(n==='../utils')return {formatEventTimestampIST:()=> 'Date'};let target=path.resolve(path.dirname(file),n);for(const ext of ['.tsx','.ts'])if(fs.existsSync(target+ext))return load(target+ext);throw Error('Unresolved '+n+' in '+file);}});return m.exports;};\n const Page=load('src/components/QuizPage.tsx').QuizPage, input=load('src/components/QuizResponseInput.tsx').QuizResponseInput, Boundary=load('src/components/common/RenderRecoveryBoundary.tsx').RenderRecoveryBoundary;\n let nodes=[],lastTree;\n function call(fn,props,hooks){const prev=current,oldCursor=cursor;current=hooks;cursor=0;try{return fn(props)}finally{current=prev;cursor=oldCursor;}}\n function walk(n,p='root'){if(Array.isArray(n)){n.forEach((v,i)=>walk(v,p+'.'+i));return;}if(!n||typeof n!=='object'||!n.props)return;nodes.push(n);if(n.type===Fragment){walk(n.props.children,p+'.f');return;}if(typeof n.type==='function'){if(n.type===Boundary){const k=p+':boundary';let inst=childHooks.get(k);if(!inst){inst=new Boundary(n.props);childHooks.set(k,inst);}inst.props=n.props;try{walk(inst.render(),p+'.b');}catch(e){inst.state={...inst.state,...Boundary.getDerivedStateFromError(e)};inst.componentDidCatch(e);walk(inst.render(),p+'.fallback');}return;}const k=p+':'+n.type.name;let hooks=childHooks.get(k);if(!hooks){hooks=[];childHooks.set(k,hooks);}walk(call(n.type,n.props,hooks),p+'.c');return;}walk(n.props.children,p+'.h');}\n function show(){nodes=[];effects=[];lastTree=call(Page,{user:owner},rootHooks);walk(lastTree);const pending=effects;effects=[];pending.forEach(fn=>fn());return nodes;}\n const text=n=>Array.isArray(n)?n.map(text).join(''):typeof n==='string'||typeof n==='number'?String(n):n?.props?text(n.props.children):'';\n const find=(pred)=>{const v=show().find(pred);assert(v,'element not found');return v};\n const button=(label)=>find(n=>n.type==='button'&&text(n).trim().includes(label));\n const click=label=>{const btn=button(label);assert(!btn.props.disabled,'disabled: '+label);btn.props.onClick();};\n const settle=async()=>{for(let i=0;i<7;i++){await new Promise(setImmediate);show();}};\n const begin=async(count)=>{await settle();click('Start Scored Quiz');show();if(count!==10){const btn=find(n=>n.type==='button'&&text(n).trim()===String(count));btn.props.onClick();show();}click('Start Scored Quiz');await settle();};\n const answerBatch=()=>{const questions=show().filter(n=>n.type==='button'&&/^Question \\d+,/.test(n.props['aria-label']||''));assert(questions.length);for(const q of questions){q.props.onClick();show();const response=find(n=>n.type===input&&!n.props.review);const question=b.bank.find(x=>x.questionId===response.props.question.questionId);assert(question);response.props.onChange(question.correctOption);show();}return questions.length;};\n const saveButton=()=>button('Save &');const hasText=t=>show().some(n=>text(n).includes(t));\n const unmount=()=>{for(const h of rootHooks)h?.cleanup?.();for(const h of childHooks.values())if(Array.isArray(h))for(const cell of h)cell?.cleanup?.();};\n return {show,find,button,click,settle,begin,answerBatch,saveButton,hasText,text,unmount,store,load,Boundary,React,width};\n}\nconst cases=[];const add=(name,run)=>cases.push([name,run]);\nfor(const [count,width] of [[10,390],[20,1366],[50,390]])add(`${count} questions at ${width}px fixture: actual GAS start/save/complete and actual TSX result render, all formats`,async()=>{\n const b=backend(),h=harness(b,storage(),width);await h.begin(count);for(let i=0;i<count;i+=10){assert.equal(h.answerBatch(),Math.min(10,count-i));const save=h.saveButton();assert(!save.props.disabled);save.props.onClick();save.props.onClick();await h.settle();}\n assert(h.hasText('Scored Quiz Results'));assert(h.hasText('100.0%'));for(const label of ['Single select','Multiple select','Ordered response'])assert(h.hasText(label));assert.equal(b.grid.length,2);assert.equal(b.grid[1][6],'COMPLETED');assert.equal(b.grid[1][15],count);assert.equal(b.calls.filter(x=>x==='saveQuizScoredBatch').length,Math.ceil(count/10));assert.equal(b.calls.filter(x=>x==='completeQuizScored').length,1);assert.equal(b.calls.filter(x=>x==='getQuizScoredBatch').length,Math.ceil(count/10));assert.equal(b.calls.filter(x=>x==='getQuizScoredResult').length,0);\n assert.equal(b.calls.filter(x=>x==='getQuizHomeCore').length,2);assert.equal(b.calls.filter(x=>x==='getQuizHomeDashboard').length,2);\n const review=h.find(n=>n.type==='button'&&n.props['aria-expanded']===false&&h.text(n).includes('Q1'));review.props.onClick();assert(h.hasText('Clinical Explanation'));assert.equal(b.calls.filter(x=>x==='getQuizImage').length,0);assert(h.load('src/services/quizDiagnostics.ts').getQuizDiagnostics().some(e=>e.action==='result-render'&&e.outcome==='success'));\n console.log('ZIP54A_FLOW '+JSON.stringify({questions:count,viewportFixture:width,committed:b.grid[1][15],saves:b.calls.filter(x=>x==='saveQuizScoredBatch').length,completion:1,score:b.grid[1][10],mode:'deterministic JSX hooks, not a browser layout test'}));\n});\nadd('Save committed but response lost: refresh, recover authoritative offset, no repeated save',async()=>{\n const b=backend(),store=storage();let h=harness(b,store);await h.begin(20);h.answerBatch();b.faults.saveQuizScoredBatch='after';h.saveButton().props.onClick();await h.settle();assert.equal(b.grid[1][15],10);assert(h.hasText('Check the saved Quiz attempt'));assert(h.saveButton().props.disabled);assert(store.data.has('cne.quiz.batch.v1:TEST-OWNER:QUIZ-fixture-1'));h.unmount();h=harness(b,store);await h.settle();assert(h.hasText('Check the saved Quiz attempt'));assert.equal(b.calls.filter(x=>x==='getQuizScoredResult').length,0);h.click('Check saved attempt');await h.settle();assert(h.hasText('Question 11 of 20'));assert.equal(b.calls.filter(x=>x==='saveQuizScoredBatch').length,1);assert.equal(b.grid[1][15],10);h.answerBatch();h.saveButton().props.onClick();await h.settle();assert.equal(b.grid[1][15],20);assert(h.hasText('Scored Quiz Results'));\n});\nadd('Save never reached backend: after reload, recover exact unsent draft; no silent resubmission',async()=>{\n const b=backend(),store=storage();let h=harness(b,store);await h.begin(10);h.answerBatch();b.faults.saveQuizScoredBatch='before';h.saveButton().props.onClick();await h.settle();assert.equal(b.grid[1][15],0);h.unmount();h=harness(b,store);await h.settle();h.click('Check saved attempt');await h.settle();assert(h.hasText('10/10 answered'));assert(!h.saveButton().props.disabled);assert.equal(b.calls.filter(x=>x==='saveQuizScoredBatch').length,1);h.saveButton().props.onClick();await h.settle();assert.equal(b.grid[1][15],10);assert(h.hasText('Scored Quiz Results'));\n});\nadd('Completion committed but response lost: recover via read-only result after reload, and open history',async()=>{\n const b=backend(),store=storage();let h=harness(b,store);await h.begin(10);h.answerBatch();b.faults.completeQuizScored='after';h.saveButton().props.onClick();await h.settle();assert.equal(b.grid[1][6],'COMPLETED');assert(!h.hasText('Your Quiz has been completed'));h.unmount();h=harness(b,store,1366);await h.settle();const before=b.writes();h.click('Check saved attempt');await h.settle();assert(h.hasText('Scored Quiz Results'));assert.equal(b.writes(),before);assert.equal(b.calls.filter(x=>x==='completeQuizScored').length,1);h.click('Back to Quiz');await h.settle();h.click('View history');await h.settle();h.click('100.0%');await h.settle();assert(h.hasText('Scored Quiz Results'));assert.equal(b.writes(),before);\n});\nadd('Successful completion with malformed review: confirmed result retry, no duplicate mutation',async()=>{\n const b=backend(),h=harness(b);await h.begin(10);h.answerBatch();b.faults.completeQuizScored='malformed';h.saveButton().props.onClick();await h.settle();assert(h.hasText('Your Quiz has been completed'));assert(!h.hasText('Scored Quiz Results'));const before=b.writes();h.click('Retry Result');await h.settle();assert(h.hasText('Scored Quiz Results'));assert.equal(b.writes(),before);\n});\nadd('Backend contract canonical/legacy/unknown summaries and malformed core, unchanged score',async()=>{\n const b=backend(),h=harness(b);await h.begin(10);h.answerBatch();h.saveButton().props.onClick();await h.settle();const result=plain(b.context.handleGetQuizScoredResult({attemptId:b.grid[1][0]},owner).data),v=h.load('src/utils/quizResult.ts');assert(result.formatScores.every(x=>x.responseFormat&&!x.format));assert.throws(()=>result.formatScores[0].format.replace('_',' '));const current=v.validateQuizResult(result,result.attemptId);assert.equal(current.percentage,result.percentage);const legacy=plain(result);legacy.formatScores=legacy.formatScores.map(({responseFormat,...x})=>({...x,format:responseFormat}));assert.deepEqual(plain(v.validateQuizResult(legacy,result.attemptId).formatScores),plain(current.formatScores));legacy.formatScores[0].format='NEW';assert.equal(v.quizResultFormatLabel(v.validateQuizResult(legacy,result.attemptId).formatScores[0].responseFormat),'Other / unspecified');assert.throws(()=>v.validateQuizResult({...result,review:null},result.attemptId));assert.throws(()=>v.validateQuizResult(result,'OTHER'));assert.throws(()=>v.validateQuizResult({...result,percentage:99},result.attemptId));\n});\nadd('Boundary fallback and local diagnostics: bounded, survives reload, safe categories only',async()=>{\n const b=backend(),store=storage(),h=harness(b,store),d=h.load('src/services/quizDiagnostics.ts');let retries=0;const inst=new h.Boundary({scope:'result-render',fallback:retry=>({retry}),children:'ok'});Object.assign(inst.state,h.Boundary.getDerivedStateFromError());inst.componentDidCatch(new Error('PRIVATE ANSWERS'));assert.equal(inst.state.failed,true);inst.render().retry();assert.equal(inst.state.failed,false);assert.equal(inst.state.revision,1);\n await d.measureQuizAction('save',async()=>({success:false,errorCode:'BACKEND_UNAVAILABLE',message:'SECRET'}));for(let i=0;i<60;i++)d.recordQuizDiagnostic('complete','success',i);const h2=harness(b,store),rows=h2.load('src/services/quizDiagnostics.ts').getQuizDiagnostics();assert.equal(rows.length,40);assert(rows.every(x=>Object.keys(x).sort().join(',')==='action,at,elapsedMs,outcome'));assert(!JSON.stringify([...store.data.values()]).includes('SECRET'));h2.load('src/services/quizDiagnostics.ts').clearQuizDiagnostics();assert(!store.data.has('cne.quiz.diagnostics.v1'));\n});\nadd('Protected GAS/API/cache, no new routine fetch or polling, actual UI syntax, diagnostic CSV',()=>{\n const hashes={'Code.gs':'c26fd753b7433ab043800d6847ebf0f005375b886c66dfeceaa0df82a63c1e24','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32','src/services/api.ts':'eb4c612d456dfca813c0e1c39f5309140db2d86b0075a10833dbf7820451c2d2','src/backend/googleAppsScript.ts':'2e38c1c96cc16a899c880ce8f98338bf6d02e3b7cd7d26f564a73dd2be62262f'};for(const [n,h] of Object.entries(hashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,n))).digest('hex'),h,n);\n for(const n of ['src/components/QuizPage.tsx','src/App.tsx','src/components/common/RenderRecoveryBoundary.tsx','src/components/common/ApplicationPerformancePanel.tsx','src/utils/quizResult.ts','src/services/quizRecovery.ts','src/services/quizDiagnostics.ts'])assert.equal(ts.createSourceFile(n,read(n),ts.ScriptTarget.Latest,true).parseDiagnostics.length,0,n);\n const quiz=read('src/components/QuizPage.tsx');assert(!/\\bsetInterval\\(|\\bfetch\\(/.test(quiz));assert(quiz.includes('MAX_RETAINED_QUIZ_IMAGE_BYTES'));assert(quiz.includes('MAX_PARALLEL_QUIZ_IMAGES = 2'));assert(read('src/components/common/ApplicationPerformancePanel.tsx').includes(\"'quiz_reliability'\"));assert(read('src/App.tsx').includes('<RenderRecoveryBoundary'));\n});\n(async()=>{let passed=0;for(const [name,run] of cases){try{await run();console.log('PASS '+name);passed++;}catch(e){console.error('FAIL '+name,e.stack);}}console.log('ZIP54A_QUIZ_RELIABILITY '+JSON.stringify({checks:cases.length,passed,mode:'actual GAS scoring handlers + transpiled QuizPage and child JSX / callbacks, mocked Sheet/browser hooks'}));if(passed!==cases.length)process.exitCode=1})();\n"},"src/components/common/RenderRecoveryBoundary.tsx":{"create":"import React from 'react';\nimport {recordQuizDiagnostic,type QuizDiagnosticAction} from '../../services/quizDiagnostics';\n\n// Render failures must not unmount the entire shell. Event/API failures remain\n// handled by their own workflow. No auto-reload, polling or network request.\nexport class RenderRecoveryBoundary extends React.Component<{\n  children:React.ReactNode; scope:QuizDiagnosticAction; fallback?: (retry:()=>void)=>React.ReactNode;\n},{failed:boolean;revision:number}> {\n  state={failed:false,revision:0};\n  static getDerivedStateFromError(){return {failed:true};}\n  componentDidCatch(){recordQuizDiagnostic(this.props.scope,'render-error');}\n  retry=()=>this.setState(s=>({failed:false,revision:s.revision+1}));\n  render(){\n    if(!this.state.failed)return <React.Fragment key={this.state.revision}>{this.props.children}</React.Fragment>;\n    if(this.props.fallback)return this.props.fallback(this.retry);\n    return <div role=\"alert\" className=\"mx-auto max-w-xl space-y-3 rounded-xl border border-amber-200 bg-white p-4 text-slate-900 sm:p-6\">\n      <h2 className=\"font-bold\">This screen could not be displayed</h2><p className=\"text-sm\">A display error occurred. Saved records are not changed by this message. If you were submitting data, check its saved status before submitting again.</p>\n      <div className=\"flex flex-wrap gap-2\"><button type=\"button\" onClick={this.retry} className=\"min-h-11 rounded-lg bg-teal-700 px-4 py-2 text-sm font-bold text-white\">Retry screen</button><button type=\"button\" onClick={()=>window.location.reload()} className=\"min-h-11 rounded-lg border px-4 py-2 text-sm font-bold\">Reload application</button></div>\n    </div>;\n  }\n}\n"},"src/services/quizDiagnostics.ts":{"create":"// Bounded, tab-local diagnostics that survive a page refresh. Never retain\n// employee IDs, attempt IDs, answers, answer keys, tokens, error text or stacks.\nconst KEY='cne.quiz.diagnostics.v1', LIMIT=40, MAX_AGE=24*60*60*1000;\nconst actions=['save','complete','recover-result','recover-status','result-render','quiz-render','app-render'] as const;\nconst outcomes=['started','success','rejected','uncertain','invalid-response','render-error'] as const;\nexport type QuizDiagnosticAction=typeof actions[number];\nexport type QuizDiagnosticOutcome=typeof outcomes[number];\nexport type QuizDiagnostic={action:QuizDiagnosticAction;outcome:QuizDiagnosticOutcome;at:number;elapsedMs:number};\nlet memory:QuizDiagnostic[]=[];let generation=0;\nconst valid=(v:any):v is QuizDiagnostic=>v&&actions.includes(v.action)&&outcomes.includes(v.outcome)&&Number.isSafeInteger(v.at)&&v.at>0&&Number.isSafeInteger(v.elapsedMs)&&v.elapsedMs>=0&&v.elapsedMs<=600000;\nexport function getQuizDiagnostics():QuizDiagnostic[]{\n  try{const raw=sessionStorage.getItem(KEY);if(raw&&raw.length<=20000){const rows=JSON.parse(raw);if(Array.isArray(rows))memory=rows.filter(valid).map(({action,outcome,at,elapsedMs})=>({action,outcome,at,elapsedMs}));}}catch{/* memory fallback */}\n  memory=memory.filter(x=>Date.now()-x.at<=MAX_AGE&&x.at<=Date.now()+60000).slice(-LIMIT);return memory.map(x=>({...x}));\n}\nexport function clearQuizDiagnostics(){generation++;memory=[];try{sessionStorage.removeItem(KEY);}catch{/* storage unavailable */}}\nexport function recordQuizDiagnostic(action:QuizDiagnosticAction,outcome:QuizDiagnosticOutcome,elapsedMs=0,epoch=generation){\n  if(epoch!==generation)return;\n  const row={action,outcome,at:Date.now(),elapsedMs:Math.min(600000,Math.max(0,Math.round(elapsedMs)))};\n  if(!valid(row))return;\n  memory=[...getQuizDiagnostics(),row].slice(-LIMIT);try{sessionStorage.setItem(KEY,JSON.stringify(memory));}catch{/* memory fallback */}\n}\nexport async function measureQuizAction<T extends {success:boolean;errorCode?:string}>(action:QuizDiagnosticAction,run:()=>Promise<T>):Promise<T>{\n  const at=Date.now(),epoch=generation;recordQuizDiagnostic(action,'started',0,epoch);\n  try{const response=await run();recordQuizDiagnostic(action,response.success?'success':(['HTTP_ERROR','BACKEND_UNAVAILABLE','SESSION_CHANGED'].includes(response.errorCode||'')?'uncertain':'rejected'),Date.now()-at,epoch);return response;}catch(e){recordQuizDiagnostic(action,'uncertain',Date.now()-at,epoch);throw e;}\n}\n"},"src/services/quizRecovery.ts":{"create":"// Per-tab recovery pointer only. No results, answer keys or question payloads here.\nexport type QuizRecoveryPhase='pending'|'committed'|'confirmed';\nexport type QuizRecovery={attemptId:string;phase:QuizRecoveryPhase};\nconst key=(employeeId:string)=>`cne.quiz.recovery.v1:${employeeId}`;\nexport function readQuizRecovery(employeeId:string):QuizRecovery|null {\n  try {const raw=sessionStorage.getItem(key(employeeId));if(!raw||raw.length>512)return null;const value=JSON.parse(raw);if(typeof value.attemptId!=='string'||!/^QUIZ-[A-Za-z0-9-]{1,100}$/.test(value.attemptId)||!['pending','committed','confirmed'].includes(value.phase))return null;return {attemptId:value.attemptId,phase:value.phase};}catch{return null;}\n}\nexport function writeQuizRecovery(employeeId:string,recovery:QuizRecovery){try{sessionStorage.setItem(key(employeeId),JSON.stringify(recovery));}catch{/* recovery still works using current state or My History */}}\nexport function clearQuizRecovery(employeeId:string,attemptId:string){try{if(readQuizRecovery(employeeId)?.attemptId===attemptId)sessionStorage.removeItem(key(employeeId));}catch{/* storage unavailable */}}\n"},"src/utils/quizResult.ts":{"create":"import type { QuizQuestion, QuizResult } from '../types';\nimport { isValidResponse } from './quizResponse';\n\nconst object = (v:unknown): v is Record<string,unknown> => Boolean(v && typeof v==='object' && !Array.isArray(v));\nconst integer = (v:unknown): v is number => typeof v==='number' && Number.isSafeInteger(v) && v>=0;\nconst formats = new Set(['SINGLE_SELECT','MULTI_SELECT','ORDERED_RESPONSE']);\nconst countRow = (v:unknown): v is Record<string,unknown> & {total:number;correct:number;wrong:number} => object(v) && integer(v.total) && integer(v.correct) && integer(v.wrong) && v.total===v.correct+v.wrong;\nconst formatLabel:Record<string,string>={SINGLE_SELECT:'Single select',MULTI_SELECT:'Multiple select',ORDERED_RESPONSE:'Ordered response',UNKNOWN:'Other / unspecified'};\nexport const quizResultFormatLabel=(format:string)=>formatLabel[format] || formatLabel.UNKNOWN;\n\n// Only the server's completed-attempt score is accepted. Never synthesize marks\n// or use a malformed/partial response to infer a successful submission.\nexport function validateQuizResult(input:unknown,attemptId:string):QuizResult {\n  if(!countRow(input)||input.attemptId!==attemptId||input.total<1||input.total>50||typeof input.percentage!=='number'||!Number.isFinite(input.percentage)||input.percentage<0||input.percentage>100||Math.abs(input.percentage-input.correct/input.total*100)>0.051||!Array.isArray(input.review)||input.review.length!==input.total)throw new Error('The saved result could not be displayed. Check the saved attempt again.');\n  const ids=new Set<string>();\n  const review=input.review.map((r:unknown)=>{\n    if(!object(r)||!object(r.question)||typeof r.selectedOption!=='string')throw new Error('Question review is unavailable. Check the saved result again.');\n    const q=r.question;\n    if(typeof q.questionId!=='string'||!q.questionId||ids.has(q.questionId)||typeof q.question!=='string'||typeof q.unit!=='string'||!object(q.options)||!Object.values(q.options).every(v=>typeof v==='string')||(q.questionType!=='TEXT'&&q.questionType!=='IMAGE')||(q.responseFormat!==undefined&&!formats.has(String(q.responseFormat)))||(q.orderedItems!==undefined&&(!Array.isArray(q.orderedItems)||!q.orderedItems.every(v=>typeof v==='string')))||typeof q.correctOption!=='string'||(q.explanation!==undefined&&typeof q.explanation!=='string')||(q.imageFileId!==undefined&&typeof q.imageFileId!=='string')||(r.correct!==undefined&&typeof r.correct!=='boolean'))throw new Error('Question review is unavailable. Check the saved result again.');\n    ids.add(q.questionId);\n    const question={...q,responseFormat:q.responseFormat||'SINGLE_SELECT'} as unknown as QuizQuestion;\n    if(!isValidResponse(question,r.selectedOption)||!isValidResponse(question,question.correctOption||''))throw new Error('Question review is unavailable. Check the saved result again.');\n    return {question,selectedOption:r.selectedOption,correct:typeof r.correct==='boolean'?r.correct:undefined};\n  });\n  // Optional summaries can be omitted by older servers. Invalid optional rows\n  // are not displayed; the authoritative overall score remains unchanged.\n  const unitScores=Array.isArray(input.unitScores)?input.unitScores.filter(countRow).filter(x=>typeof x.unit==='string').map(x=>({unit:x.unit as string,total:x.total,correct:x.correct,wrong:x.wrong})):[];\n  const formatScores=Array.isArray(input.formatScores)?input.formatScores.filter(countRow).map(x=>{\n    const format=typeof x.responseFormat==='string'?x.responseFormat:typeof x.format==='string'?x.format:'';\n    return {responseFormat:formats.has(format)?format:'UNKNOWN',total:x.total,correct:x.correct,wrong:x.wrong};\n  }):[];\n  return {attemptId,correct:input.correct,wrong:input.wrong,total:input.total,percentage:input.percentage,review,unitScores,formatScores};\n}\n"}}
+<<<END EXACT LINE PATCH>>>
+

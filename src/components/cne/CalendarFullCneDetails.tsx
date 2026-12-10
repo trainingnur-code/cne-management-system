@@ -147,6 +147,13 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     if (statusChanged) onCneUpdated?.();
   }, [reloadDetails, reloadProgress, onCneUpdated]);
 
+  const refreshAttendance = useCallback(() => {
+    const progress=ApiService.peekSessionResponse<CNEActivityProgress>('getCNEActivityProgress',{cneId});
+    const record=ApiService.peekSessionResponse<CNERecord>('getCNEScheduleById',{cneId});
+    void reloadProgress(!progress?.success);
+    void reloadDetails(!record?.success);
+  }, [cneId, reloadDetails, reloadProgress]);
+
   const launchNext = (kind: Activity, token?: string) => {
     setActiveActivity(null);
     setQrPostTestToken(token);
@@ -245,7 +252,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
       {activeActivity === 'participants' && <CNEParticipantsModal
         cne={cne} user={user} isAuthorized={canOperate || user?.role === 'ADMIN'}
         officersList={getCachedOfficers(cneId) || []}
-        onClose={() => setActiveActivity(null)} onUpdated={refreshCurrentCne}
+        onClose={() => setActiveActivity(null)} onUpdated={refreshAttendance}
       />}
       {activeActivity === 'finalize' && <CNEFinalizeModal
         cne={cne} isAuthorized={canLifecycleNow}

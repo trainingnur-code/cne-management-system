@@ -1,12 +1,12 @@
 // Bounded, per-tab diagnostics. No raw payloads, URLs, tokens or identifiers are exported.
 export type SheetTiming = { reads:number; writes:number };
-export type ApiTiming = { action:string; elapsedMs:number; backendMs:number|null; ok:boolean; at:number; attempts:number; repeated:boolean; afterSave:boolean; sheet:SheetTiming|null; explicitRefresh:boolean; stages:Record<string,number>|null };
+export type ApiTiming = { action:string; elapsedMs:number; backendMs:number|null; ok:boolean; at:number; attempts:number; repeated:boolean; afterSave:boolean; sheet:SheetTiming|null; explicitRefresh:boolean; stages:Record<string,number>|null; failureCategory?:'timeout'|'network_or_parse'|'http'|'backend' };
 export type TimingContext = { key:string|null; target:string|null; startedAt:number; explicitRefresh:boolean };
 const recent:ApiTiming[]=[];
 const recentReads=new Map<string,number>(), recentSaves=new Map<string,number>();
 const WINDOW=30_000, LIMIT=200, BASELINE_KEY='cne.performance.baseline.v1';
 let generation=0, startedAt=Date.now();
-const STAGE_TAGS:ReadonlySet<string>=new Set(["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]"]);
+const STAGE_TAGS:ReadonlySet<string>=new Set(["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]","Update CNE [input validation]","Update CNE [lock wait]","Update CNE [live validation and coverage]","Update CNE [record validation and assembly]","Update CNE [write]","Update CNE [audit]","Update CNE [projection]","Ward publish [input validation]","Ward publish [staffing master]","Ward publish [lock wait]","Ward publish [live validation]","Ward publish [receipt lookup]","Ward publish [ID allocation and row build]","Ward publish [write and flush]","Ward publish [receipt confirmation]","Ward publish [audit]","Ward publish [record projection]","Attendance remove [lock wait]","Attendance remove [live validation]","Attendance remove [roster and evidence]","Attendance remove [write and totals]","Attendance remove [audit]","Attendance add [input and employee validation]","Attendance add [lock wait]","Attendance add [live validation]","Attendance add [roster and duplicates]","Attendance add [write and totals]","Attendance add [audit]","handleGetHomeDashboard [impact]","handleGetHomeDashboard [today schedule]","handleGetHomeDashboard [CMS reads]"]);
 export type MeasurementLabel='Normal'|'Cold'|'Warm'|'Mutation';
 let measurementLabel:MeasurementLabel='Normal';
 export function getMeasurementLabel(){return measurementLabel;}
@@ -24,21 +24,22 @@ export function beginApiTiming(action:string,params:Record<string,unknown>,expli
   return {key:eligible(action)&&readAction(action)?fingerprint([action,params]):null,target:eligible(action)&&typeof params.cneId==='string'?fingerprint(params.cneId):null,startedAt:Date.now(),explicitRefresh};
 }
 function remember(map:Map<string,number>,key:string,at:number){map.delete(key);map.set(key,at);if(map.size>LIMIT)map.delete(map.keys().next().value!);}
-const postSaveReads=/^(getCNEScheduleById|getCNEActivityProgress|getCNEParticipants|getCNEQuestions|getCNEQuestionWorkspace|getReferenceMaterial)$/;
-const saves=/^(addManualParticipants|removeManualParticipant|updateCNE|saveCNEQuestions|saveReferenceMaterial|uploadLearningResource|deleteLearningResource|generateCNEQuestions:SAVE|finalizeCNE|cancelCNE)$/;
+const postSaveReads=/^(getCNEScheduleAll|getCNEScheduleById|getCNEActivityProgress|getCNEParticipants|getCNEQuestions|getCNEQuestionWorkspace|getReferenceMaterial)$/;
+const saves=/^(addWardLevelSchedule|createCNE|addUnscheduledCNE|deleteCNE|addManualParticipants|removeManualParticipant|updateCNE|saveCNEQuestions|saveReferenceMaterial|uploadLearningResource|deleteLearningResource|generateCNEQuestions:SAVE|finalizeCNE|cancelCNE)$/;
 const count=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0;
 export function apiTimingGeneration():number{return generation;}
-export function recordApiTiming(action:string,elapsedMs:number,backendMs:unknown,ok:boolean,startedGeneration:number,context?:TimingContext,attempts=1,sheet?:unknown,stages?:unknown):void{
+export function recordApiTiming(action:string,elapsedMs:number,backendMs:unknown,ok:boolean,startedGeneration:number,context?:TimingContext,attempts=1,sheet?:unknown,stages?:unknown,failureCategory?:ApiTiming['failureCategory']):void{
   if(generation!==startedGeneration||!eligible(action)||!Number.isFinite(elapsedMs))return;
-  const at=Date.now(), prior=context?.key?recentReads.get(context.key):undefined, save=context?.target?recentSaves.get(context.target):undefined;
+  const at=Date.now(), prior=context?.key?recentReads.get(context.key):undefined, save=action==='getCNEScheduleAll'?recentSaves.get('schedule-dataset'):context?.target?recentSaves.get(context.target):undefined;
   const repeated=!context?.explicitRefresh&&prior!==undefined&&context!.startedAt>=prior&&context!.startedAt-prior<=WINDOW;
-  const afterSave=!context?.explicitRefresh&&postSaveReads.test(action)&&save!==undefined&&context!.startedAt>=save&&context!.startedAt-save<=WINDOW;
+  const afterSave=!!context&&postSaveReads.test(action)&&save!==undefined&&context.startedAt>=save&&context.startedAt-save<=WINDOW;
   if(context?.key)remember(recentReads,context.key,context.startedAt);
   if(ok&&context?.target&&saves.test(action))remember(recentSaves,context.target,at);
+  if(ok&&/^(addWardLevelSchedule|createCNE|addUnscheduledCNE|deleteCNE|updateCNE|addManualParticipants|removeManualParticipant|finalizeCNE|cancelCNE)$/.test(action))remember(recentSaves,'schedule-dataset',at);
   const observed=sheet as Partial<SheetTiming>|null|undefined;
   const safeStages:Record<string,number>={};
   if(stages&&typeof stages==='object')for(const name of STAGE_TAGS){const value=(stages as Record<string,unknown>)[name];if(count(value))safeStages[name]=value;}
-  recent.push({action,elapsedMs:Math.max(0,Math.round(elapsedMs)),backendMs:typeof backendMs==='number'&&Number.isFinite(backendMs)&&backendMs>=0?Math.round(backendMs):null,ok,at,explicitRefresh:context?.explicitRefresh===true,stages:Object.keys(safeStages).length?safeStages:null,attempts:count(attempts)&&attempts>0?attempts:1,repeated,afterSave,sheet:observed&&count(observed.reads)&&count(observed.writes)?{reads:observed.reads,writes:observed.writes}:null});
+  recent.push({action,...(!ok?{failureCategory:failureCategory||'backend'}:{}),elapsedMs:Math.max(0,Math.round(elapsedMs)),backendMs:typeof backendMs==='number'&&Number.isFinite(backendMs)&&backendMs>=0?Math.round(backendMs):null,ok,at,explicitRefresh:context?.explicitRefresh===true,stages:Object.keys(safeStages).length?safeStages:null,attempts:count(attempts)&&attempts>0?attempts:1,repeated,afterSave,sheet:observed&&count(observed.reads)&&count(observed.writes)?{reads:observed.reads,writes:observed.writes}:null});
   if(recent.length>100)recent.shift();
 }
 export function getApiTimings():ApiTiming[]{return recent.map(item=>({...item,sheet:item.sheet?{...item.sheet}:null,stages:item.stages?{...item.stages}:null}));}

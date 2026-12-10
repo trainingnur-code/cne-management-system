@@ -72,7 +72,7 @@ export interface ChairpersonMessageData {
   institution: string;
   photoUrl: string;
   title: string;
-  message: string[];
+  message: string[] | string; // Legacy single-paragraph display is supported.
   keyHighlights: string[];
   driveFileId?: string;
   driveUrl?: string;
@@ -484,7 +484,7 @@ export interface GalleryItem {
   imageUrl: string;
   driveFileId?: string;
   uploadedBy?: string;
-  uploadedAt: string;
+  uploadedAt?: string; // Admin-only metadata; not present in the upload receipt.
   isActive: boolean;
 }
 
@@ -676,7 +676,7 @@ export interface QuizResult {
   wrong: number;
   total: number;
   percentage: number;
-  review: Array<{question:QuizQuestion;selectedOption:string}>;
+  review: Array<{question:QuizQuestion;selectedOption:string;correct?:boolean}>;
   unitScores: Array<{unit:string;total:number;correct:number;wrong:number}>;
-  formatScores?: Array<{format:string;total:number;correct:number;wrong:number}>;
+  formatScores?: Array<{responseFormat:string;total:number;correct:number;wrong:number}>;
 }

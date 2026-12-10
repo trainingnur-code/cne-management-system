@@ -201,8 +201,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
     return (
       (o.employeeId || '').toLowerCase().includes(q) ||
       (o.name || '').toLowerCase().includes(q) ||
-      (o.designation || '').toLowerCase().includes(q) ||
-      (o.department || '').toLowerCase().includes(q)
+      (o.designation || '').toLowerCase().includes(q)
     );
   });
 
@@ -262,7 +261,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           employeeId: empId,
           name: off ? off.name : empId,
           designation: off?.designation || 'Staff Nurse',
-          department: off?.department || cne.area || '',
+          department: cne.area || '',
           remarks: 'In-person attendee'
         });
       }

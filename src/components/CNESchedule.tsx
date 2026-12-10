@@ -29,7 +29,7 @@ import {
   ChevronRight,
   ArrowLeft
 } from 'lucide-react';
-import { SessionUser, CNERecord, CNEActivityProgress, Employee, TeachingMode, KayakalpModule, CNEType } from '../types';
+import { SessionUser, CNERecord, CNEActivityProgress, Employee, TeachingMode, KayakalpModule, CNEType, ApiResponse } from '../types';
 import { ApiService } from '../services/api';
 import { useToast } from './Toast';
 import { ScheduleRow } from './cne/ScheduleRow';
@@ -219,7 +219,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       if(requestId!==wardMasterRequestRef.current)return;
       const failures={...wardFailures.current};
       if(retrieveAreas){const res=areas.status==='fulfilled'?areas.value:null;failures.areas=!(res?.success&&Array.isArray(res.data));if(!failures.areas&&res?.data)setAreasList(Array.from(new Set(res.data.filter(a=>a.status==='ACTIVE').map(a=>String(a.name||'').trim()).filter(Boolean))));}
-      if(retrieveCounts){const res=counts.status==='fulfilled'?counts.value:null;failures.counts=!(res?.success&&res.data&&typeof res.data==='object');if(!failures.counts&&res?.data)setWardStaffCounts(Object.fromEntries(Object.entries(res.data).map(([name,count])=>[name.trim().toUpperCase(),count])));}
+      if(retrieveCounts){const res: ApiResponse<WardStaffCounts> | null=counts.status==='fulfilled'?counts.value:null;failures.counts=!(res?.success&&res.data&&typeof res.data==='object');if(!failures.counts&&res?.data)setWardStaffCounts(Object.fromEntries<number | null>(Object.entries<number | null>(res.data).map(([name,count])=>[name.trim().toUpperCase(),count])));}
       wardFailures.current=failures;
       // Preserve the previously selected ward and staff-count data on a transient failure.
       setWardMasterError([failures.areas?'Could not load wards.':'',failures.counts?'Could not load ward staff counts.':''].filter(Boolean).join(' '));
@@ -500,17 +500,19 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     return () => { cancelled = true; };
   }, [canScheduleCne, isAddClassOpen, editingCne?.cneId, officersList.length, sessionKey]);
 
-  const handleChildModalUpdated = async (targetCneId?: string, detailChanged=true) => {
+  const handleChildModalUpdated = async (targetCneId?: string, detailChanged=true, manualAttendance=false) => {
     const cneId = targetCneId || selectedDetailCne?.cneId;
     if (cneId && selectedCneIdRef.current === cneId) {
       // Immediately refresh activity progress so checks, readiness counter & progress bar update
-      fetchActivityProgress(cneId, true);
+      if(manualAttendance&&ApiService.peekSessionResponse<CNEActivityProgress>('getCNEActivityProgress',{cneId})?.success)fetchActivityProgress(cneId);
+      else fetchActivityProgress(cneId, true);
     }
     // Detail stays fresh independently; never recreate the main-list dataset
     // while CNE Details, Progress, Material or other nested actions are open.
     if (!cneId||!detailChanged) return;
     try {
-      const response = await ApiService.getCNEScheduleById(cneId,true);
+      const receipt=manualAttendance?ApiService.peekSessionResponse<CNERecord>('getCNEScheduleById',{cneId}):null;
+      const response = receipt?.success&&receipt.data?receipt:await ApiService.getCNEScheduleById(cneId,true);
       if (response.success && response.data) {
         setSelectedDetailCne((current) => current && (current.cneId) === cneId ? response.data! : current);
       }
@@ -2189,7 +2191,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           isAuthorized={canOperateCne(activeParticipantsCne) || user?.role === 'ADMIN'}
           officersList={officersList}
           onClose={() => setActiveParticipantsCne(null)}
-          onUpdated={() => handleChildModalUpdated(activeParticipantsCne.cneId)}
+          onUpdated={() => handleChildModalUpdated(activeParticipantsCne.cneId,true,true)}
         />
       )}
 

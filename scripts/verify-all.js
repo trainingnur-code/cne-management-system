@@ -2557,7 +2557,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-workflows.js",
     mode: "module",
     expectedChecks: 76,
-    sha256: "e165fed83aa8cb271a6d774cd32bbdd719f9abd9347c20f71ea3d9b5ce82a3dd",
+    sha256: "f064230d41d4f3dd05942eb4a524a954a2c53ecf7d11638e4c2ac112d6ec3140",
     source: `/**
  * CNE Business Workflows & Schema Verification Suite
  *
@@ -2847,7 +2847,7 @@ runTest('Participant roster, staff counts, and post-test participants are record
   const singularActionCheck = ['addManual', 'Participant'].join('');
   const singularHandlerCheck = ['handleAddManual', 'Participant'].join('');
   assert.ok(
-    apiTs.includes("executeAction<{ count?: number; addedCount?: number }>('addManualParticipants', params)"),
+    apiTs.includes("executeAction<{ count?: number; addedCount?: number }>('addManualParticipants', {...params,returnRecord:true})"),
     'ApiService.addManualParticipants must invoke canonical plural action addManualParticipants'
   );
   assert.ok(
@@ -3990,7 +3990,7 @@ runTest('Delete CNE deactivates all associated QR tokens and prevents CNE ID reu
   const inUseFn = codeGs.substring(codeGs.indexOf('function isCneIdInUse_'), codeGs.indexOf('function handleDeleteCNE'));
   assert.ok(inUseFn.includes("ss.getSheetByName('CNE_Schedule')"), 'isCneIdInUse_ must check active schedule');
   assert.ok(inUseFn.includes("ss.getSheetByName('Deleted_Archive')"), 'isCneIdInUse_ must check deleted archive');
-  assert.ok(codeGs.includes('for (var attempt = 0; attempt < 50; attempt++)') && codeGs.includes('!isCneIdInUse_(candidate)'), 'CNE ID generation must retry collisions in active/archive history');
+  assert.ok(codeGs.includes('for (var attempt = 0; attempt < 50; attempt++)') && codeGs.includes('!(existingIds ? existingIds[candidate] : isCneIdInUse_(candidate))'), 'CNE ID generation must retry collisions in active/archive history');
   assert.ok(fnBody.includes("logAuditAction('DELETE_CNE'"), 'handleDeleteCNE must log DELETE_CNE audit event');
 });
 
@@ -10424,9 +10424,10 @@ async function runPerformanceFirstChecks() {
   const initialStub={INITIAL_CNE_RECORDS:[],INITIAL_UPCOMING_CLASSES:[],INITIAL_AREAS:[],INITIAL_COORDINATOR_DESK:{},INITIAL_NEWS_EVENTS:[],INITIAL_QUICK_LINKS:[],INITIAL_GALLERY:[],INITIAL_PROGRAM_IMPACT:{}};
   const apiCode=ts.transpileModule(read('src/services/api.ts').replace('(import.meta as any).env','({})'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const reportTransport=await loadTs('src/services/reportTransport.ts');
+  const mutationCache55=await loadTs('src/services/mutationCache55.ts');
   const moduleStub={exports:{}};
   const apiCtx={exports:moduleStub.exports,module:moduleStub,console,Date,localStorage:phaseStorage,require:name=>{
-    if(name==='./reportTransport')return reportTransport;if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
+    if(name==='./mutationCache55')return mutationCache55;if(name==='./reportTransport')return reportTransport;if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
   }};
   vm.createContext(apiCtx);vm.runInContext(apiCode,apiCtx);
   const phaseApi=moduleStub.exports.ApiService;
@@ -11670,6 +11671,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       const notices = [];
       const hasWorkspace=()=>false, canLeaveWorkspace=()=>true, requestWorkspaceBack=()=>{};
       const rootQrToken=null;
+      const clearQuizDiagnostics=()=>{};
       const window = {scrollTo: () => {}};
       const ApiService = {logout: () => {}, signOut: async () => ({success:true}), getSessionUser: () => null};
       const ADMIN_VIEWS = ['admin-content','admin-roles','admin-reports','admin-areas','admin-teaching-modes','admin-ward-level-cne-outcome'];
@@ -12222,13 +12224,13 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       resolveWardLevelWards_:selected=>({success:true,wards:selected,coverageAreasSnapshot:'NICU:42',totalAllottedStaff:42}),
       isCneIdInUse_:()=>false,
       generateUniqueCneId_:(_type,reserved)=>{const id='CNE-W-MOCK'+String(++mockIdSerial).padStart(12,'0');if(reserved)reserved[id]=true;return id;},
-      logAuditAction:(...a)=>audits.push(a),
+      logAuditAction:(...a)=>audits.push(a),logPerf:()=>{},_executionRosterData:null,_inMemoryOfficerMap:null,_executionOfficerById:{},
       LockService:{getScriptLock:()=>({waitLock:()=>{},tryLock:()=>true,releaseLock:()=>{}})},
       SpreadsheetApp:{flush:()=>{}},
       Utilities:{DigestAlgorithm:{SHA_256:'SHA_256'},computeDigest:(_,t)=>Array.from(createHash('sha256').update(t).digest()).map(v=>v>127?v-256:v)},
       findExactRowsInColumn_:(sh,col,id)=>rows.map((r,i)=>String(r[col]||'').toLowerCase()===id.toLowerCase()?i+2:-1).filter(x=>x>0)
     };
-    vm.runInNewContext(receiptSource+handlerSource,ctx,{timeout:5000});
+    vm.runInNewContext(receiptSource+gs.slice(gs.indexOf('function prepareMutationOfficerBatch55_('),gs.indexOf('function findOfficerById(employeeId)'))+gs.slice(gs.indexOf('function cneBatchExistingIds55_('),gs.indexOf('function generateUniqueCneId_('))+handlerSource,ctx,{timeout:5000});
     const admin={role:'ADMIN',employeeId:'AIIMSRANS00031'};
     const details={topic:'IV Therapy',area:'NICU',participatingWards:['NICU'],date:'2026-10-24T10:00',toDate:'2026-10-24T11:00',duration:'01:00:00',modeOfTeaching:'Lecture Cum Discussion',externalResourcePersons:['Trainer']};
     const run=(id,schedules=[details])=>JSON.parse(JSON.stringify(ctx.handleAddWardLevelSchedule({submissionId:id,schedules},admin)));
@@ -12322,9 +12324,9 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
   });
   check('Backend guards uncertain setValues failures and verifies receipt after flush',()=>{
     const src=gs.slice(gs.indexOf('function handleAddWardLevelSchedule('));
-    const protectedWrite=/try\s*\{\s*sheet\.getRange\(startRow,\s*1,\s*numRows,\s*numColumns\)\.setValues\(allRows\);\s*SpreadsheetApp\.flush\(\);\s*\}\s*catch\s*\(writeErr\)/;
+    const protectedWrite=/try\s*\{\s*sheet\.getRange\(startRow,\s*1,\s*numRows,\s*numColumns\)\.setValues\(allRows\);\s*SpreadsheetApp\.flush\(\);\s*logPerf\("Ward publish \[write and flush\]",zip55Stage\);zip55Stage=Date\.now\(\);\s*\}\s*catch\s*\(writeErr\)/;
     if(!protectedWrite.test(src) ||
-       !src.includes('confirmed = readWardLevelSubmissionReceipt_(sheet, submissionId, session.employeeId, requestDigest)') ||
+       !src.includes('confirmed = readWardLevelSubmissionReceipt_(sheet, submissionId, session.employeeId, requestDigest,verifiedRows)') ||
        !src.includes("confirmed.status !== 'COMMITTED'"))
        throw Error('Write and post-write receipt readback are not fail-closed');
   });
@@ -13228,6 +13230,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       getIndiaTodayString:()=> '2026-10-30',
       validateCneDuration:(duration,from,to)=>{events.validation++;return {isValid:Boolean(duration)&&Date.parse(from)<=Date.parse(to)};},
       logAuditAction:(...args)=>events.audit.push(args),
+      logPerf:()=>0, _executionOfficerById:{},
       sanitizeCellInput:v=>String(v||''),
       requireActiveArea_:()=>null,
       requireActiveTeachingMode_:()=>null,
@@ -13349,7 +13352,7 @@ if (selected.some(item => item.id === 'security' || item.id === 'workflows') && 
       assert(helper.includes('Utilities.getUuid()'));assert(helper.includes('isCneIdInUse_'));
       assert(!helper.includes('getFullYear') && !helper.includes('curYear'));
       assert(create.includes('generateUniqueCneId_(cneType)'));
-      assert(gas.includes("generateUniqueCneId_('WARD_LEVEL', reservedBatchCneIds)"));
+      assert(gas.includes("generateUniqueCneId_('WARD_LEVEL', reservedBatchCneIds,existingBatchIds)"));
     }],
     ['Admin edits all seven types in same Edit CNE, without changing ID or linked resources',()=>{
       assert(schedule.includes('id="edit-cne-type"'));
@@ -14700,7 +14703,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
     }],
     ['Image-dependent quiz answers cannot be submitted until image is displayed', () => {
       assert(quiz.includes('!isCurrentImageReady'));
-      assert(quiz.includes('disabled={busy||!isCurrentImageReady||Boolean(page===\'practice\'&&practiceSubmitted)}'));
+      assert(quiz.includes('disabled={busy||!isCurrentImageReady||Boolean(page===\'practice\'&&practiceSubmitted)||Boolean(page===\'scored\'&&recovery?.phase===\'pending\')}'));
       assert(quiz.includes('QuizResponseInput key='));
       assert(quiz.includes('disabled={!question||!validQuizResponse(question,selected)||busy||!isCurrentImageReady}'), 'Practice submit must require a valid response and a ready clinical image');
       assert(quiz.includes('onAvailabilityChange={handleImageAvailability}'));
@@ -17721,6 +17724,9 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip52-diagnostics-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip53-measured-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip54-refinement-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip54a-quiz-reliability-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55-mutation-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55a-contract-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

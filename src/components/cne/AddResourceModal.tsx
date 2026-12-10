@@ -107,7 +107,7 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({ isOpen, onCl
             </label>
             {loadingClasses && <p role="status" className="flex items-center gap-2 text-teal-700"><Loader2 className="w-4 h-4 animate-spin"/>Loading scheduled CNE topics…</p>}
             {loadError && <p role="alert" className="text-rose-700">{loadError}</p>}
-            {selected && <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3"><User className="w-4 h-4"/>Resource Person: {selected.resourcePersonName || selected.instructor || 'As per CNE Schedule'}</div>}
+            {selected && <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-3"><User className="w-4 h-4"/>Resource Person: {selected.resourcePersonName || 'As per CNE Schedule'}</div>}
             <div>
               <label className="mb-1.5 block font-bold text-slate-700">Learning material (PDF, DOC, DOCX, PPT, PPTX · maximum 5 MB) <span className="text-rose-600">*</span></label>
               <div onDragEnter={e => {e.preventDefault();setDragActive(true);}} onDragLeave={e => {e.preventDefault();setDragActive(false);}}

@@ -107,16 +107,14 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
     submittingRef.current = true;
     setIsSubmitting(true);
     try {
-      const res = await ApiService.uploadImage(
-        previewImage,
-        newTitle.trim(),
-        newDescription.trim(),
-        newDate
-      );
+      // The upload receipt contains only id, imageUrl and fileId, not a full gallery item.
+      const photo = { title: newTitle.trim(), description: newDescription.trim(), date: newDate || getIndiaTodayIsoDate() };
+      const res = await ApiService.uploadImage(previewImage, photo.title, photo.description, photo.date);
 
       if (res.success && res.data) {
+        const item: GalleryItem = { ...photo, id: res.data.id, imageUrl: res.data.imageUrl, driveFileId: res.data.fileId, isActive: true };
         success('CNE image uploaded successfully.', 'Upload Complete');
-        setItems((prev) => [res.data!, ...prev]);
+        setItems((prev) => [item, ...prev]);
         setIsUploadOpen(false);
         setPreviewImage(null);
         setNewTitle('');

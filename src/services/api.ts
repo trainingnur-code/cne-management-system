@@ -1,3 +1,4 @@
+import {mergeWardCreatedRecords55,mergeAttendanceProgress55} from './mutationCache55';
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
 import type { TopicGenerationStage, TopicGenerationStageResult } from '../components/cne/topicGenerationStages';
 import { getIndiaTodayIsoDate } from '../utils';
@@ -715,7 +716,7 @@ export class ApiService {
 
       try {
         const controller = new AbortController();
-        const timeoutMs = (
+        const timeoutMs = action === 'addWardLevelSchedule' ? 90000 : (
           action === 'uploadClinicalInsightImage' ||
           action === 'uploadLearningResource' ||
           action === 'uploadNursingReferenceResource'
@@ -770,14 +771,35 @@ export class ApiService {
               if(canSeed && data!==undefined && data!==null)seedMemoryResponse(name,scope,key,ttl,{success:true,data},getCacheGeneration());
             };
             if(['addManualParticipants','removeManualParticipant','submitPostTest'].includes(action)){
+              const manual=action==='addManualParticipants'||action==='removeManualParticipant';
+              const priorSchedule=canSeed&&target&&manual?getMemorySnapshot<ApiResponse<{records:CNERecord[];total:number}>>('getCNEScheduleAll',scope,{}):null;
+              const priorProgress=canSeed&&target&&manual?getMemorySnapshot<ApiResponse<CNEActivityProgress>>('getCNEActivityProgress',scope,{cneId:target}):null;
               publishCacheInvalidation(PARTICIPANT_DEPENDENCIES,target);
               if(target && result.data?.participantSummary?.cneId===target)seed('getCNEParticipants',{cneId:target},2*60_000,result.data.participantSummary);
+              const record=result.data?.record as CNERecord|undefined;
+              if(manual&&target&&record?.cneId===target){
+                seed('getCNEScheduleById',{cneId:target},5*60_000,record);
+                const prior=priorSchedule?.response.data;
+                if(priorSchedule&&prior&&Array.isArray(prior.records)&&prior.total===prior.records.length&&prior.records.filter(r=>r.cneId===target&&r.fromDate===record.fromDate).length===1){
+                  const records=prior.records.map(r=>r.cneId===target?record:r);
+                  restoreMemorySnapshot('getCNEScheduleAll',scope,{}, {success:true,data:{...prior,records,total:records.length}},priorSchedule,getCacheGeneration());
+                }
+              }
+              const progress=priorProgress?.response.data,counts=result.data?.progressCounts;
+              if(priorProgress&&progress&&target&&counts?.cneId===target){
+                const updated=mergeAttendanceProgress55(progress,counts);
+                if(updated)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:updated},priorProgress,getCacheGeneration());
+              }
             } else if(['createCNE','addUnscheduledCNE','updateCNE','addWardLevelSchedule','finalizeCNE','cancelCNE','deleteCNE'].includes(action)){
-              const priorSchedule=canSeed&&target&&['updateCNE','deleteCNE'].includes(action)?getMemorySnapshot<ApiResponse<{records:CNERecord[];total:number}>>('getCNEScheduleAll',scope,{}):null;
+              const priorSchedule=canSeed&&((target&&['updateCNE','deleteCNE'].includes(action))||action==='addWardLevelSchedule')?getMemorySnapshot<ApiResponse<{records:CNERecord[];total:number}>>('getCNEScheduleAll',scope,{}):null;
               publishCacheInvalidation(action==='deleteCNE'?[...RECORD_DEPENDENCIES,'getDeletedCNEArchivePage','getDeletedCNEArchiveDetails']:RECORD_DEPENDENCIES,target);
               const confirmedRecord=result.data?.record as CNERecord|undefined;
               if(target&&confirmedRecord?.cneId===target)seed('getCNEScheduleById',{cneId:target},5*60_000,confirmedRecord);
               const prior=priorSchedule?.response.data;
+              if(action==='addWardLevelSchedule'&&priorSchedule&&prior&&result.data?.recovered===false){
+                const records=mergeWardCreatedRecords55(prior,result.data);
+                if(records)restoreMemorySnapshot('getCNEScheduleAll',scope,{}, {success:true,data:{...prior,records,total:records.length}},priorSchedule,getCacheGeneration());
+              }
               if(priorSchedule&&prior&&Array.isArray(prior.records)&&prior.total===prior.records.length&&prior.records.some(r=>r.cneId===target)&&(action==='deleteCNE'||(confirmedRecord?.cneId===target && prior.records.find(r=>r.cneId===target)?.fromDate===confirmedRecord.fromDate))){
                 const records=action==='deleteCNE'?prior.records.filter(r=>r.cneId!==target):prior.records.map(r=>r.cneId===target?confirmedRecord!:r);
                 restoreMemorySnapshot('getCNEScheduleAll',scope,{}, {success:true,data:{...prior,records,total:records.length}},priorSchedule,getCacheGeneration());
@@ -819,7 +841,7 @@ export class ApiService {
           return result as ApiResponse<T>;
         }
 
-        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1);
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1,undefined,undefined,'http');
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
           console.warn(`[CNE Service] HTTP ${response.status} on ${action}. Serving cached public dataset.`);
@@ -836,7 +858,7 @@ export class ApiService {
         if (timeoutId) clearTimeout(timeoutId);
         console.warn(`[CNE Service] Network notice executing ${action} against ${apiUrl}:`, err);
         const isTimeout = err?.name === 'AbortError';
-        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1);
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1,undefined,undefined,isTimeout?'timeout':'network_or_parse');
 
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
@@ -1377,7 +1399,7 @@ export class ApiService {
 
 
   static async getWardStaffCounts(forceFresh=false): Promise<ApiResponse<Record<string, number | null>>> {
-    return this.cachedRead<Record<string, number | null>>('getWardStaffCounts',{},30*60_000,forceFresh);
+    return this.cachedRead<Record<string, number | null>>('getWardStaffCounts',{},30*60_000,forceFresh,{forceFresh});
   }
 
   static async getWardLevelScheduleSubmissionStatus(
@@ -1398,7 +1420,8 @@ export class ApiService {
   ): Promise<ApiResponse<{ count: number; createdIds: string[]; createdClasses?: string[]; recovered?: boolean; status?: string }>> {
     const res = await this.executeAction<{ count: number; createdIds: string[]; createdClasses?: string[]; recovered?: boolean; status?: string }>('addWardLevelSchedule', {
       schedules,
-      submissionId
+      submissionId,
+      returnRecords:this.getSharedSchedule()!==null
     });
     return res;
   }
@@ -1873,12 +1896,12 @@ export class ApiService {
       remarks?: string;
     }>;
   }): Promise<ApiResponse<{ count?: number; addedCount?: number }>> {
-    const response=await this.executeAction<{ count?: number; addedCount?: number }>('addManualParticipants', params);
+    const response=await this.executeAction<{ count?: number; addedCount?: number }>('addManualParticipants', {...params,returnRecord:true});
     return response;
   }
 
   static async removeManualParticipant(params: {cneId:string;participantId:string;reason?:string;confirmLast?:boolean}): Promise<ApiResponse> {
-    const response=await this.executeAction('removeManualParticipant',params);
+    const response=await this.executeAction('removeManualParticipant',{...params,returnRecord:true});
     return response;
   }
 

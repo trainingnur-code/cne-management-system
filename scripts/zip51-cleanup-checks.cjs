@@ -20,10 +20,12 @@ function withoutDiagnostics(name,body){
 const routes=[];function cases(n){if(ts.isCaseClause(n)&&ts.isStringLiteral(n.expression))routes.push(n.expression.text);ts.forEachChild(n,cases);}cases(router);
 const files=walk(path.join(root,'src')).filter(p=>/\.tsx?$/.test(p)&&!p.endsWith('googleAppsScript.ts'));
 const casesToRun=[
- ['All 495 retained non-router backend function bodies match ZIP50 after stripping only approved ZIP52 counters; retired functions absent',()=>{
-   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,496);
+ ['ZIP55: unchanged backend functions retain exact ZIP54A1 bodies; changed set is bounded and retired functions absent',()=>{
+   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,501);
    const digest=sha(JSON.stringify([...functions].filter(([n])=>n!=='handleRequest').map(([n,s])=>[n,sha(withoutDiagnostics(n,s))]).sort()));
-   assert.equal(digest,'459324fe5bfb8724d83e9de4457beec6c378d78b0b96f695ec779b90a9d7f6c1');
+   assert.equal(digest,'6a687ec131e37ea0d02ac16370da0b5780aea153b432a9d375ac491df5182f6f');
+   const allowed=new Set(["handleGetOfficersDropdown", "getOfficerNameMap", "handleGetWardStaffCounts", "generateUniqueCneId_", "handleUpdateCNE", "readWardLevelSubmissionReceipt_", "handleAddWardLevelSchedule", "getCNEScheduleRecord", "cneRecordConfirmedAttendanceBatch_", "cneRefreshCompletedAttendanceTotals_", "handleRemoveManualParticipant", "handleAddManualParticipants", "prepareMutationOfficerBatch55_", "cneBatchExistingIds55_", "cneLockedParticipantSnapshot55_", "cneAttendanceRecord55_", "cneAttendanceProgressCounts55_", "handleRequest"]);
+   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,483);assert.equal(sha(JSON.stringify(preserved)),'8243a39ff9d68a2d9de813b0e5b2fba85aac9d57c18e87dbb790257f641b59b1');
    assert(!read('Code.gs').includes('CLINICAL_PROCEDURAL_TAXONOMY'));assert(!read('Reports.gs').includes('CNE_ATTENDANCE_ANALYSIS_MAX_SELECT_'));
    assert(functions.has('cleanupCompletedCneAiJobs'));
  }],

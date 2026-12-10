@@ -1,3 +1,5 @@
+import { RenderRecoveryBoundary } from './components/common/RenderRecoveryBoundary';
+import { clearQuizDiagnostics } from './services/quizDiagnostics';
 import { WorkspaceHost, canLeaveWorkspace, hasWorkspace, requestWorkspaceBack } from './components/common/WorkspacePage';
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { LoaderCircle } from 'lucide-react';
@@ -71,6 +73,7 @@ const AppContent: React.FC = () => {
     const applySession = () => {
       const next = ApiService.getSessionUser();
       if (next?.token === user?.token) return;
+      clearQuizDiagnostics();
       ApiService.clearSessionMemory();
       setUser(next);
       setIsLoginOpen(false);
@@ -180,6 +183,7 @@ const AppContent: React.FC = () => {
 
   const handleLogout = () => {
     if (hasWorkspace() && !canLeaveWorkspace()) return;
+    clearQuizDiagnostics();
     void ApiService.signOut().then(result => {
       if (!result.success && !ApiService.getSessionUser()) info('Local sign-out completed. Server invalidation was not confirmed; use emergency logout if needed.', 'Session Security');
     }).catch(() => {
@@ -260,7 +264,7 @@ const AppContent: React.FC = () => {
         <div className="flex-1 w-full min-w-0 px-3 sm:px-4 lg:px-5 2xl:px-6 pt-3 sm:pt-4 pb-24 md:pb-7">
         {/* Main Content Area */}
         <main className="cne-main-content w-full min-w-0" data-cne-view={user?.employeeId ? activeView : 'dashboard'}>
-          <WorkspaceHost><Suspense fallback={<PageLoadingFallback />}>
+          <WorkspaceHost><RenderRecoveryBoundary key={activeView+':'+(user?.employeeId||'guest')} scope={activeView==='quiz'?'quiz-render':'app-render'}><Suspense fallback={<PageLoadingFallback />}>
           {(!user || !user.employeeId || activeView === 'dashboard') && (
             <CneHomePage
               user={user}
@@ -320,7 +324,7 @@ const AppContent: React.FC = () => {
           {activeView === 'admin-ward-level-cne-outcome' && user?.role === 'ADMIN' && (
             <AdminWardLevelCneOutcome user={user} />
           )}
-          </Suspense></WorkspaceHost>
+          </Suspense></RenderRecoveryBoundary></WorkspaceHost>
         </main>
       </div>
 
@@ -415,8 +419,8 @@ const AppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <ToastProvider>
+    <RenderRecoveryBoundary scope="app-render"><ToastProvider>
       <AppContent />
-    </ToastProvider>
+    </ToastProvider></RenderRecoveryBoundary>
   );
 }

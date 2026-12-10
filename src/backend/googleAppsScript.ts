@@ -800,7 +800,7 @@ function doPost(e) {
  * Main Request Router with Strict Server-Side Role Enforcement
  */
 var _cnePerf53Stages = null;
-var CNE_PERF53_TAGS_ = ["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]"];
+var CNE_PERF53_TAGS_ = ["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]","Update CNE [input validation]","Update CNE [lock wait]","Update CNE [live validation and coverage]","Update CNE [record validation and assembly]","Update CNE [write]","Update CNE [audit]","Update CNE [projection]","Ward publish [input validation]","Ward publish [staffing master]","Ward publish [lock wait]","Ward publish [live validation]","Ward publish [receipt lookup]","Ward publish [ID allocation and row build]","Ward publish [write and flush]","Ward publish [receipt confirmation]","Ward publish [audit]","Ward publish [record projection]","Attendance remove [lock wait]","Attendance remove [live validation]","Attendance remove [roster and evidence]","Attendance remove [write and totals]","Attendance remove [audit]","Attendance add [input and employee validation]","Attendance add [lock wait]","Attendance add [live validation]","Attendance add [roster and duplicates]","Attendance add [write and totals]","Attendance add [audit]","handleGetHomeDashboard [impact]","handleGetHomeDashboard [today schedule]","handleGetHomeDashboard [CMS reads]"];
 var _cnePerf52 = null; // request-local observed value-operation attempts
 function handleRequest(e, method) {
   _cnePerf52 = {reads:0,writes:0};
@@ -2013,6 +2013,16 @@ function getExecutionRosterData() {
   return _executionRosterData;
 }
 
+function prepareMutationOfficerBatch55_(ids) {
+  var unique=Object.create(null);
+  (ids||[]).forEach(function(id){var key=normalizeEmpId(id);if(key)unique[key]=true;});
+  var keys=Object.keys(unique);
+  if(keys.length<12 || _executionRosterData)return;
+  var meta=getOfficerHeaderMeta_();
+  // Two full value operations can replace >=24 targeted row operations. Bound data volume.
+  if((meta.sheet.getLastRow()-meta.headerRow+1)*meta.width<=50000)getExecutionRosterData();
+}
+
 function findOfficerById(employeeId) {
   var normId=normalizeEmpId(employeeId); if (!normId) return null;
   if (!_executionRosterData) return findOfficerByIdTargeted_(normId);
@@ -2153,10 +2163,28 @@ function handleGetOfficersDropdown(params, session) {
   }
   var startedAt=Date.now(),cacheKey='cne_officers_dropdown';
   try { var cached=getFromScriptCache(cacheKey); if (Array.isArray(cached)&&cached.length>0) return {success:true,data:cached,_cached:true}; } catch(e) {}
-  var roster; try { roster=getExecutionRosterData(); } catch(err) { return {success:false,message:err.message}; }
+  var roster; try {
+    roster=_executionRosterData;
+    if(!roster){
+      var meta=getOfficerHeaderMeta_(), cm=meta.colMap, first=Math.min(cm.empCol,cm.nameCol,cm.desigCol>=0?cm.desigCol:cm.empCol), last=Math.max(cm.empCol,cm.nameCol,cm.desigCol), n=meta.sheet.getLastRow()-meta.headerRow;
+      // Raw fallback is part of the directory contract. Two value reads, narrower columns.
+      if(n>0&&last-first+1<meta.width){
+        var rg=meta.sheet.getRange(meta.headerRow+1,first+1,n,last-first+1),raw=rg.getValues(),disp=rg.getDisplayValues();
+        var projectedMap={empCol:cm.empCol-first,nameCol:cm.nameCol-first,desigCol:cm.desigCol<0?-1:cm.desigCol-first,dojCol:-1,empTypeCol:-1,contactCol:-1,emailCol:-1};
+        roster={byNormId:{},displayData:[[]].concat(disp),colMap:projectedMap};
+        for(var pi=0;pi<raw.length;pi++){var po=buildOfficerFromRosterRow_(raw[pi],disp[pi],projectedMap);if(po){var pk=normalizeEmpId(po.employeeId);if(pk&&!roster.byNormId[pk])roster.byNormId[pk]=po;}}
+      }else roster=getExecutionRosterData();
+    }
+  } catch(err) { return {success:false,message:err.message}; }
   var list=[];
   if (roster&&roster.byNormId) for (var id in roster.byNormId) if (Object.prototype.hasOwnProperty.call(roster.byNormId,id)) { var o=roster.byNormId[id]; if (o&&o.employeeId) list.push({employeeId:o.employeeId,name:o.name||'',designation:o.designation||''}); }
-  putToScriptCache(cacheKey,list,60); logPerf('handleGetOfficersDropdown [Officers data A:L]',startedAt,'count: '+list.length);
+  putToScriptCache(cacheKey,list,300);
+  if (roster && roster.byNormId) {
+    var names={}, cm=roster.colMap;
+    for(var ri=1;ri<roster.displayData.length;ri++){var rr=roster.displayData[ri], rid=normalizeEmpId(rr[cm.empCol]), rn=String(rr[cm.nameCol]||'').trim();if(rid&&rn&&!names[rid])names[rid]=rn;}
+    _inMemoryOfficerMap=names;putToScriptCache('cne_officer_name_map',names,300);
+  }
+  logPerf('handleGetOfficersDropdown [Officers data A:L]',startedAt,'count: '+list.length);
   return {success:true,data:list};
 }
 
@@ -2179,6 +2207,11 @@ function getOfficerNameMap() {
 
   var map = {};
   try {
+    if (_executionRosterData && _executionRosterData.displayData) {
+      var rd=_executionRosterData, cm=rd.colMap;
+      for(var ri=1;ri<rd.displayData.length;ri++){var rr=rd.displayData[ri], rid=normalizeEmpId(rr[cm.empCol]), rn=String(rr[cm.nameCol]||'').trim();if(rid&&rn&&!map[rid])map[rid]=rn;}
+      _inMemoryOfficerMap=map;putToScriptCache(cacheKey,map,300);return map;
+    }
     var meta = getOfficerHeaderMeta_();
     var sheet = meta.sheet;
     var lastRow = sheet.getLastRow();
@@ -2199,7 +2232,7 @@ function getOfficerNameMap() {
         if (id && name && !map[id]) map[id] = name;
       }
     }
-    putToScriptCache(cacheKey, map, 60);
+    putToScriptCache(cacheKey, map, 300);
     _inMemoryOfficerMap = map;
     logPerf('getOfficerNameMap [ID+Name columns only]', startedAt, 'count: ' + Object.keys(map).length);
   } catch (e) {
@@ -3410,8 +3443,9 @@ function handleGetWardStaffCounts(params, session) {
   if (!session || (session.role !== 'ADMIN' && session.role !== 'AREA_INCHARGE')) {
     return { success: false, errorCode: 'FORBIDDEN', message: 'Only CNE schedulers may access allotted staff counts.' };
   }
-  var names = getAreaStatusMap_(true);
-  var counts = getCneStaffCountMap_(true);
+  var fresh=Boolean(params&&params.forceFresh);
+  var names = getAreaStatusMap_(fresh);
+  var counts = getCneStaffCountMap_(fresh);
   if (counts.__staff_master_unavailable__) return {success: false, errorCode: 'WARD_STAFF_MASTER_UNAVAILABLE', message: 'CNE staff count master is currently unavailable.'};
   var result = {};
   Object.keys(names).forEach(function(name) {
@@ -5008,7 +5042,18 @@ function handleGetCNEScheduleById(params, session) {
  * Prefix describes the type at CREATION; current Type of CNE is authoritative thereafter.
  * Caller MUST hold ScriptLock; reservedIds handles not-yet-written batch siblings.
  */
-function generateUniqueCneId_(cneType, reservedIds) {
+function cneBatchExistingIds55_(ss,batchSize) {
+  if(batchSize<4)return null;
+  var sheets=['CNE_Schedule','Deleted_Archive'].map(function(name){return ss.getSheetByName(name);});
+  if(sheets.some(function(sh){return sh&&sh.getLastRow()>50001;}))return null;
+  var ids=Object.create(null);
+  sheets.forEach(function(sh){if(!sh||sh.getLastRow()<1)return;
+    var cols=getHeaderMap(sh),col=cneRequireMappedColumn_(cols,'CNE_ID','CNE ID register');
+    if(sh.getLastRow()>1)sh.getRange(2,col+1,sh.getLastRow()-1,1).getValues().forEach(function(row){var id=String(row[0]||'').trim().toUpperCase();if(id)ids[id]=true;});
+  });
+  return ids;
+}
+function generateUniqueCneId_(cneType, reservedIds, existingIds) {
   var type = normalizeCNEType(cneType);
   var prefix = type ? CNE_TYPE_CONFIG[type].prefix : null;
   if (!prefix) throw new Error('INVALID_CNE_TYPE');
@@ -5024,7 +5069,7 @@ function generateUniqueCneId_(cneType, reservedIds) {
       code += alphabet.charAt(parseInt(pair, 16) % alphabet.length);
     }
     var candidate = 'CNE-' + prefix + '-' + code;
-    if (!reserved[candidate] && !isCneIdInUse_(candidate)) {
+    if (!reserved[candidate] && !(existingIds ? existingIds[candidate] : isCneIdInUse_(candidate))) {
       reserved[candidate] = true;
       return candidate;
     }
@@ -5422,6 +5467,7 @@ function handleUpdateCNE(params, session) {
     return { success: false, errorCode: 'UNAUTHORIZED', message: 'Unauthorized session.' };
   }
 
+  var zip55Stage=Date.now();
   var cneId = String(params.cneId || '').trim();
   if (!cneId) return { success: false, message: 'CNE ID is required.' };
 
@@ -5512,6 +5558,7 @@ function handleUpdateCNE(params, session) {
     }
   }
 
+  logPerf("Update CNE [input validation]",zip55Stage);zip55Stage=Date.now();
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
@@ -5520,11 +5567,13 @@ function handleUpdateCNE(params, session) {
   }
 
   try {
+    logPerf("Update CNE [lock wait]",zip55Stage);zip55Stage=Date.now();
     var freshUpdateSession = refreshMutationSession(session);
     if (!freshUpdateSession.success) return freshUpdateSession;
     session = freshUpdateSession.session;
     _executionRosterData = null;
     _inMemoryOfficerMap = null;
+    _executionOfficerById = {};
 
     // Re-read the authoritative CNE while holding the lock. The record may have
     // been finalized, canceled, or administratively changed after the initial
@@ -5637,6 +5686,7 @@ function handleUpdateCNE(params, session) {
       }
     }
 
+    logPerf("Update CNE [live validation and coverage]",zip55Stage);zip55Stage=Date.now();
     var editLayout = cneRequireMutationHeaders_(sheet,'CNE_Schedule');
     var headerRow = editLayout.headerRow;
     var colMap = getHeaderMap(sheet, headerRow);
@@ -5822,6 +5872,7 @@ function handleUpdateCNE(params, session) {
           setColVal('adminremarks', 15, sanitizeCellInput(params.adminRemarks || params.remarks || ''));
         }
 
+        logPerf("Update CNE [record validation and assembly]",zip55Stage);zip55Stage=Date.now();
         var changedFields = [];
         if (rowDirty) {
           for (var changedIndex = 0; changedIndex < updatedRow.length; changedIndex++) {
@@ -5833,10 +5884,12 @@ function handleUpdateCNE(params, session) {
           if (changedFields.length) sheet.getRange(rowNum, 1, 1, updatedRow.length).setValues([updatedRow]);
         }
 
+        logPerf("Update CNE [write]",zip55Stage);zip55Stage=Date.now();
         logAuditAction(liveUpdateStatus === 'Completed' ? 'ADMIN_CORRECT_COMPLETED_CNE' : 'UPDATE_CNE',
           session.employeeId, 'Updated CNE ID: ' + cneId + '; changed fields: ' + (changedFields.join(', ') || 'none') +
           '; CNE Type: ' + currentCneType + ' -> ' + liveTargetType + '; Area: ' + liveUpdateRecord.area + ' -> ' + (params.area !== undefined ? params.area : liveUpdateRecord.area) +
           '; lifecycle status preserved: ' + liveUpdateStatus, 'SUCCESS');
+        logPerf("Update CNE [audit]",zip55Stage);zip55Stage=Date.now();
         var editReceipt=editedCoverage ? { participatingWards: editedCoverage.wards, ...(editedCoverage.metadataOnly ? {} : { coverageAreasSnapshot: editedCoverage.coverageAreasSnapshot, totalAllottedStaff: editedCoverage.totalAllottedStaff }) } : null;
         if(params.returnRecord===true){
           try{
@@ -5844,6 +5897,7 @@ function handleUpdateCNE(params, session) {
             if(updatedProjection.success&&updatedProjection.data.length===1)editReceipt=Object.assign({},editReceipt||{},{record:updatedProjection.data[0]});
           }catch(ignoreEditReview){}
         }
+        logPerf("Update CNE [projection]",zip55Stage);
         return { success: true, message: 'CNE record updated successfully.', data: editReceipt };
       }
     }
@@ -6035,7 +6089,7 @@ function wardLevelSubmissionDigest_(validatedList) {
 }
 
 /** Read all matching rows, fail closed on partial/ambiguous receipts. */
-function readWardLevelSubmissionReceipt_(sheet, submissionId, employeeId, expectedDigest) {
+function readWardLevelSubmissionReceipt_(sheet, submissionId, employeeId, expectedDigest, verifiedRows) {
   var cols = getHeaderMap(sheet);
   var needed = ['wardlevelsubmissionid', 'wardlevelsubmissiondigest', 'wardlevelsubmissioncount', 'cneid', 'createdby'];
   if (needed.some(function(k) { return cols[k] === undefined; })) {
@@ -6046,8 +6100,15 @@ function readWardLevelSubmissionReceipt_(sheet, submissionId, employeeId, expect
   var ids = [];
   var expectedCount = -1;
   var actualDigest = '';
-  for (var h = 0; h < hits.length; h++) {
-    var values = sheet.getRange(hits[h], 1, 1, sheet.getLastColumn()).getValues()[0];
+  hits.sort(function(a,b){return a-b;});
+  var receiptRows=[];
+  for(var at=0;at<hits.length;){var first=hits[at],last=first;at++;
+    while(at<hits.length&&hits[at]===last+1&&last-first<49){last=hits[at++];}
+    var block=sheet.getRange(first,1,last-first+1,sheet.getLastColumn()).getValues();
+    for(var bi=0;bi<block.length;bi++)receiptRows.push({row:first+bi,values:block[bi]});
+  }
+  for (var h = 0; h < receiptRows.length; h++) {
+    var values = receiptRows[h].values;
     var owner = normalizeEmpId(values[cols.createdby]);
     // Never allow one staff member to query or reuse another's submission ID.
     if (owner !== normalizeEmpId(employeeId)) {
@@ -6074,6 +6135,7 @@ function readWardLevelSubmissionReceipt_(sheet, submissionId, employeeId, expect
   if (ids.length !== expectedCount) {
     return { success: false, errorCode: 'SUBMISSION_COMMIT_UNCERTAIN', message: 'Only part of the original scheduling batch could be verified. No additional CNE records were created.' };
   }
+  if(verifiedRows)receiptRows.forEach(function(item){verifiedRows.push(item);});
   return {
     success: true,
     status: 'COMMITTED',
@@ -6137,6 +6199,7 @@ function handleAddWardLevelSchedule(params, session) {
     return { success: false, errorCode: 'FORBIDDEN', message: 'Only an Administrator or designated Area Incharge can schedule Ward-Level CNEs.' };
   }
 
+  var zip55Stage=Date.now();
   var todayStr = getIndiaTodayString();
   var validatedList = [];
 
@@ -6211,12 +6274,7 @@ function handleAddWardLevelSchedule(params, session) {
         if (!rpid || rpid.toLowerCase().indexOf('ext:') === 0) continue;
         if (!cleanRpMap[rpid]) {
           cleanRpMap[rpid] = true;
-          var officerCheck = findOfficerById(rpid);
-          if (!officerCheck) {
-            invalidRpIds.push(rpid);
-          } else {
-            rpClean.push(rpid);
-          }
+          rpClean.push(rpid); // Validate once, against authoritative roster under lock.
         }
       }
     }
@@ -6252,7 +6310,9 @@ function handleAddWardLevelSchedule(params, session) {
 
   // Snapshot the staff-count master before entering ScriptLock to avoid holding the
   // global mutation lock during the external staffing-sheet read.
+  logPerf("Ward publish [input validation]",zip55Stage);zip55Stage=Date.now();
   var schedulingStaffMap = getCneStaffCountMap_(true);
+  logPerf("Ward publish [staffing master]",zip55Stage);zip55Stage=Date.now();
 
   var lock = LockService.getScriptLock();
   try {
@@ -6262,6 +6322,7 @@ function handleAddWardLevelSchedule(params, session) {
   }
 
   try {
+    logPerf("Ward publish [lock wait]",zip55Stage);zip55Stage=Date.now();
     var freshWardLevelSession = refreshMutationSession(session);
     if (!freshWardLevelSession.success) return freshWardLevelSession;
     session = freshWardLevelSession.session;
@@ -6272,6 +6333,8 @@ function handleAddWardLevelSchedule(params, session) {
     }
     _executionRosterData = null;
     _inMemoryOfficerMap = null;
+    _executionOfficerById = {};
+    prepareMutationOfficerBatch55_(validatedList.reduce(function(ids,item){return ids.concat(item.rpClean);},[]));
     var liveAreaStatusMap = getAreaStatusMap_(true);
     var liveTeachingModeStatusMap = getTeachingModeStatusMap_(true);
     for (var liveIdx = 0; liveIdx < validatedList.length; liveIdx++) {
@@ -6301,6 +6364,7 @@ function handleAddWardLevelSchedule(params, session) {
       }
     }
 
+    logPerf("Ward publish [live validation]",zip55Stage);zip55Stage=Date.now();
     var sheet = getOrCreateSheet('CNE_Schedule');
     cneRequireMutationHeaders_(sheet,'CNE_Schedule');
 
@@ -6310,6 +6374,7 @@ function handleAddWardLevelSchedule(params, session) {
     if (!previousReceipt.success) return previousReceipt;
     if (previousReceipt.status === 'COMMITTED') return previousReceipt;
 
+    logPerf("Ward publish [receipt lookup]",zip55Stage);zip55Stage=Date.now();
     var colMap = getHeaderMap(sheet);
     var createdIds = [];
     var allRows = [];
@@ -6329,9 +6394,10 @@ function handleAddWardLevelSchedule(params, session) {
     }
 
     var reservedBatchCneIds = {};
+    var existingBatchIds=cneBatchExistingIds55_(getSpreadsheet('CNE'),validatedList.length);
     for (var j = 0; j < validatedList.length; j++) {
       var item = validatedList[j];
-      var cneId = generateUniqueCneId_('WARD_LEVEL', reservedBatchCneIds);
+      var cneId = generateUniqueCneId_('WARD_LEVEL', reservedBatchCneIds,existingBatchIds);
 
       var rowData = [];
       for (var col = 0; col < targetCols; col++) rowData.push('');
@@ -6380,6 +6446,8 @@ function handleAddWardLevelSchedule(params, session) {
       createdIds.push(cneId);
     }
 
+    logPerf("Ward publish [ID allocation and row build]",zip55Stage);zip55Stage=Date.now();
+    var verifiedRows=[];
     if (allRows.length > 0) {
       var numColumns = targetCols;
       for (var r = 0; r < allRows.length; r++) {
@@ -6409,13 +6477,14 @@ function handleAddWardLevelSchedule(params, session) {
       try {
         sheet.getRange(startRow, 1, numRows, numColumns).setValues(allRows);
         SpreadsheetApp.flush();
+        logPerf("Ward publish [write and flush]",zip55Stage);zip55Stage=Date.now();
       } catch (writeErr) {
         // A thrown write/flush is NOT proof that no rows were committed.
         return { success: false, errorCode: 'SUBMISSION_COMMIT_UNCERTAIN', message: 'Scheduling may have been saved but confirmation failed. Check this submission before retrying.' };
       }
       var confirmed;
       try {
-        confirmed = readWardLevelSubmissionReceipt_(sheet, submissionId, session.employeeId, requestDigest);
+        confirmed = readWardLevelSubmissionReceipt_(sheet, submissionId, session.employeeId, requestDigest,verifiedRows);
       } catch (readErr) {
         return { success: false, errorCode: 'SUBMISSION_COMMIT_UNCERTAIN', message: 'Scheduling was sent to the sheet, but its receipt could not be verified. Check status before retrying.' };
       }
@@ -6424,12 +6493,27 @@ function handleAddWardLevelSchedule(params, session) {
       }
     }
 
+    logPerf("Ward publish [receipt confirmation]",zip55Stage);zip55Stage=Date.now();
     logAuditAction('ADD_WARD_LEVEL_SCHEDULE', session.employeeId, 'Submission ' + submissionId + ' scheduled ' + createdIds.length + ' ward-level CNE(s): ' + createdIds.join(', '), 'SUCCESS');
 
+    logPerf("Ward publish [audit]",zip55Stage);zip55Stage=Date.now();
+    // Reuse verified raw receipt rows, retrieve duration display in one contiguous block.
+    // Only return a complete projection for a fresh, fully verified contiguous commit.
+    var createdRecords=null;
+    try {
+      if(params.returnRecords===true&&verifiedRows.length===createdIds.length&&verifiedRows.every(function(item,i){return item.row===verifiedRows[0].row+i&&String(item.values[colMap.cneid])===createdIds[i];})){
+        var dcol=colMap.duration, displays=sheet.getRange(verifiedRows[0].row,dcol+1,verifiedRows.length,1).getDisplayValues();
+        var header=[]; // colMap already obtained from live Schedule headers.
+        var snap={sheet:sheet,colMap:colMap,data:[header].concat(verifiedRows.map(function(item){return item.values;})),displayValues:[header].concat(displays.map(function(d){var row=[];row[dcol]=d[0];return row;}))};
+        var projection=handleGetCNERecords({},session,snap,[]);
+        if(projection.success&&projection.data.length===createdIds.length)createdRecords=projection.data;
+      }
+    }catch(ignoreProjection){}
+    logPerf("Ward publish [record projection]",zip55Stage);
     return {
       success: true,
       message: 'Scheduled ' + createdIds.length + ' Ward-Level CNE session(s) successfully.',
-      data: { createdIds: createdIds, createdClasses: createdIds, count: createdIds.length, status: 'COMMITTED', recovered: false }
+      data: { createdIds: createdIds, createdClasses: createdIds, count: createdIds.length, status: 'COMMITTED', recovered: false, createdRecords:createdRecords }
     };
   } finally {
     lock.releaseLock();
@@ -8901,7 +8985,7 @@ function handleSetupAndVerifyCNESheets(params, session) {
  * ============================================================================
  */
 
-function getCNEScheduleRecord(cneId) {
+function getCNEScheduleRecord(cneId, rawSnapshot) {
   if (!cneId) return null;
   var ss = getSpreadsheet('CNE');
   var sheet = ss.getSheetByName('CNE_Schedule');
@@ -8917,6 +9001,7 @@ function getCNEScheduleRecord(cneId) {
   if (rowIndex < 2) return null;
 
   var row = sheet.getRange(rowIndex, 1, 1, sheet.getLastColumn()).getValues()[0];
+  if(rawSnapshot){rawSnapshot.sheet=sheet;rawSnapshot.row=row;rawSnapshot.colMap=colMap;rawSnapshot.rowIndex=rowIndex;}
   var rawType = colMap['cnetype'] !== undefined ? row[colMap['cnetype']] : '';
   var rawStatus = colMap['status'] !== undefined ? row[colMap['status']] : '';
   var durVal = colMap['duration'] !== undefined ? row[colMap['duration']] : '';
@@ -12388,24 +12473,22 @@ function cneParticipantRows_(cneId, sheet) {
  * Existing attendance is never revoked by ordinary CNE editing.
  * Caller must hold the global ScriptLock.
  */
-function cneRecordConfirmedAttendanceBatch_(cneId, people, actor, sheet, returnRows) {
+function cneLockedParticipantSnapshot55_(sh,layout,cneId) {
+  var matches=findExactRowsInColumn_(sh,layout.positions[1],cneId,2), rows=[];
+  matches.sort(function(a,b){return a-b;});
+  for(var mi=0;mi<matches.length;){var st=matches[mi],last=st;mi++;
+    while(mi<matches.length&&matches[mi]===last+1&&last-st<249){last=matches[mi++];}
+    var block=cneReadHeaderRows_(sh,layout.names,st,last-st+1,layout);
+    for(var j=0;j<block.length;j++)if(String(block[j][1]||'').trim().toUpperCase()===String(cneId).trim().toUpperCase())rows.push({row:st+j,values:block[j]});
+  }
+  return rows;
+}
+function cneRecordConfirmedAttendanceBatch_(cneId, people, actor, sheet, returnRows, lockedSnapshot, lockedLayout) {
   if (!people || !people.length) return {inserted:0, updated:0};
   var sh=sheet || cneParticipantSheet_();
-  var layout=cneParticipantLayout_(sh);
-  var matches=findExactRowsInColumn_(sh,layout.positions[1],cneId,2);
-  var lookup={}, rosterRows=[];
-  // Read only matching CNE rows, grouping adjacent physical rows.
-  matches.sort(function(a,b){return a-b;});
-  for(var mi=0;mi<matches.length;) {
-    var st=matches[mi], last=st;mi++;
-    while(mi<matches.length && matches[mi]===last+1){last=matches[mi];mi++;}
-    var existing=cneReadHeaderRows_(sh,layout.names,st,last-st+1,layout);
-    for(var j=0;j<existing.length;j++) {
-      rosterRows.push({row:st+j,values:existing[j]});
-      var key=cneParticipantIdentity_(existing[j][4],existing[j][2],existing[j][3]);
-      if(key&&!lookup[key])lookup[key]={row:st+j,values:existing[j]};
-    }
-  }
+  var layout=lockedLayout||cneParticipantLayout_(sh);
+  var rosterRows=lockedSnapshot || cneLockedParticipantSnapshot55_(sh,layout,cneId), lookup={};
+  rosterRows.forEach(function(item){var key=cneParticipantIdentity_(item.values[4],item.values[2],item.values[3]);if(key&&!lookup[key])lookup[key]=item;});
   var updates=[], inserts=[], now=new Date().toISOString(), seen={};
   people.forEach(function(person){
     var t=person.type==='EXTERNAL'?'EXTERNAL':'INTERNAL';
@@ -14156,16 +14239,17 @@ function checkCNEParticipantMutationAuthorized_(session, record, reason) {
  * remaining attendance register; never recreate a deleted participant record.
  * Caller holds ScriptLock and has already validated Admin correction permission.
  */
-function cneRefreshCompletedAttendanceTotals_(cneId, record) {
+function cneRefreshCompletedAttendanceTotals_(cneId, record, confirmedRows, rawSnapshot) {
   if (normalizeCNEStatus(record.status)!=='Completed')return;
   if (normalizeCNEType(record.cneType)!=='WARD_LEVEL')return;
   var sheet=getSpreadsheet('CNE').getSheetByName('CNE_Schedule');
   var names=['Internal_Attendance_Count','Attendance_Percentage','Post_Test_Outcome_Percentage'];
   var layout=cneHeaderLayout_(sheet,names);
-  var row=sheet.getRange(record.rowIndex,1,1,sheet.getLastColumn()).getValues()[0];
-  var headers=getHeaderMap(sheet), allottedCol=headers['totalallottedstaff'];
+  var reuse=rawSnapshot&&rawSnapshot.sheet===sheet&&rawSnapshot.rowIndex===record.rowIndex&&Array.isArray(rawSnapshot.row);
+  var row=reuse?rawSnapshot.row.slice():sheet.getRange(record.rowIndex,1,1,sheet.getLastColumn()).getValues()[0];
+  var headers=reuse?rawSnapshot.colMap:getHeaderMap(sheet), allottedCol=headers['totalallottedstaff'];
   if(allottedCol===undefined)throw new Error('Missing Total_Allotted_Staff');
-  var roster=cneParticipantRows_(cneId),unique={},scored={};
+  var roster=confirmedRows||cneParticipantRows_(cneId),unique={},scored={};
   roster.forEach(function(pr){
     if(!cneParticipantHasConfirmedAttendance_(pr))return;
     var identity=cneParticipantIdentity_(pr[4],pr[2],pr[3]);
@@ -14183,31 +14267,50 @@ function cneRefreshCompletedAttendanceTotals_(cneId, record) {
   var values=[internalCount,attendancePct,avg];
   for(var i=0;i<layout.positions.length;i++)row[layout.positions[i]]=values[i];
   sheet.getRange(record.rowIndex,1,1,row.length).setValues([row]);
+  if(reuse)rawSnapshot.row=row;
 }
 
 /** Permanently delete ONLY a manual or Admin-authorized retrospective, non-assessed participant row. Never keep
  * a per-person deleted roster or allow removing Post-Test evidence.
  */
+function cneAttendanceRecord55_(cneId,record,session,rows,rawSnapshot) {
+  try {if(!rawSnapshot||!rawSnapshot.row)return null;
+    var dcol=rawSnapshot.colMap.duration,display=[];
+    display[dcol]=rawSnapshot.sheet.getRange(record.rowIndex,dcol+1,1,1).getDisplayValues()[0][0];
+    var snap={sheet:rawSnapshot.sheet,colMap:rawSnapshot.colMap,data:[[],rawSnapshot.row],displayValues:[[],display]};
+    var projected=handleGetCNERecords({},session,snap,rows);
+    return projected.success&&projected.data.length===1&&projected.data[0].cneId===cneId?projected.data[0]:null;
+  }catch(ignore){return null;}
+}
+function cneAttendanceProgressCounts55_(cneId,record,rows) {
+  var identities=Object.create(null);
+  rows.forEach(function(row){if(!cneParticipantHasConfirmedAttendance_(row))return;var key=cneParticipantIdentity_(row[4],row[2],row[3]);if(!key||key==='N:')return;if(!identities[key])identities[key]={completed:false};if(cnePostTestCompleted_(row))identities[key].completed=true;});
+  var keys=Object.keys(identities);
+  return {cneId:cneId,lifecycleStatus:normalizeCNEStatus(record.status),participantsCount:keys.length,postTestCompletedCount:keys.filter(function(key){return identities[key].completed;}).length};
+}
 function handleRemoveManualParticipant(params, session) {
   params=params||{};
   var cneId=String(params.cneId||'').trim();
   var participantId=String(params.participantId||'').trim();
   var reason=sanitizeCellInput(String(params.reason||'')).trim();
   if(!cneId || !participantId) return {success:false,errorCode:'INVALID_REQUEST',message:'CNE and participant ID are required.'};
+  var zip55Stage=Date.now();
   var lock=LockService.getScriptLock();
   try {lock.waitLock(15000);}catch(e){return {success:false,errorCode:'SERVER_BUSY',message:'Please try again.'};}
   try {
+    logPerf("Attendance remove [lock wait]",zip55Stage);zip55Stage=Date.now();
     var refreshed=refreshMutationSession(session);
     if(!refreshed.success)return refreshed;
     session=refreshed.session;
-    var record=getCNEScheduleRecord(cneId);
+    var rawSnapshot={};var record=getCNEScheduleRecord(cneId,rawSnapshot);
     var auth=checkCNEParticipantMutationAuthorized_(session,record,reason);
     if(auth)return auth;
     var sheet=cneParticipantSheet_(),layout=cneParticipantLayout_(sheet);
-    var matches=findExactRowsInColumn_(sheet,layout.positions[1],cneId,2);
+    logPerf("Attendance remove [live validation]",zip55Stage);zip55Stage=Date.now();
+    var matches=cneLockedParticipantSnapshot55_(sheet,layout,cneId);
     var targetRow=0,target=null,roster=[],targetMatches=0;
-    matches.forEach(function(rowNum){
-      var row=cneReadHeaderRows_(sheet,layout.names,rowNum,1,layout)[0];
+    matches.forEach(function(item){
+      var rowNum=item.row,row=item.values;
       if(String(row[1]||'').trim().toUpperCase()!==cneId.toUpperCase())return;
       roster.push(row);
       if(String(row[0]||'').trim()===participantId){targetRow=rowNum;target=row;targetMatches++;}
@@ -14239,16 +14342,21 @@ function handleRemoveManualParticipant(params, session) {
     if(normalizeCNEStatus(record.status)==='Completed'&&normalizeCNEType(record.cneType)==='WARD_LEVEL')
       cneHeaderLayout_(getSpreadsheet('CNE').getSheetByName('CNE_Schedule'),
         ['Total_Allotted_Staff','Internal_Attendance_Count','Attendance_Percentage','Post_Test_Outcome_Percentage']);
+    logPerf("Attendance remove [roster and evidence]",zip55Stage);zip55Stage=Date.now();
     sheet.deleteRow(targetRow);
-    if(normalizeCNEStatus(record.status)==='Completed') cneRefreshCompletedAttendanceTotals_(cneId,record);
+    var remaining=roster.filter(function(row){return row!==target;});
+    if(normalizeCNEStatus(record.status)==='Completed') cneRefreshCompletedAttendanceTotals_(cneId,record,remaining,rawSnapshot);
+    logPerf("Attendance remove [write and totals]",zip55Stage);zip55Stage=Date.now();
     // Audit action only; do not preserve removed participant identity/details.
     logAuditAction('REMOVE_MANUAL_PARTICIPANT',session.employeeId,'Manual attendance corrected for CNE '+cneId+
       (reason?' | Reason: '+reason:''),'SUCCESS');
-    return {success:true,message:'Manual participant permanently removed.',data:{cneId:cneId,participantSummary:cneParticipantReview_(cneId,record,roster.filter(function(row){return row!==target;})).data}};
+    logPerf("Attendance remove [audit]",zip55Stage);
+    return {success:true,message:'Manual participant permanently removed.',data:{cneId:cneId,participantSummary:cneParticipantReview_(cneId,record,remaining).data,record:params.returnRecord===true?cneAttendanceRecord55_(cneId,record,session,remaining,rawSnapshot):null,progressCounts:cneAttendanceProgressCounts55_(cneId,record,remaining)}};
   } finally {lock.releaseLock();}
 }
 
 function handleAddManualParticipants(params, session) {
+  var zip55Stage=Date.now();
   var cneId = sanitizeCellInput(params.cneId);
   if (!cneId) return { success: false, message: 'CNE ID is required.' };
   
@@ -14278,6 +14386,7 @@ function handleAddManualParticipants(params, session) {
     return { success: false, message: 'Employee ID or Participant Name is required.' };
   }
 
+  prepareMutationOfficerBatch55_(submittedList.filter(function(item){return item&&typeof item==='object'&&!item.email&&!item.externalEmail&&!isExternalParticipantId(normalizeEmpId(item.employeeId));}).map(function(item){return item.employeeId;}));
   var validatedList = [];
   var seenBatchEmpIds = {};
   var seenBatchNames = {};
@@ -14355,6 +14464,7 @@ function handleAddManualParticipants(params, session) {
     });
   }
 
+  logPerf("Attendance add [input and employee validation]",zip55Stage);zip55Stage=Date.now();
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
@@ -14363,13 +14473,14 @@ function handleAddManualParticipants(params, session) {
   }
 
   try {
+    logPerf("Attendance add [lock wait]",zip55Stage);zip55Stage=Date.now();
     var freshParticipantSession = refreshMutationSession(session);
     if (!freshParticipantSession.success) return freshParticipantSession;
     session = freshParticipantSession.session;
 
     // Re-read lifecycle state while holding the lock so finalization/cancellation
     // cannot race a manual attendance write.
-    var liveParticipantRecord = getCNEScheduleRecord(cneId);
+    var rawSnapshot={};var liveParticipantRecord = getCNEScheduleRecord(cneId,rawSnapshot);
     if (!liveParticipantRecord) {
       return { success: false, errorCode: 'CNE_NOT_FOUND', message: 'CNE record not found.' };
     }
@@ -14380,9 +14491,12 @@ function handleAddManualParticipants(params, session) {
     var liveParticipantAuthErr = checkCNEParticipantMutationAuthorized_(session, liveParticipantRecord, correctionReason);
     if (liveParticipantAuthErr) return liveParticipantAuthErr;
 
+    logPerf("Attendance add [live validation]",zip55Stage);zip55Stage=Date.now();
+    var participantSheet=cneParticipantSheet_(),participantLayout=cneParticipantLayout_(participantSheet);
+    var lockedRows=cneLockedParticipantSnapshot55_(participantSheet,participantLayout,cneId);
     var existingEmpIds = {}, existingNames = {};
     // One CNE-scoped register read of confirmed attendance.
-    cneParticipantRows_(cneId).forEach(function(pr) {
+    lockedRows.forEach(function(item) {var pr=item.values;
       if(!cneParticipantHasConfirmedAttendance_(pr))return;
       var id=normalizeEmpId(pr[2]);
       var nm=String(pr[3]||'').trim().toLowerCase();
@@ -14420,9 +14534,11 @@ function handleAddManualParticipants(params, session) {
         type:item.empId && !isExternalParticipantId(item.empId)?'INTERNAL':'EXTERNAL',
         designation:item.designation,status:'ATTENDED',source:'MANUAL'};
     });
-    var saved=cneRecordConfirmedAttendanceBatch_(cneId,incoming,session.employeeId,undefined,true);
+    logPerf("Attendance add [roster and duplicates]",zip55Stage);zip55Stage=Date.now();
+    var saved=cneRecordConfirmedAttendanceBatch_(cneId,incoming,session.employeeId,participantSheet,true,lockedRows,participantLayout);
     if(normalizeCNEStatus(liveParticipantRecord.status)==='Completed')
-      cneRefreshCompletedAttendanceTotals_(cneId,liveParticipantRecord);
+      cneRefreshCompletedAttendanceTotals_(cneId,liveParticipantRecord,saved.rows,rawSnapshot);
+    logPerf("Attendance add [write and totals]",zip55Stage);zip55Stage=Date.now();
     var auditEntries=validatedList.map(function(item){return {
       action:'ADD_MANUAL_PARTICIPANT',employeeId:session.employeeId,
       details:'Recorded manual attendee for CNE: '+cneId+(correctionReason?' | Correction reason: '+correctionReason:''),status:'SUCCESS'
@@ -14430,13 +14546,14 @@ function handleAddManualParticipants(params, session) {
     var allRows=validatedList;
 
     logAuditActionsBatch(auditEntries);
+    logPerf("Attendance add [audit]",zip55Stage);
 
     return {
       success: true,
       message: allRows.length === 1 ? 'Participant added successfully.' : 'Successfully recorded ' + allRows.length + ' participants.',
       count: allRows.length,
       addedCount: allRows.length,
-      data: {count:allRows.length,addedCount:allRows.length,participantSummary:saved&&Array.isArray(saved.rows)?cneParticipantReview_(cneId,liveParticipantRecord,saved.rows).data:null}
+      data: {count:allRows.length,addedCount:allRows.length,participantSummary:saved&&Array.isArray(saved.rows)?cneParticipantReview_(cneId,liveParticipantRecord,saved.rows).data:null,record:params.returnRecord===true&&saved&&Array.isArray(saved.rows)?cneAttendanceRecord55_(cneId,liveParticipantRecord,session,saved.rows,rawSnapshot):null,progressCounts:saved&&Array.isArray(saved.rows)?cneAttendanceProgressCounts55_(cneId,liveParticipantRecord,saved.rows):null}
     };
   } finally {
     lock.releaseLock();
