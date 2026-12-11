@@ -20,12 +20,12 @@ function withoutDiagnostics(name,body){
 const routes=[];function cases(n){if(ts.isCaseClause(n)&&ts.isStringLiteral(n.expression))routes.push(n.expression.text);ts.forEachChild(n,cases);}cases(router);
 const files=walk(path.join(root,'src')).filter(p=>/\.tsx?$/.test(p)&&!p.endsWith('googleAppsScript.ts'));
 const casesToRun=[
- ['ZIP56: unchanged backend functions retain exact ZIP55B bodies; changed set is bounded and retired functions absent',()=>{
-   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,502);
+ ['ZIP57: unchanged backend functions retain exact ZIP56 bodies; changed set is bounded and retired functions absent',()=>{
+   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,504);
    const digest=sha(JSON.stringify([...functions].filter(([n])=>n!=='handleRequest').map(([n,s])=>[n,sha(withoutDiagnostics(n,s))]).sort()));
-   assert.equal(digest,'9d47bbd92f9abf57553ba16a1d4845e2f7ead8b2a298c13acbbc573452400b91');
-   const allowed=new Set(["handleGetOfficersDropdown","getOfficerNameMap","handleGetWardStaffCounts","handleCreateCNE","handleAddWardLevelSchedule","handleGetProgramImpact","cneQuestionReadiness56_","handleGetCNEActivityProgress","handleCommitAiQuota","handleImportCNEReferenceQuestion","cneQuestionRowsByCne_","isCNEQuestionsLocked","handleSaveCNEQuestions","handleFinalizeCNE"]);
-   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,488);assert.equal(sha(JSON.stringify(preserved)),'b5a944fcfcf7ebff5f697ea48e06b8fcd71692d57ec22a69e9ec569e3efb24dc');
+   assert.equal(digest,'94e369d2c6475bc0fec4bfa9773b05588548334ddd3d1b396d73c81a139e8c68');
+   const allowed=new Set(["handleGetOfficersDropdown","getOfficerNameMap","cnePerfAccumulate57_","generateUniqueCneId_","handleCreateCNE","cneLockedEditRow57_","handleUpdateCNE","handleAddWardLevelSchedule","handleGetNewsEvents","handleGetQuickLinks","handleGetCoordinatorDesk","handleUpdateCoordinatorDesk","handleGetHomeDashboard","handleUploadLearningResource","handleCommitAiQuota","handleImportCNEReferenceQuestion","handleSaveCNEQuestions","handleStartQuizScored","cneQuizFindActiveAttempt_"]);
+   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,485);assert.equal(sha(JSON.stringify(preserved)),'e66255d7ac8137eecfe951936c9ff3ff0b204d3cd129f5597c3804a28a77e7ee');
    assert(!read('Code.gs').includes('CLINICAL_PROCEDURAL_TAXONOMY'));assert(!read('Reports.gs').includes('CNE_ATTENDANCE_ANALYSIS_MAX_SELECT_'));
    assert(functions.has('cleanupCompletedCneAiJobs'));
  }],

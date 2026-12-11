@@ -795,7 +795,7 @@ function doPost(e) {
  * Main Request Router with Strict Server-Side Role Enforcement
  */
 var _cnePerf53Stages = null;
-var CNE_PERF53_TAGS_ = ["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]","Update CNE [input validation]","Update CNE [lock wait]","Update CNE [live validation and coverage]","Update CNE [record validation and assembly]","Update CNE [write]","Update CNE [audit]","Update CNE [projection]","Ward publish [input validation]","Ward publish [staffing master]","Ward publish [lock wait]","Ward publish [live validation]","Ward publish [receipt lookup]","Ward publish [ID allocation and row build]","Ward publish [write and flush]","Ward publish [receipt confirmation]","Ward publish [audit]","Ward publish [record projection]","Attendance remove [lock wait]","Attendance remove [live validation]","Attendance remove [roster and evidence]","Attendance remove [write and totals]","Attendance remove [audit]","Attendance add [input and employee validation]","Attendance add [lock wait]","Attendance add [live validation]","Attendance add [roster and duplicates]","Attendance add [write and totals]","Attendance add [audit]","handleGetHomeDashboard [impact]","handleGetHomeDashboard [today schedule]","handleGetHomeDashboard [CMS reads]","Ward publish [fresh session]","Ward publish [employee batch preparation]","Ward publish [fresh Area]","Ward publish [fresh Teaching Mode]","Ward publish [live employee and area authorization]","Create CNE [input validation]","Create CNE [staffing master]","Create CNE [lock wait]","Create CNE [live validation]","Create CNE [employee validation]","Create CNE [row preparation]","Create CNE [write and attendance]","Create CNE [audit]","Create CNE [receipt projection]","Finalize CNE [input validation]","Finalize CNE [lock wait]","Finalize CNE [live validation]","Finalize CNE [attendance and scores]","Finalize CNE [write and QR closure]","Finalize CNE [audit]","Finalize CNE [receipt projection]","Reference import [input validation]","Reference import [source lookup and validation]","Reference import [lock wait]","Reference import [live validation]","Reference import [question rows and duplicates]","Reference import [write confirmation]","Reference import [audit]","Ward counts [Area master]","Ward counts [staff master]","Program Impact [schedule snapshot]","Program Impact [participant projection]","Employee names [execution cache]","Employee names [server cache]","Employee names [cold projection]","Employee directory [server cache]","Employee directory [projection]"];
+var CNE_PERF53_TAGS_ = ["getCNEScheduleSnapshot [raw values]","getCNEScheduleSnapshot [duration display]","handleGetCNERecords [schedule snapshot]","handleGetCNERecords [officer name map]","handleGetCNERecords [participant projected read]","handleGetCNERecords [participant index]","handleGetCNERecords [authorized record assembly]","handleGetCNEAnalytics [schedule read]","handleGetCNEAnalytics [schedule aggregation]","handleGetCNEAnalytics [participant projected read]","handleGetCNEAnalytics [participant aggregation and output]","Quiz [dashboard summary]","Quiz [dashboard leaderboard]","Quiz [dashboard progress]","Quiz [dashboard insight]","Update CNE [input validation]","Update CNE [lock wait]","Update CNE [live validation and coverage]","Update CNE [record validation and assembly]","Update CNE [write]","Update CNE [audit]","Update CNE [projection]","Ward publish [input validation]","Ward publish [staffing master]","Ward publish [lock wait]","Ward publish [live validation]","Ward publish [receipt lookup]","Ward publish [ID allocation and row build]","Ward publish [write and flush]","Ward publish [receipt confirmation]","Ward publish [audit]","Ward publish [record projection]","Attendance remove [lock wait]","Attendance remove [live validation]","Attendance remove [roster and evidence]","Attendance remove [write and totals]","Attendance remove [audit]","Attendance add [input and employee validation]","Attendance add [lock wait]","Attendance add [live validation]","Attendance add [roster and duplicates]","Attendance add [write and totals]","Attendance add [audit]","handleGetHomeDashboard [impact]","handleGetHomeDashboard [today schedule]","handleGetHomeDashboard [CMS reads]","Ward publish [fresh session]","Ward publish [employee batch preparation]","Ward publish [fresh Area]","Ward publish [fresh Teaching Mode]","Ward publish [live employee and area authorization]","Create CNE [input validation]","Create CNE [staffing master]","Create CNE [lock wait]","Create CNE [live validation]","Create CNE [employee validation]","Create CNE [row preparation]","Create CNE [write and attendance]","Create CNE [audit]","Create CNE [receipt projection]","Finalize CNE [input validation]","Finalize CNE [lock wait]","Finalize CNE [live validation]","Finalize CNE [attendance and scores]","Finalize CNE [write and QR closure]","Finalize CNE [audit]","Finalize CNE [receipt projection]","Reference import [input validation]","Reference import [source lookup and validation]","Reference import [lock wait]","Reference import [live validation]","Reference import [question rows and duplicates]","Reference import [write confirmation]","Reference import [audit]","Ward counts [Area master]","Ward counts [staff master]","Program Impact [schedule snapshot]","Program Impact [participant projection]","Employee names [execution cache]","Employee names [server cache]","Employee names [cold projection]","Employee directory [server cache]","Employee directory [projection]","AI save [audit and review]","AI save [input and lock wait]","AI save [live validation]","AI save [persisted verification]","AI save [question preparation and write]","AI save [quota commit]","AI save [quota retrieval]","CNE ID [batch snapshot]","CNE ID [collision checks]","CNE ID [entropy]","Home CMS [coordinator]","Home CMS [news]","Home CMS [quick links]","Material upload [Drive creation]","Material upload [audit and review]","Material upload [file validation]","Material upload [input access]","Material upload [lock wait]","Material upload [metadata commit]","Material upload [preflight and identity]","Question save [audit]","Question save [input access]","Question save [live validation]","Question save [lock wait]","Question save [payload validation]","Question save [review]","Question save [row preparation]","Question save [write]","Update CNE [physical row]","Quiz [active attempt]","Quiz [active attempt employee search]","Quiz [active attempt layout]","Quiz [active attempt record lookup]","Quiz [start active check]","Quiz [start approved pool]","Quiz [start attempt write]","Quiz [start fresh session]","Quiz [start lock wait]","Quiz [start selection and eligibility]"];
 var _cnePerf52 = null; // request-local observed value-operation attempts
 function handleRequest(e, method) {
   _cnePerf52 = {reads:0,writes:0};
@@ -2177,7 +2177,7 @@ function handleGetOfficersDropdown(params, session) {
   if (roster && roster.byNormId) {
     var names={}, cm=roster.colMap;
     for(var ri=1;ri<roster.displayData.length;ri++){var rr=roster.displayData[ri], rid=normalizeEmpId(rr[cm.empCol]), rn=String(rr[cm.nameCol]||'').trim();if(rid&&rn&&!names[rid])names[rid]=rn;}
-    _inMemoryOfficerMap=names;putToScriptCache('cne_officer_name_map',names,300);
+    _inMemoryOfficerMap=names;putToScriptCache('cne_officer_name_map',names,900);
   }
   logPerf('handleGetOfficersDropdown [Officers data A:L]',startedAt,'count: '+list.length);
   logPerf('Employee directory [projection]',startedAt);
@@ -2206,7 +2206,7 @@ function getOfficerNameMap() {
     if (_executionRosterData && _executionRosterData.displayData) {
       var rd=_executionRosterData, cm=rd.colMap;
       for(var ri=1;ri<rd.displayData.length;ri++){var rr=rd.displayData[ri], rid=normalizeEmpId(rr[cm.empCol]), rn=String(rr[cm.nameCol]||'').trim();if(rid&&rn&&!map[rid])map[rid]=rn;}
-      _inMemoryOfficerMap=map;putToScriptCache(cacheKey,map,300);return map;
+      _inMemoryOfficerMap=map;putToScriptCache(cacheKey,map,900);return map;
     }
     var meta = getOfficerHeaderMeta_();
     var sheet = meta.sheet;
@@ -2228,7 +2228,7 @@ function getOfficerNameMap() {
         if (id && name && !map[id]) map[id] = name;
       }
     }
-    putToScriptCache(cacheKey, map, 300);
+    putToScriptCache(cacheKey, map, 900);
     _inMemoryOfficerMap = map;
     logPerf('getOfficerNameMap [ID+Name columns only]', startedAt, 'count: ' + Object.keys(map).length);
     logPerf('Employee names [cold projection]',startedAt);
@@ -5053,6 +5053,10 @@ function cneBatchExistingIds55_(ss,batchSize) {
   });
   return ids;
 }
+function cnePerfAccumulate57_(tag,started) {
+  var elapsed=Math.max(0,Date.now()-started);
+  if(typeof _cnePerf53Stages!=='undefined'&&_cnePerf53Stages&&CNE_PERF53_TAGS_.indexOf(tag)>=0)_cnePerf53Stages[tag]=(_cnePerf53Stages[tag]||0)+elapsed;
+}
 function generateUniqueCneId_(cneType, reservedIds, existingIds) {
   var type = normalizeCNEType(cneType);
   var prefix = type ? CNE_TYPE_CONFIG[type].prefix : null;
@@ -5060,6 +5064,7 @@ function generateUniqueCneId_(cneType, reservedIds, existingIds) {
   var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var reserved = reservedIds || {};
   for (var attempt = 0; attempt < 50; attempt++) {
+    var entropyStarted57=Date.now();
     var code = '';
     // Utilities.getUuid is provided by Google Apps Script. Entropy from two independent
     // UUIDs avoids reliance on Math.random and prevents timestamp/year leakage.
@@ -5069,7 +5074,11 @@ function generateUniqueCneId_(cneType, reservedIds, existingIds) {
       code += alphabet.charAt(parseInt(pair, 16) % alphabet.length);
     }
     var candidate = 'CNE-' + prefix + '-' + code;
-    if (!reserved[candidate] && !(existingIds ? existingIds[candidate] : isCneIdInUse_(candidate))) {
+    cnePerfAccumulate57_('CNE ID [entropy]',entropyStarted57);
+    var collisionStarted57=Date.now();
+    var available57=!reserved[candidate] && !(existingIds ? existingIds[candidate] : isCneIdInUse_(candidate));
+    cnePerfAccumulate57_('CNE ID [collision checks]',collisionStarted57);
+    if (available57) {
       reserved[candidate] = true;
       return candidate;
     }
@@ -5368,19 +5377,22 @@ function handleCreateCNE(params, session) {
         return { success: false, errorCode: 'OFFICER_DATA_CHANGED', message: 'Resource Person Employee ID is no longer present in Officers data: ' + rpClean[rpIdx] };
       }
     }
+    var retrospectiveNames57={};
     for (var staffIdx = 0; staffIdx < staffClean.length; staffIdx++) {
-      if (!findOfficerById(staffClean[staffIdx])) {
+      var validatedStaff57=findOfficerById(staffClean[staffIdx]);
+      if (!validatedStaff57) {
         return { success: false, errorCode: 'OFFICER_DATA_CHANGED', message: 'Participant Employee ID is no longer present in Officers data: ' + staffClean[staffIdx] };
       }
+      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]=String(validatedStaff57.name||'').trim();
     }
 
     logPerf("Create CNE [employee validation]",zip56Stage);zip56Stage=Date.now();
     var participantSheetForCreate=cneParticipantSheet_();
     var sheet = getOrCreateSheet('CNE_Schedule');
-    cneRequireMutationHeaders_(sheet,'CNE_Schedule');
+    var createLayout=cneRequireMutationHeaders_(sheet,'CNE_Schedule');
     var cneId = generateUniqueCneId_(cneType);
 
-    var colMap = getHeaderMap(sheet);
+    var colMap = getHeaderMap(sheet,createLayout.headerRow);
     var maxCol = sheet.getLastColumn();
     var rowData = [];
     for (var col = 0; col < maxCol; col++) rowData.push('');
@@ -5435,7 +5447,7 @@ function handleCreateCNE(params, session) {
     // Scheduling does not establish attendance. Only retrospective sessions
     // create confirmed participant rows at the time they are recorded.
     var retrospectiveAttendees=isUnscheduled ? cneBuildRetrospectiveAttendees_(
-      staffString,extStaffClean.join(', '),getOfficerNameMap()) : [];
+      staffString,extStaffClean.join(', '),retrospectiveNames57) : [];
     logPerf("Create CNE [row preparation]",zip56Stage);zip56Stage=Date.now();
     var createdRowNumber=params.returnRecord===true?sheet.getLastRow()+1:0, createdParticipants=[];
     sheet.appendRow(rowData);
@@ -5474,6 +5486,19 @@ function handleCreateCNE(params, session) {
 /**
  * 2. Secure CNE Activity Update with Concurrency Locking & Server-Side Roster Validation
  */
+// ZIP57: reuse only a physical row read under the same mutation lock.
+function cneLockedEditRow57_(sheet,layout,snapshot,rowNum,cneId) {
+  var map=buildHeaderMapFromRow_(layout.headerRow),idCol=cneRequireMappedColumn_(map,'CNE_ID','CNE_Schedule');
+  var norm=function(v){return String(v==null?'':v).trim().toUpperCase();};
+  var reusable=snapshot&&snapshot.sheet===sheet&&snapshot.rowIndex===rowNum&&Array.isArray(snapshot.row)&&snapshot.row.length===layout.width&&snapshot.colMap&&Object.keys(map).length===Object.keys(snapshot.colMap).length&&Object.keys(map).every(function(k){return map[k]===snapshot.colMap[k];})&&norm(snapshot.row[idCol])===norm(cneId);
+  if(reusable){
+    var currentId=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(rowNum,idCol+1,1,1).getValues())[0][0];
+    return norm(currentId)===norm(cneId)?snapshot.row.slice():null;
+  }
+  var row=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(rowNum,1,1,layout.width).getValues())[0];
+  return row&&norm(row[idCol])===norm(cneId)?row:null;
+}
+
 function handleUpdateCNE(params, session) {
   if (!session) {
     return { success: false, errorCode: 'UNAUTHORIZED', message: 'Unauthorized session.' };
@@ -5591,7 +5616,8 @@ function handleUpdateCNE(params, session) {
     // been finalized, canceled, or administratively changed after the initial
     // pre-lock validation above. Never write using stale authorization/lifecycle
     // state.
-    var liveUpdateRecord = getCNEScheduleRecord(cneId);
+    var lockedEditSnapshot={};
+    var liveUpdateRecord = getCNEScheduleRecord(cneId,lockedEditSnapshot);
     if (!liveUpdateRecord) {
       return { success: false, errorCode: 'CNE_NOT_FOUND', message: 'CNE record not found.' };
     }
@@ -5665,9 +5691,9 @@ function handleUpdateCNE(params, session) {
     }
 
     var ss = getSpreadsheet('CNE');
-    var sheet = ss.getSheetByName('CNE_Schedule');
+    var sheet = lockedEditSnapshot.sheet || ss.getSheetByName('CNE_Schedule');
     if (!sheet) return { success: false, message: 'CNE Schedule sheet not found.' };
-    if (params.participatingWards !== undefined) ensureParticipatingWardsHeader_(sheet);
+    // The complete strict layout below validates Participating_Wards too.
 
     var editedCoverage = null;
     if (params.participatingWards !== undefined) {
@@ -5706,7 +5732,11 @@ function handleUpdateCNE(params, session) {
     if (idCol === undefined) throw new Error('CNE Schedule is missing required CNE ID header. Run Verify Sheets.');
     var rowNum = liveUpdateRecord.rowIndex;
     if (!rowNum || rowNum < 2 || rowNum > sheet.getLastRow()) return {success:false,errorCode:'CNE_ROW_CHANGED',message:'CNE row changed. Refresh and retry.'};
-    var data = [headerRow, sheet.getRange(rowNum, 1, 1, headerRow.length).getValues()[0]];
+    var editRowStarted=Date.now();
+    var lockedRow=cneLockedEditRow57_(sheet,editLayout,lockedEditSnapshot,rowNum,cneId);
+    logPerf('Update CNE [physical row]',editRowStarted);
+    if(!lockedRow)return {success:false,errorCode:'CNE_ROW_CHANGED',message:'CNE row changed. Refresh and retry.'};
+    var data = [headerRow, lockedRow];
     for (var r = 1; r < data.length; r++) {
       if (String(data[r][idCol]).trim().toLowerCase() === cneId.toLowerCase()) {
         var updatedRow = data[r].slice();
@@ -5795,6 +5825,7 @@ function handleUpdateCNE(params, session) {
           rpClean = [];
           var invalidRpIds = [];
 
+          prepareMutationOfficerBatch55_(inputRp);
           for (var i = 0; i < inputRp.length; i++) {
             var rpid = normalizeEmpId(inputRp[i]);
             if (!rpid) continue;
@@ -6382,7 +6413,7 @@ function handleAddWardLevelSchedule(params, session) {
 
     logPerf("Ward publish [live employee and area authorization]",zip55Stage);zip55Stage=Date.now();
     var sheet = getOrCreateSheet('CNE_Schedule');
-    cneRequireMutationHeaders_(sheet,'CNE_Schedule');
+    var wardLayout=cneRequireMutationHeaders_(sheet,'CNE_Schedule');
 
     // Recover a successful previous write before allocating any new CNE IDs.
     var requestDigest = wardLevelSubmissionDigest_(validatedList);
@@ -6391,7 +6422,7 @@ function handleAddWardLevelSchedule(params, session) {
     if (previousReceipt.status === 'COMMITTED') return previousReceipt;
 
     logPerf("Ward publish [receipt lookup]",zip55Stage);zip55Stage=Date.now();
-    var colMap = getHeaderMap(sheet);
+    var colMap = getHeaderMap(sheet,wardLayout.headerRow);
     var createdIds = [];
     var allRows = [];
     var targetCols = sheet.getLastColumn();
@@ -6410,7 +6441,9 @@ function handleAddWardLevelSchedule(params, session) {
     }
 
     var reservedBatchCneIds = {};
+    var idsStarted57=Date.now();
     var existingBatchIds=cneBatchExistingIds55_(getSpreadsheet('CNE'),validatedList.length);
+    logPerf('CNE ID [batch snapshot]',idsStarted57);
     for (var j = 0; j < validatedList.length; j++) {
       var item = validatedList[j];
       var cneId = generateUniqueCneId_('WARD_LEVEL', reservedBatchCneIds,existingBatchIds);
@@ -7015,7 +7048,7 @@ function handleGetNewsEvents(params) {
     ];
   }
   
-  putPublicHomeCache_(HOME_CACHE_NEWS, list, 300);
+  putPublicHomeCache_(HOME_CACHE_NEWS, list, 900);
   return { success: true, data: list };
 }
 
@@ -7429,7 +7462,7 @@ function handleGetQuickLinks(params) {
   }
 
   var links = readQuickLinksFromSheet_(sheet);
-  putPublicHomeCache_(HOME_CACHE_QUICK_LINKS, links, 300);
+  putPublicHomeCache_(HOME_CACHE_QUICK_LINKS, links, 900);
   return { success: true, data: links };
 }
 
@@ -7658,7 +7691,7 @@ function handleGetCoordinatorDesk(params) {
 
   var coordinatorResponse = buildCoordinatorDeskResponse_(sheet);
   if (coordinatorResponse && coordinatorResponse.success) {
-    putPublicHomeCache_(HOME_CACHE_COORDINATOR, coordinatorResponse.data, 300);
+    putPublicHomeCache_(HOME_CACHE_COORDINATOR, coordinatorResponse.data, 900);
   }
   return coordinatorResponse;
 }
@@ -7753,7 +7786,7 @@ function handleUpdateCoordinatorDesk(params, session) {
     removeScriptCacheEntry_(HOME_CACHE_COORDINATOR);
     logAuditAction('UPDATE_COORDINATOR_DESK', session.employeeId, 'Updated Coordinator Desk info', 'SUCCESS');
     var response = buildCoordinatorDeskResponse_(sheet);
-    if (response && response.success) putPublicHomeCache_(HOME_CACHE_COORDINATOR, response.data, 300);
+    if (response && response.success) putPublicHomeCache_(HOME_CACHE_COORDINATOR, response.data, 900);
     return response;
   } finally {
     lock.releaseLock();
@@ -8112,9 +8145,10 @@ function handleGetHomeDashboard(params, session) {
   }
   logPerf('handleGetHomeDashboard [today schedule]', stageStart);
   stageStart=Date.now();
-  var newsRes = handleGetNewsEvents({});
-  var linksRes = handleGetQuickLinks({});
-  var coordinatorRes = handleGetCoordinatorDesk({});
+  var cmsPart57=Date.now();
+  var newsRes = handleGetNewsEvents({});logPerf('Home CMS [news]',cmsPart57);cmsPart57=Date.now();
+  var linksRes = handleGetQuickLinks({});logPerf('Home CMS [quick links]',cmsPart57);cmsPart57=Date.now();
+  var coordinatorRes = handleGetCoordinatorDesk({});logPerf('Home CMS [coordinator]',cmsPart57);
   logPerf('handleGetHomeDashboard [CMS reads]', stageStart);
   var response = {
     success: true,
@@ -9062,6 +9096,7 @@ function cneMaterialBytesMatchExt_(bytes,ext) {
  * Metadata: Appended non-destructively to CNE_Reference
  */
 function handleUploadLearningResource(params, session) {
+  var materialStage57=Date.now();
   var cneId = sanitizeCellInput(params.cneId);
   if (!cneId) return { success: false, errorCode: 'INVALID_CNE_ID', message: 'CNE ID is required.' };
 
@@ -9073,6 +9108,7 @@ function handleUploadLearningResource(params, session) {
   var materialStatus = normalizeCNEStatus(record.status);
   if (materialStatus === 'Canceled' || materialStatus === 'Cancelled') return { success: false, errorCode: 'CNE_CANCELED', message: 'This CNE has been canceled. Learning materials cannot be modified.' };
 
+  logPerf('Material upload [input access]',materialStage57);materialStage57=Date.now();
   var base64Data = params.base64Data || params.fileData || params.fileBase64;
   if (!base64Data) return { success: false, errorCode: 'MISSING_FILE', message: 'File data is required.' };
   var clientFileName = sanitizeCellInput(params.fileName || '');
@@ -9117,6 +9153,7 @@ function handleUploadLearningResource(params, session) {
     return { success: false, errorCode: 'INVALID_FILE_CONTENT', message: 'File content does not match a valid .' + ext.toUpperCase() + ' document structure.' };
   }
 
+  logPerf('Material upload [file validation]',materialStage57);materialStage57=Date.now();
   var folderRes = getOrCreateLearningResourcesFolder();
   if (!folderRes.success) return folderRes;
   var targetFolder = folderRes.folder;
@@ -9173,6 +9210,7 @@ function handleUploadLearningResource(params, session) {
   // An invalid/missing header must never leave an orphaned upload.
   cneRequireMutationHeaders_(getOrCreateSheet('Material_List'),'Material_List');
 
+  logPerf('Material upload [preflight and identity]',materialStage57);materialStage57=Date.now();
   // Drive file creation is independent work and must not monopolize ScriptLock.
   var newlyCreatedDriveFile = null;
   var newDriveFileId = null;
@@ -9184,6 +9222,7 @@ function handleUploadLearningResource(params, session) {
     return { success: false, errorCode: 'DRIVE_UPLOAD_FAILED', message: 'Failed to create file in Google Drive: ' + driveErr.message };
   }
 
+  logPerf('Material upload [Drive creation]',materialStage57);materialStage57=Date.now();
   var preparedIdentity = [String(record.topic || '').trim(), String(record.instructor || '').trim(), String(record.externalResourcePersons || '').trim()].join('|');
   var commitError = null;
   var updatedAt = new Date().toISOString();
@@ -9197,6 +9236,7 @@ function handleUploadLearningResource(params, session) {
   }
 
   try {
+    logPerf('Material upload [lock wait]',materialStage57);materialStage57=Date.now();
     var liveSession = refreshMutationSession(session);
     if (!liveSession.success) {
       commitError = liveSession;
@@ -9215,8 +9255,8 @@ function handleUploadLearningResource(params, session) {
           } else {
             record = liveRecord;
             var sheet = getOrCreateSheet('Material_List');
-            cneRequireMutationHeaders_(sheet,'Material_List');
-            var colMap = getHeaderMap(sheet);
+            var uploadLayout=cneRequireMutationHeaders_(sheet,'Material_List');
+            var colMap = getHeaderMap(sheet,uploadLayout.headerRow);
             var idCol = cneRequireMappedColumn_(colMap,'CNE_ID','Material_List');
             var existingRow = findExactRowInColumn_(sheet, idCol, cneId.toUpperCase(), 2);
             var rowWidth = sheet.getLastColumn();
@@ -9248,6 +9288,7 @@ function handleUploadLearningResource(params, session) {
     lock.releaseLock();
   }
 
+  logPerf('Material upload [metadata commit]',materialStage57);materialStage57=Date.now();
   if (commitError) {
     var rolledBack = false;
     try { newlyCreatedDriveFile.setTrashed(true); rolledBack = true; } catch (trashErr) {}
@@ -9260,7 +9301,8 @@ function handleUploadLearningResource(params, session) {
 
   var committedUpload=null;
   try{committedUpload=cneMaterialReview_(cneId,record,[cneId,record.topic,contentText,updatedAt,session.employeeId,newDriveFileId,finalFileName,ext.toUpperCase(),authoritativeRpName,fileSize]);}catch(ignoreReview){}
-  return {success:true,data:{cneId:cneId,driveFileId:newDriveFileId,fileName:finalFileName,fileType:ext.toUpperCase(),fileSize:fileSize,topic:record.topic,resourcePersonName:authoritativeRpName,hasFile:true,updatedAt:updatedAt,material:committedUpload},message:'CNE learning material uploaded to Drive.'};
+  logPerf('Material upload [audit and review]',materialStage57);
+  return {success:true,data:{materialProgress:{cneId:cneId,materialStatus:'Added'},cneId:cneId,driveFileId:newDriveFileId,fileName:finalFileName,fileType:ext.toUpperCase(),fileSize:fileSize,topic:record.topic,resourcePersonName:authoritativeRpName,hasFile:true,updatedAt:updatedAt,material:committedUpload},message:'CNE learning material uploaded to Drive.'};
 }
 
 /**
@@ -10640,6 +10682,7 @@ function handleReserveAiQuota(params, session, prepareTopic) {
  * after its first 5-question batch has already been successfully persisted.
  */
 function handleCommitAiQuota(params, session, includeReview) {
+  var aiSaveStage57=Date.now();
   var cneId = sanitizeCellInput(params.cneId);
   var reservationToken = sanitizeCellInput(params.reservationToken);
   if (!cneId || !reservationToken) {
@@ -10655,6 +10698,7 @@ function handleCommitAiQuota(params, session, includeReview) {
   }
   
   try {
+    logPerf('AI save [input and lock wait]',aiSaveStage57);aiSaveStage57=Date.now();
     var liveMutation = revalidateCneMutation_(session, cneId, 'QUESTION', false);
     if (!liveMutation.success) return liveMutation;
     session = liveMutation.session;
@@ -10664,6 +10708,7 @@ function handleCommitAiQuota(params, session, includeReview) {
     if (questionState.locked) {
       return { success: false, errorCode: 'QUESTIONS_LOCKED', message: 'Questions are permanently locked because post-test submissions have begun.' };
     }
+    logPerf('AI save [live validation]',aiSaveStage57);aiSaveStage57=Date.now();
     var quotaSheet = getOrCreateSheet('AI_Quota');
     var qData = cneCanonicalSheetData_(quotaSheet,CNE_SHEET_HEADERS['AI_Quota']);
     var rowIndex = -1;
@@ -10704,6 +10749,7 @@ function handleCommitAiQuota(params, session, includeReview) {
       };
     }
 
+    logPerf('AI save [quota retrieval]',aiSaveStage57);aiSaveStage57=Date.now();
     // Inspect existing questions sheet to prevent duplicate active AI batches and handle recovery
     var questionsSheet = questionState.sheet;
     var qCols = questionState.cols;
@@ -10927,6 +10973,7 @@ function handleCommitAiQuota(params, session, includeReview) {
       }
     }
 
+    logPerf('AI save [question preparation and write]',aiSaveStage57);aiSaveStage57=Date.now();
     // 4. VERIFY THAT THE EXACT 5 QUESTIONS TIED TO CURRENT RESERVATION WERE PERSISTED
     var isVerified = false;
     var verifiedTagCount = 0;
@@ -10963,6 +11010,7 @@ function handleCommitAiQuota(params, session, includeReview) {
       };
     }
 
+    logPerf('AI save [persisted verification]',aiSaveStage57);aiSaveStage57=Date.now();
     // 5. MARK AI GENERATION STATE USED/GENERATED ONLY AFTER SUCCESSFUL PERSISTENCE VERIFICATION
     // Safely reconcile/retry the generation-state commit while protected by the script lock
     var quotaCommitSuccess = false;
@@ -10989,6 +11037,7 @@ function handleCommitAiQuota(params, session, includeReview) {
       };
     }
 
+    logPerf('AI save [quota commit]',aiSaveStage57);aiSaveStage57=Date.now();
     logAuditAction('AI_QUESTION_GENERATION_SUCCESS', session.employeeId, 'Generated, verified, and saved exactly 5 clinical MCQs for CNE: ' + cneId, 'SUCCESS');
     
     // Invalidate CNE questions read cache upon successful AI question commit
@@ -11006,6 +11055,7 @@ function handleCommitAiQuota(params, session, includeReview) {
       var review=cneQuestionReviewData_(cneId,verifyData,qCols,false);
       result.review={questions:review.data,questionProgress:cneQuestionReadiness56_(verifyData,qCols),isLocked:review.isLocked,quota:{cneId:cneId,topic:String(record.topic||'').trim(),status:'USED',attemptsUsed:1,maxQuota:1,remaining:0,canGenerate:false,isLocked:false,isClosed:false,lastAttemptAt:nowIso,lastGeneratedBy:session.employeeId}};
     }
+    logPerf('AI save [audit and review]',aiSaveStage57);
     return result;
   } finally {
     // 6. RELEASE LOCK IN FINALLY
@@ -11690,7 +11740,7 @@ function handleImportCNEReferenceQuestion(params,session) {
   var record=cneId?getCNEScheduleRecord(cneId):null;
   if(!record)return {success:false,errorCode:'CNE_NOT_FOUND'};
   var auth=checkQuestionManagementAuthorized(session,record);if(auth)return auth;
-  if(isCNEClosedForParticipantAccess(record)||isCNEQuestionsLocked(cneId, record))return {success:false,errorCode:'QUESTIONS_LOCKED'};
+  if(isCNEClosedForParticipantAccess(record)||isCNEQuestionsLockedCached_(cneId))return {success:false,errorCode:'QUESTIONS_LOCKED'};
   if(!sourceId||params.confirmReview!==true)return {success:false,errorCode:'REVIEW_CONFIRMATION_REQUIRED',message:'Review the source question, original answer and rationale before importing as a Draft.'};
   logPerf("Reference import [input validation]",zip56Stage);zip56Stage=Date.now();
   var source=cneHybridQuestionBankSheet_();if(!source)return {success:false,errorCode:'QUESTION_BANK_MISSING'};
@@ -12508,6 +12558,7 @@ function isCNEQuestionsLocked(cneId, verifiedReadRecord, selectedOut) {
  * - Question history preservation (marking replaced questions REPLACED/INACTIVE rather than hard deletion)
  */
 function handleSaveCNEQuestions(params, session) {
+  var saveStage57=Date.now();
   var cneId = sanitizeCellInput(params.cneId);
   if (!cneId) return { success: false, message: 'CNE ID is required.' };
   
@@ -12529,7 +12580,7 @@ function handleSaveCNEQuestions(params, session) {
     };
   }
   
-  if (isCNEQuestionsLocked(cneId, record)) {
+  if (isCNEQuestionsLockedCached_(cneId)) {
     return {
       success: false,
       errorCode: 'QUESTIONS_LOCKED',
@@ -12537,6 +12588,7 @@ function handleSaveCNEQuestions(params, session) {
     };
   }
   
+  logPerf('Question save [input access]',saveStage57);saveStage57=Date.now();
   var rawQuestions = params.questions;
   if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
     return {
@@ -12645,6 +12697,7 @@ function handleSaveCNEQuestions(params, session) {
   // 5 is a PUBLISHING requirement, not a Draft question-saving requirement.
   if (finalizedCount > 10) return {success:false,errorCode:'POST_TEST_MAXIMUM_EXCEEDED',message:'A Post-Test may contain at most 10 finalized active questions.'};
 
+  logPerf('Question save [payload validation]',saveStage57);saveStage57=Date.now();
   // Concurrency lock for writing questions
   var lock = LockService.getScriptLock();
   try {
@@ -12654,6 +12707,7 @@ function handleSaveCNEQuestions(params, session) {
   }
 
   try {
+    logPerf('Question save [lock wait]',saveStage57);saveStage57=Date.now();
     var liveSaveQuestions = revalidateCneMutation_(session, cneId, 'QUESTION', false);
     if (!liveSaveQuestions.success) return liveSaveQuestions;
     session = liveSaveQuestions.session;
@@ -12669,6 +12723,7 @@ function handleSaveCNEQuestions(params, session) {
       };
     }
 
+    logPerf('Question save [live validation]',saveStage57);saveStage57=Date.now();
     var sheet = saveState.state?saveState.state.sheet:getQuestionsSheet();
     var cols = saveState.state?saveState.state.cols:getQuestionColIndexes(sheet);
     // Only fetch rows belonging to this CNE, preserving their physical row numbers.
@@ -12767,6 +12822,7 @@ function handleSaveCNEQuestions(params, session) {
       else appendedRows.push(rowValues);
     }
 
+    logPerf('Question save [row preparation]',saveStage57);saveStage57=Date.now();
     if (replaceCells.length) {
       if (typeof sheet.getRangeList === 'function') sheet.getRangeList(replaceCells).setValue('REPLACED');
       else for (var replaced = 0; replaced < existingCneRows.length; replaced++) {
@@ -12794,6 +12850,7 @@ function handleSaveCNEQuestions(params, session) {
       sheet.getRange(appendStart,1,appendedRows.length,sheetWidth).setValues(appendedRows);
     }
 
+    logPerf('Question save [write]',saveStage57);saveStage57=Date.now();
     // Existing audit row records the actual saving educator and finalized IDs.
     // This is review attestation at save, not independent clinical certification.
     var finalizedIds = validatedList.filter(function(q){return q.status==='ACTIVE'&&q.isFinalized==='YES';}).map(function(q){return q.id;});
@@ -12801,11 +12858,13 @@ function handleSaveCNEQuestions(params, session) {
 
     // Invalidate CNE questions read cache upon successful mutation
     invalidateCNEQuestionsCache(cneId);
+    logPerf('Question save [audit]',saveStage57);saveStage57=Date.now();
     var committedRows=Object.create(null);
     existingCneRows.forEach(function(item){var row=rowByNumber[item.rowNum].slice();if(!seenIds[item.qId])row[cols.status]='REPLACED';committedRows[item.rowNum]=row;});
     updatedRows.forEach(function(item){committedRows[item.row]=item.values;});
     var reviewRows=Object.keys(committedRows).map(Number).sort(function(a,b){return a-b;}).map(function(n){return committedRows[n];}).concat(appendedRows);
     var review=cneQuestionReviewData_(cneId,reviewRows,cols,false);
+    logPerf('Question save [review]',saveStage57);
     return {
       success: true,
       data: {totalQuestions:validatedList.length,finalizedCount:finalizedCount,readyForPostTest:activeCount>=5&&finalizedCount>=5,questions:review.data,questionProgress:cneQuestionReadiness56_(reviewRows,cols)},
@@ -17244,7 +17303,9 @@ function handleStartQuizScored(params,session){
   if(!responseFormat)return cneQuizResponseError_('INVALID_FORMAT','Invalid response format.');
   if(!Number.isInteger(count)||count<1||count>50)return cneQuizResponseError_('INVALID_COUNT','Select 1 to 50 questions.');
   if(units.length>100||units.some(function(u){return u.length>150;}))return cneQuizResponseError_('INVALID_UNIT','Invalid unit selection.');
+  var quizStart57=Date.now();
   var pool=cneQuizApprovedPool_(null,units);if(!pool.success)return pool;
+  cneQuizPerf_('start approved pool',quizStart57);quizStart57=Date.now();
   var valid=Object.create(null);pool.questions.forEach(function(q){valid[cneQuizCell_(q.unit)]=true;});
   if(units.some(function(u){return !valid[u];}))return cneQuizResponseError_('INVALID_UNIT','Selected unit is no longer available.');
   var candidates=pool.questions.filter(function(q){return (!units.length||units.indexOf(q.unit)>=0)&&(responseFormat==='ALL'||q.responseFormat===responseFormat);});
@@ -17258,15 +17319,20 @@ function handleStartQuizScored(params,session){
   if(usable.length<count){var others=cneQuizShuffle_(candidates.slice());for(var k=0;k<others.length&&usable.length<count;k++)addQuestion(others[k]);}
   if(usable.length<count)return cneQuizResponseError_('NOT_ENOUGH_QUESTIONS','Only '+usable.length+' valid approved questions are available for this selection. Select fewer questions.');
   var picked=cneQuizPick_(usable,units,count,responseFormat),ids=picked.map(function(q){return q.questionId;});
+  cneQuizPerf_('start selection and eligibility',quizStart57);quizStart57=Date.now();
   var lock=LockService.getScriptLock();if(!lock.tryLock(10000))return cneQuizResponseError_('SERVER_BUSY','Try again.');
   try{
+    cneQuizPerf_('start lock wait',quizStart57);quizStart57=Date.now();
     var fresh=refreshMutationSession(session);if(!fresh.success)return fresh;
+    cneQuizPerf_('start fresh session',quizStart57);quizStart57=Date.now();
     var sh=cneQuizSheet_('Quiz_Attempts');
     if(cneQuizFindActiveAttempt_(session.employeeId))return cneQuizResponseError_('QUIZ_ACTIVE','You have an unfinished scored quiz. Resume or cancel it first.');
+    cneQuizPerf_('start active check',quizStart57);quizStart57=Date.now();
     var now=new Date(),id='QUIZ-'+Utilities.getUuid();
     cneWriteHeaderRows_(sh,CNE_QUIZ_ATTEMPTS_HEADERS_,[[id,session.employeeId,cneQuizEmployeeName_(session.employeeId),
       JSON.stringify({units:units,responseFormat:responseFormat}),JSON.stringify(ids),picked.length,'IN_PROGRESS',now,now,'','','','',
       JSON.stringify({keyHash:cneQuizKeyHash_(picked)}),cneQuizEncode_([]),0]],sh.getLastRow()+1);
+    cneQuizPerf_('start attempt write',quizStart57);
     return {success:true,data:{attemptId:id,units:units,responseFormat:responseFormat,questionCount:picked.length,
       questionIds:ids,answeredCount:0,committedCount:0,answers:{},status:'IN_PROGRESS'}};
   }finally{lock.releaseLock();}
@@ -17393,17 +17459,22 @@ function cneQuizBuildResult_(a,pool){
     formatScores:CNE_QUIZ_FORMATS_.filter(function(x){return formatScores[x];}).map(function(x){return formatScores[x];})}};
 }
 function cneQuizFindActiveAttempt_(employeeId){
+  var activeStarted57=Date.now();
   var sh=cneQuizSheet_('Quiz_Attempts');if(sh.getLastRow()<2)return null;
   // Find only this employee's entries, rather than transferring the full attempts table.
   var layout=cneHeaderLayout_(sh,CNE_QUIZ_ATTEMPTS_HEADERS_);
+  cneQuizPerf_('active attempt layout',activeStarted57);activeStarted57=Date.now();
   var cells=sh.getRange(2,layout.positions[1]+1,sh.getLastRow()-1,1).createTextFinder(String(employeeId)).matchEntireCell(true).findAll();
+  cneQuizPerf_('active attempt employee search',activeStarted57);
   var started=Date.now(),spans=cneQuizAttemptSpans_(cells);
   for(var i=spans.length-1;i>=0;i--){
     var span=spans[i],statuses=sh.getRange(span.start,layout.positions[6]+1,span.end-span.start+1,1).getValues();
     for(var j=span.rows.length-1;j>=0;j--){
       var row=span.rows[j];
       if(cneQuizCell_(statuses[row-span.start][0])==='IN_PROGRESS'){
+        var activeLookup57=Date.now();
         var found=cneQuizFindAttempt_(sh.getRange(row,layout.positions[0]+1).getValue(),employeeId);
+        cneQuizPerf_('active attempt record lookup',activeLookup57);
         cneQuizPerf_('active attempt',started,'matches='+cells.length);
         return found&&cneQuizCell_(found.row[6])==='IN_PROGRESS'?found:null;
       }

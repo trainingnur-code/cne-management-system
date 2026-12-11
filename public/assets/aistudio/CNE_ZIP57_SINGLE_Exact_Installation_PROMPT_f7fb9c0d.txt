@@ -1,0 +1,509 @@
+CNE ZIP 57 — VALIDATION AND RETRIEVAL OPTIMISATION
+SINGLE EXACT INSTALLATION PROMPT — PLAIN TEXT EDITION
+
+Baseline: verified ZIP56, cne-management-system (10).zip (184 tracked files). Do not alter source outside this exact patch. Preserve the verified root bun.lock unchanged. Back up source and the current Apps Script deployment before applying. This release is a targeted, conservative optimisation; no new runtime dependencies, routes, routine requests or polling. Do not suppress compiler or regression failures.
+
+INSTRUCTIONS TO GOOGLE AI STUDIO:
+1. Stage this TXT outside the project root at /tmp/cne_zip57_prompt.txt. Extract the exact installer:
+   python3 -c 'from pathlib import Path; p=Path("/tmp/cne_zip57_prompt.txt").read_bytes().replace(b"\r\n",b"\n"); a=b"<<<BEGIN "+b"INSTALLER>>>\n"; z=b"<<<END "+b"INSTALLER>>>"; assert p.count(a)==1 and p.count(z)==1; Path("/tmp/cne_zip57_install.py").write_bytes(p.split(a,1)[1].split(z,1)[0])'
+2. From project root run python3 /tmp/cne_zip57_install.py /tmp/cne_zip57_prompt.txt
+3. Ensure verified nonempty root bun.lock exists and its SHA-256 is unchanged. Run bun install --frozen-lockfile. Do not generate a new lockfile. Preserve the production VITE_APPS_SCRIPT_URL without exposing its value. Then execute and report actual exit codes:
+   npm run sync:gas
+   npm run lint
+   rm -rf dist
+   npm run build
+   node scripts/verify-production-build.cjs
+   node scripts/zip57-retrieval-checks.cjs
+   node scripts/zip56-workflow-checks.cjs
+   node scripts/zip55b-production-checks.cjs
+   node scripts/zip54a-quiz-reliability-checks.cjs
+   node scripts/zip55-mutation-checks.cjs
+   npm run verify
+   python3 /tmp/cne_zip57_install.py /tmp/cne_zip57_prompt.txt --verify-only
+4. The expected ZIP57_INTEGRITY result is {"manifestMatches":185,"modified":22,"unchanged":162,"newFiles":1,"deletedFiles":0,"unexpectedFiles":0}. Report the real results, including failures. Production gate must emit ZIP57_PRODUCTION with release ZIP57. Quiz renderer remains ZIP55B. Do not deploy if any check fails. Do not upload temporary installer/lockfile text copies into production.
+5. Deploy supplied complete ZIP57 Code.gs to a new version of the existing Apps Script Web App (same URL), Reports.gs unchanged. Then sync frontend to GitHub and deploy via existing Cloudflare workflow. Preserve GitHub bun.lock and configuration.
+6. Rollback: restore backed-up ZIP56 source and previous matching Apps Script deployment version and preserved lockfile. Do not rollback committed user data. Installer restores original tracked files if patch commit or final verification fails.
+
+SHA-256 of verified root bun.lock: 0dd58a85f56e9421c971bf0420ac52acde0bc4770c5be34edbb988f41b49ce51
+
+Target checksums:
+Code.gs: 68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c
+Reports.gs: 93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32
+src/services/api.ts: cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005
+src/backend/googleAppsScript.ts: bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343
+src/components/QuizPage.tsx: 9de50f0a22d38ce108628c1bb09ad18b458ebfe1901e1e921a89d86a0a0e4f92
+package.json: 17231d0abd1762cd56c543a0480b68b5448874fd1a285a3e3b99b742b3de4252
+
+<<<BEGIN INSTALLER>>>
+import pathlib, hashlib, json, sys, os, tempfile, re
+root=pathlib.Path.cwd()
+raw=pathlib.Path(sys.argv[1]).read_bytes().replace(b'\r\n',b'\n')
+sha=lambda b:hashlib.sha256(b).hexdigest()
+def fail(msg): raise SystemExit(msg)
+def section(name,expected):
+    a=('<<<BEGIN '+name+'>>>\n').encode();z=('<<<END '+name+'>>>').encode()
+    if raw.count(a)!=1 or raw.count(z)!=1: fail('Missing or duplicated section '+name)
+    data=raw.split(a,1)[1].split(z,1)[0]
+    if sha(data)!=expected: fail('Section checksum mismatch: '+name+'; use original TXT verbatim')
+    return data
+def manifest(data):
+    d={}
+    for line in data.decode().splitlines():
+        h,n=line.split(' ',1);p=pathlib.PurePosixPath(n)
+        if len(h)!=64 or any(c not in '0123456789abcdef' for c in h) or p.is_absolute() or '..' in p.parts or n in d:fail('Invalid manifest '+n)
+        d[n]=h
+    return d
+old=manifest(section('BASELINE MANIFEST','1d62990e1f9ba5cda58d9b2cfa71ebab32d7dd84c45ac58668578787eacdf804'))
+new=manifest(section('TARGET MANIFEST','792beb0e96561f20506fcbd0c151dff0f54291ed60cd92b0f5a7f3dc96b17f2a'))
+patch=json.loads(section('EXACT LINE PATCH','7800000b71ea7e276766492288eb3e10fecc6b00e4b78c18c2cab7acdce131ac'))
+modified={n for n in old.keys()&new.keys() if old[n]!=new[n]};added=set(new)-set(old);deleted=set(old)-set(new)
+if len(old)!=184 or len(new)!=185 or set(patch)!=modified|added|deleted or not (root/'package.json').is_file():fail('Wrong patch or project root')
+ignore={'.git','node_modules','dist','build','.vite','coverage','.cache','.aistudio','.idea','.vscode'}
+def inventory():
+    actual={}
+    for directory,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if d not in ignore]
+        for d in dirs:
+            if (pathlib.Path(directory)/d).is_symlink():fail('Unexpected symlink directory '+d)
+        for f in files:
+            p=pathlib.Path(directory)/f;n=p.relative_to(root).as_posix()
+            if p.is_symlink():fail('Unexpected symlink '+n)
+            if n not in old and n not in new:
+                if n in {'.env','bun.lock'} or re.fullmatch(r'public/assets/aistudio/CNE_ZIP[0-9A-Za-z_]+_SINGLE_Exact_Installation_PROMPT(?:_[0-9a-f]+)?\.txt',n):continue
+                fail('Unexpected file '+n+'; do not delete application sources')
+            actual[n]=sha(p.read_bytes())
+    return actual
+def report():
+    if inventory()!=new:fail('Final source integrity mismatch')
+    print('ZIP57_INTEGRITY '+json.dumps({'manifestMatches':len(new),'modified':len(modified),'unchanged':len(old)-len(modified)-len(deleted),'newFiles':len(added),'deletedFiles':len(deleted),'unexpectedFiles':0}))
+    for n in sorted(modified|added):print(n,(root/n).stat().st_size,new[n])
+    for n in sorted(deleted):print('DELETED',n)
+    print('UNCHANGED Reports.gs',new['Reports.gs'])
+lockfile=root/'bun.lock'
+if lockfile.exists():
+    if sha(lockfile.read_bytes())!='0dd58a85f56e9421c971bf0420ac52acde0bc4770c5be34edbb988f41b49ce51':fail('bun.lock differs from verified ZIP55B lockfile; restore correct lockfile, do not regenerate or delete it blindly')
+    print('LOCKFILE verified; preserved unchanged')
+else:print('WARNING: bun.lock absent in workspace; restore verified nonempty lockfile before Cloudflare deployment')
+current=inventory()
+if current==new:report();sys.exit(0)
+if '--verify-only' in sys.argv[2:]:fail('ZIP57 verification failed')
+if current!=old:fail('ZIP56 baseline mismatch; no changes made: '+str(sorted(n for n in set(current)|set(old) if current.get(n)!=old.get(n))))
+originals={n:(root/n).read_bytes() for n in modified|deleted}
+staged={}
+for n in sorted(modified|added):
+    item=patch[n]
+    if n in added:
+        if set(item)!={'create'}:fail('Invalid creation '+n)
+        data=item['create'].encode()
+    else:
+        if set(item)!={'edits'}:fail('Invalid edits '+n)
+        lines=originals[n].decode().splitlines(keepends=True);limit=len(lines)
+        for start,end,text in reversed(item['edits']):
+            if not (0<=start<=end<=limit):fail('Overlapping or invalid edits '+n)
+            lines[start:end]=text.splitlines(keepends=True);limit=start
+        data=''.join(lines).encode()
+    if sha(data)!=new[n]:fail('Staged checksum mismatch '+n)
+    staged[n]=data
+for n in deleted:
+    if patch[n]!={'delete':True}:fail('Invalid deletion '+n)
+if inventory()!=old:fail('Baseline changed during staging; no changes made')
+def replace(n,data):
+    p=root/n;p.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.zip57-',dir=p.parent)
+    try:
+        with os.fdopen(fd,'wb') as out:out.write(data)
+        os.chmod(tmp,(p.stat().st_mode&0o777) if p.exists() else 0o644)
+        os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+written=[]
+try:
+    for n in sorted(modified|added):replace(n,staged[n]);written.append(n)
+    for n in sorted(deleted):(root/n).unlink();written.append(n)
+    report()
+except BaseException:
+    for n in reversed(written):
+        if n in added:(root/n).unlink(missing_ok=True)
+        else:replace(n,originals[n])
+    raise
+<<<END INSTALLER>>>
+
+<<<BEGIN BASELINE MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+2a33b67ed8ce50f2dff005347dc92b2d7fbd61934bd6a7b403729df7175fc96b Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32 Reports.gs
+931aac00f76f49d202a413e714faf0afcea415a64cb0a31942106424132e898e index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+17231d0abd1762cd56c543a0480b68b5448874fd1a285a3e3b99b742b3de4252 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+b115f5680cee0ed133a4addbd3f9aea02cde1b2d2eaa67d105e884769ab7c664 scripts/ZIP51_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+d59bb87e0bbd0c38de5c1c0b1445edbb4021baa7f7a46ba554ed6c8e5d84676a scripts/browser-cache-checks.cjs
+71743aa45218ba7944dc878d9b2a5769e7c1e3132be14f8b8f3527168fef2416 scripts/exclude-installers.cjs
+0230b8354fb083988d45312448ebe86cdec3bd8e44fc5fdda45cfbeabb40dd37 scripts/fixtures/zip48-bank-scorer.js.txt
+c8c51c86234167508849b780d282380996f446e336599cde2697da14235e08f4 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+203c71e0f4686c656062a02ebab418914bf4bafac6c9a174b5ffff9c2841ccab scripts/verify-all.js
+bb43b6881e3aca3580222a119685d7ee966ab757cf3c8f457bc4d6bb1e5a4ab2 scripts/verify-production-build.cjs
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+d1f8d91189b9f6ab4f3088c741e565debf64b5a9a1ee9b93153a561a6fda26d2 scripts/zip36-cleanup-checks.cjs
+1213725dfebff9dec0f0587044d49f71587180f4ed0714cd648fc0037fe96758 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+174b828627c9a0a5ee3771a6776b50d96e431a76685eaa09961e2f9888efb457 scripts/zip42-workspace-checks.cjs
+33118b3003a735dc8c8362742b5b037071b207b63faf42defa9389e6ae772ecd scripts/zip44-ui-checks.cjs
+6d99a39985ef42bc316d870a78b608b5deb82a9981e7b8a61bd61acc4639a134 scripts/zip45-posttest-checks.cjs
+2200021c2b3c8a4665a554a9deed04cd932d570d64085ec89ccc64027c6448f2 scripts/zip45a-performance-checks.cjs
+37776cfff6ed9be5185a4bef1cac8639c2f8f6aa0867e24f2e512123a54f2ea9 scripts/zip47-cache-checks.cjs
+93d5bfa8f80540c0f6fd544dd42461dbf94c667a29fbe10fafffff791e3feac7 scripts/zip48-backend-checks.cjs
+bf7c3c9252dbbbeebb5ac7a3106ac057f1af1217085c7dff0d47fbb99cf40882 scripts/zip49-bank-checks.cjs
+b11a0c70e114f28bc6112f6c473416d7d53f30b7d4cbc8d4d28ed6f3292c2672 scripts/zip50-final-checks.cjs
+0882d0b6161533d3723a84804df6dd44d07ff8d0714f12b0ad3432906adb20ce scripts/zip51-cleanup-checks.cjs
+74c6062bc855b2094e582fd89a381adf369d995ae790c725a25210a2fbfc9f65 scripts/zip52-diagnostics-checks.cjs
+8de73b9a855ea48b136f278706cca1498dc9105b432481d95082d491fc6782fa scripts/zip53-measured-checks.cjs
+3695cc7ead9d9c9a2826b7a9f2a8c2df6e05717fe34b2c0d82d1d920ed26fd2b scripts/zip54-refinement-checks.cjs
+1de971b7ca022b520a8efcce823b1416a3ad2f2811a8b2abc5aaf84f14aaaa10 scripts/zip54a-quiz-reliability-checks.cjs
+5420a6c936ffd571d035e71b86d099fa20519e40673ce340e8127fe2cb574e52 scripts/zip55-mutation-checks.cjs
+97c9a5252950f021269a9e1d717f515f7118c463d043031f99601dfc8676c6d6 scripts/zip55a-contract-checks.cjs
+3a6ccb0bcb0551c0e3ad2053e0cf0099265203a7bcbc7526de07ca7ca46a02e3 scripts/zip55b-production-checks.cjs
+605a88972abe313d216cbaea83b59a12f4603e2f14062247587a1d0c730f013b scripts/zip56-workflow-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+4f28a2ab74a502b2a62bf79b782b04858f4a57eff900457ff2346fb3c30f055a src/App.tsx
+314d111a773194789d6b3b667fe3e4f22acdbfd4653e9a05a28261a6e08ac168 src/backend/googleAppsScript.ts
+4303ad856cdd70655dc63e472d0d2d991cf534562526c4c3747c0f83c4369588 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+3e8de8a254add018827a297084157016c5eb4e6d8cd286db8c5375153eb3737c src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+b68aff7450383c1f5b9de6a5f2be37403ee7f4c8c398c9290542f68371295a5a src/components/AdminReports.tsx
+bbac6fff7c2aeeab71bb4c9303f5c0473374ad2ccb385006556d468448c3d43f src/components/AdminRoles.tsx
+b064c229c70eb795ff726c276c17ef471477c6b1998b372797830a7605e05c5a src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+cc79fb85891e5586a5c1235e5b37857b23718d3c0a94a63270f9dd30a9e3b62e src/components/CNECalendar.tsx
+25cb57fc60f79bece6cfff2b6fc5e343e0a5afc09551669ae34e560a08ad4f0e src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+fdc3546dd8ece24bf1b1fcec661ccda1e0084566fcd5d32e4cc447d6bd313a88 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+1e9bd64471f106b4ef073f1c4ee92dfe37342ab64668675d66d701655d951595 src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+9de50f0a22d38ce108628c1bb09ad18b458ebfe1901e1e921a89d86a0a0e4f92 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+6d02e78db86a81de91497957f80932aaf78a807f0dcff4300a130198fb459eb6 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+79f69dd044e3c49bedfe8882bbdada430e5136fe4834eccfb516991c8047d844 src/components/cne/AddResourceModal.tsx
+709a967e0963094a2c71a6a1b3af0330ebe2681dd53cc3d3e98b73cf620002b8 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+5975b203a668fd5e29d9be4ece60680f3a2f2a0b359abe576ad3924d564ee7c6 src/components/cne/CNEParticipantsModal.tsx
+c4a85c476908e5c0edf4df5a85a411c9ff3dda2f046c9e12a4f70da5435896de src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+1fd3baf6ceea2f8a2a569fcdeb0e2f806918b5e324ad4f3c2e7ef8595b1665f1 src/components/cne/CNEQuestionsModal.tsx
+33ca21df6def7f9c0b665af8887f6cb0ca8dbb88bb1baac3ece493b56125f461 src/components/cne/CNEReferenceModal.tsx
+8b437c6ea24e1147ce5041c88d6929a926a2df033b24547c71102282927afc1e src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+dd5bb1679c0448460607855547dc8145f6810659e8d30e78927522dcb40a9392 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+06593bd1299a9043549fb3217df609578ffd4e01ebc3a60bc95b465fcbe5d77e src/components/cne/DropdownRetry.tsx
+e65273b9695d748ed62c221e00d28b5ba03b641033efc2c1e483a59ae6d1fd29 src/components/cne/InterestedParticipantsModal.tsx
+3e4c9d632764e8441b08e1ff9ebdc226374bcee401e0e4b7377fb019f7c77f66 src/components/cne/KayakalpModuleField.tsx
+98f23f765fa1350f095e5c4e0e6aa1f5ed0e669a8f6280f3bdd5efa04e450271 src/components/cne/LearningResourcesPage.tsx
+2d021ce0b4cc7bfde745557a433063b54049c4e132eced8bd0a7bd2d3b98113c src/components/cne/PostTestResults.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+e408530c495e871db8a56f355244db9c53d2f2eb3f0752b8239a1a71fe979d4d src/components/cne/VirtualEmployeeList.tsx
+0dbed01d2092e716dee662946fe150f378ee9691aa6806401b30783dc12fbbee src/components/cne/WardLevelScheduleModal.tsx
+d5cc16d3ff3b159482e7e5013c2599edaffe9a6946f4f22e71534470fa8570ac src/components/cne/WardMultiSelect.tsx
+dfed820bccdf8563f53eb16cfae45ff95a389dc00f2064042ee637b5f3f4a669 src/components/cne/attendance-responsive.css
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+b6525cb987f547179b43cd2a7811663e0eda23a2b5a41c3238de7b7a6a5b2ed7 src/components/cne/useDropdownMaster.ts
+68df3b523854b49421fb76e9d3451117c701c0d8d91c87172499833f296d11e9 src/components/common/ApplicationPerformancePanel.tsx
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+8a314acc01b69ee15bd9c733ee8866f836d52623b6c3e2aa6db7c7f595a1f4ad src/components/common/RenderRecoveryBoundary.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+3ae95440e4a0d85f1165f96740804a3b8c7656776b02db98fcf22c43324e6109 src/components/common/TimedToast.tsx
+7d51c57eae228a7ec8fe741fe9a0453d419486398010bb1f4d2ae4473f29de4e src/components/common/WorkspaceActivityBoundary.tsx
+b954c56c8378ceee133dfeb16c90759398f9a7411a5b137b6f7d68c6d35b798c src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+ab659a8e41718561de047737c11c0fad3974bc3a4c3901dbe6dfacdda818495e src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+18acc093e95e5a0b83e5e6160b87c6d4e238466246758ded07c12e6ffc022fb2 src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c9b8b722dfb26f7c6f9aed0ecc3cee6c31b69fecc6f82dd1f17ba97fa50cb87f src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+ac91da54e82021e568d6738c0c7452a0adc8e1414bd3478e43adfd6bb85c55ff src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+5dd598ba4c8e960647b5f09250ca2b84595471dc53dbd0154405bbbb58470858 src/components/reports/reportShared.tsx
+d60a6a5ac1b28d4e28afcc5dbf4398ee6eb2cf913f6766cd27a79e68782addb0 src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+eeeb06a7584e639312033489ca6a3fceca813c9f1eb7e07b5f28a8a2851c6ffe src/services/api.ts
+87de72d301005eaf3ec5bb6e8cb2e288eb5e2d35effc6914706f603df129d32f src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+e2a2e230cd5a2ce52fa80ba84b3516b5edd92afac7cf68541eb9ce8ca5b9a67f src/services/memoryCache.ts
+edcead6a8dcebdcdcc08c737cf7736eda8fdecde67a86a19c4aa150bf90f2f5c src/services/mutationCache55.ts
+0b838a723a0d884e8f54c464088c50b6f84d59498644b54ac2a1b646e1d82c7a src/services/mutationCache56.ts
+75e29a75734ea15453533447e397dff51ff63ed0e7c031883cf87d1758a48bc2 src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+d4cb09c8dfc449c4d72be2cf6c499e69fdc8d9a6b7d6d5999777a21850a1c847 src/services/quizDiagnostics.ts
+1b9ac361833325801f70f79236b39ebae0482e54e458c99342b97dcdb737927c src/services/quizRecovery.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+4055588107da77aea2e59be040e97abe092bfbcff150954b43475b27d6a66200 src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+4dbce27f3c67b9bea0719b9f0ac884f380a9dc10d93f4748a9036e58e6c3a31b src/types.ts
+23e82afedb4cfa08384a8e88225fc466c5bb80de3106d6b2516b9608af46891c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+6bd1e63d075f952fb1a311efcae6c4185e771d66e6f7e26a658e39e164f89da3 src/utils/quizResult.ts
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+735451630c3b62e4f71e0b98bf2cce9e52bc0e859cc380ee24f5a54c5f422d09 vite.config.ts
+<<<END BASELINE MANIFEST>>>
+
+<<<BEGIN TARGET MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32 Reports.gs
+bff42435baf40829f12dd58e6b09d8e7de803d2e31891aa08ccbce29ef1e87a8 index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+17231d0abd1762cd56c543a0480b68b5448874fd1a285a3e3b99b742b3de4252 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+b115f5680cee0ed133a4addbd3f9aea02cde1b2d2eaa67d105e884769ab7c664 scripts/ZIP51_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+b330cc8f08387f0e5bdbbc49c0a110899a163f0d63bf6931f1ab8fdd0b50570d scripts/browser-cache-checks.cjs
+71743aa45218ba7944dc878d9b2a5769e7c1e3132be14f8b8f3527168fef2416 scripts/exclude-installers.cjs
+0230b8354fb083988d45312448ebe86cdec3bd8e44fc5fdda45cfbeabb40dd37 scripts/fixtures/zip48-bank-scorer.js.txt
+c8c51c86234167508849b780d282380996f446e336599cde2697da14235e08f4 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+ee74a63cfd1c5539a957daaf8ad778d08db4b6ab2f592ecf4f0d6dddd4962a54 scripts/verify-all.js
+b1a81aefbc44fa4c4788d2d2e2130830249b5eec254cda63018fca03af6cacb3 scripts/verify-production-build.cjs
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+fdcf675a672b66834251d41eb05075ece4ced8e6d5ab75eba3040a762dbaa3c3 scripts/zip36-cleanup-checks.cjs
+1213725dfebff9dec0f0587044d49f71587180f4ed0714cd648fc0037fe96758 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+cc06767e93927b37311531ebcfc3b7cbcbf22c6c4fa23456355195ee78c855e5 scripts/zip42-workspace-checks.cjs
+ed9e362148e09231d5b97c56ad5832d3d0f0cff26e54607e093ba8ff1384c755 scripts/zip44-ui-checks.cjs
+0fbc27ef24aeedec5decd9d72ddba01560ada5a40f3a252967e55ce595b6ae91 scripts/zip45-posttest-checks.cjs
+2200021c2b3c8a4665a554a9deed04cd932d570d64085ec89ccc64027c6448f2 scripts/zip45a-performance-checks.cjs
+37776cfff6ed9be5185a4bef1cac8639c2f8f6aa0867e24f2e512123a54f2ea9 scripts/zip47-cache-checks.cjs
+93d5bfa8f80540c0f6fd544dd42461dbf94c667a29fbe10fafffff791e3feac7 scripts/zip48-backend-checks.cjs
+bf7c3c9252dbbbeebb5ac7a3106ac057f1af1217085c7dff0d47fbb99cf40882 scripts/zip49-bank-checks.cjs
+b11a0c70e114f28bc6112f6c473416d7d53f30b7d4cbc8d4d28ed6f3292c2672 scripts/zip50-final-checks.cjs
+a3c92242984a4b05f2c2dd5b3630db4c62cc892e0f38cfd00d867746eab23679 scripts/zip51-cleanup-checks.cjs
+840849e1426b1d5f1f0a10f85b22623fe9d1e66129a74ac5d569617057b56755 scripts/zip52-diagnostics-checks.cjs
+8de73b9a855ea48b136f278706cca1498dc9105b432481d95082d491fc6782fa scripts/zip53-measured-checks.cjs
+b6d665753978d9dc6a11cc6ef64f61c314f59ab1711de87c094dbe1f795db81a scripts/zip54-refinement-checks.cjs
+9f70f06edd2fbf8305b1edc6a988d6cd7ee8e65a3322ce706502e75507baf1bd scripts/zip54a-quiz-reliability-checks.cjs
+5420a6c936ffd571d035e71b86d099fa20519e40673ce340e8127fe2cb574e52 scripts/zip55-mutation-checks.cjs
+2b8dc87180b174ad0602328c987d97d2cd4cb8346432cfd4df8a102a3668fd84 scripts/zip55a-contract-checks.cjs
+dac6e8511322f3d93353ff721f2565d4ec327ad020353e216d7b54afa40ffee0 scripts/zip55b-production-checks.cjs
+605a88972abe313d216cbaea83b59a12f4603e2f14062247587a1d0c730f013b scripts/zip56-workflow-checks.cjs
+f44d7d45348c2ea55500b454ec09280ef9ea83cc6f0b8ee17bd023b47d21d9d5 scripts/zip57-retrieval-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+4f28a2ab74a502b2a62bf79b782b04858f4a57eff900457ff2346fb3c30f055a src/App.tsx
+bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343 src/backend/googleAppsScript.ts
+4303ad856cdd70655dc63e472d0d2d991cf534562526c4c3747c0f83c4369588 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+3e8de8a254add018827a297084157016c5eb4e6d8cd286db8c5375153eb3737c src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+b68aff7450383c1f5b9de6a5f2be37403ee7f4c8c398c9290542f68371295a5a src/components/AdminReports.tsx
+bbac6fff7c2aeeab71bb4c9303f5c0473374ad2ccb385006556d468448c3d43f src/components/AdminRoles.tsx
+b064c229c70eb795ff726c276c17ef471477c6b1998b372797830a7605e05c5a src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+cc79fb85891e5586a5c1235e5b37857b23718d3c0a94a63270f9dd30a9e3b62e src/components/CNECalendar.tsx
+17936279fcb61ef1b6b438e3f7b0ef50ff90f050285b5922799f1a506cf6e10f src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+fdc3546dd8ece24bf1b1fcec661ccda1e0084566fcd5d32e4cc447d6bd313a88 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+1e9bd64471f106b4ef073f1c4ee92dfe37342ab64668675d66d701655d951595 src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+9de50f0a22d38ce108628c1bb09ad18b458ebfe1901e1e921a89d86a0a0e4f92 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+6d02e78db86a81de91497957f80932aaf78a807f0dcff4300a130198fb459eb6 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+79f69dd044e3c49bedfe8882bbdada430e5136fe4834eccfb516991c8047d844 src/components/cne/AddResourceModal.tsx
+709a967e0963094a2c71a6a1b3af0330ebe2681dd53cc3d3e98b73cf620002b8 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+5975b203a668fd5e29d9be4ece60680f3a2f2a0b359abe576ad3924d564ee7c6 src/components/cne/CNEParticipantsModal.tsx
+c4a85c476908e5c0edf4df5a85a411c9ff3dda2f046c9e12a4f70da5435896de src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+1fd3baf6ceea2f8a2a569fcdeb0e2f806918b5e324ad4f3c2e7ef8595b1665f1 src/components/cne/CNEQuestionsModal.tsx
+33ca21df6def7f9c0b665af8887f6cb0ca8dbb88bb1baac3ece493b56125f461 src/components/cne/CNEReferenceModal.tsx
+158f7e21e0541669ce241cc21f3c2ecdcb4a3e6d66b43468aa5a79a5ff0f6156 src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+dd5bb1679c0448460607855547dc8145f6810659e8d30e78927522dcb40a9392 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+06593bd1299a9043549fb3217df609578ffd4e01ebc3a60bc95b465fcbe5d77e src/components/cne/DropdownRetry.tsx
+e65273b9695d748ed62c221e00d28b5ba03b641033efc2c1e483a59ae6d1fd29 src/components/cne/InterestedParticipantsModal.tsx
+3e4c9d632764e8441b08e1ff9ebdc226374bcee401e0e4b7377fb019f7c77f66 src/components/cne/KayakalpModuleField.tsx
+98f23f765fa1350f095e5c4e0e6aa1f5ed0e669a8f6280f3bdd5efa04e450271 src/components/cne/LearningResourcesPage.tsx
+2d021ce0b4cc7bfde745557a433063b54049c4e132eced8bd0a7bd2d3b98113c src/components/cne/PostTestResults.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+e408530c495e871db8a56f355244db9c53d2f2eb3f0752b8239a1a71fe979d4d src/components/cne/VirtualEmployeeList.tsx
+0dbed01d2092e716dee662946fe150f378ee9691aa6806401b30783dc12fbbee src/components/cne/WardLevelScheduleModal.tsx
+d5cc16d3ff3b159482e7e5013c2599edaffe9a6946f4f22e71534470fa8570ac src/components/cne/WardMultiSelect.tsx
+dfed820bccdf8563f53eb16cfae45ff95a389dc00f2064042ee637b5f3f4a669 src/components/cne/attendance-responsive.css
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+b6525cb987f547179b43cd2a7811663e0eda23a2b5a41c3238de7b7a6a5b2ed7 src/components/cne/useDropdownMaster.ts
+642325a64f1ec6ba667a0a0fe47d00560bd4276b24833e9a176d91c5dec80eca src/components/common/ApplicationPerformancePanel.tsx
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+8a314acc01b69ee15bd9c733ee8866f836d52623b6c3e2aa6db7c7f595a1f4ad src/components/common/RenderRecoveryBoundary.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+3ae95440e4a0d85f1165f96740804a3b8c7656776b02db98fcf22c43324e6109 src/components/common/TimedToast.tsx
+7d51c57eae228a7ec8fe741fe9a0453d419486398010bb1f4d2ae4473f29de4e src/components/common/WorkspaceActivityBoundary.tsx
+b954c56c8378ceee133dfeb16c90759398f9a7411a5b137b6f7d68c6d35b798c src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+ab659a8e41718561de047737c11c0fad3974bc3a4c3901dbe6dfacdda818495e src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+18acc093e95e5a0b83e5e6160b87c6d4e238466246758ded07c12e6ffc022fb2 src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c9b8b722dfb26f7c6f9aed0ecc3cee6c31b69fecc6f82dd1f17ba97fa50cb87f src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+ac91da54e82021e568d6738c0c7452a0adc8e1414bd3478e43adfd6bb85c55ff src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+5dd598ba4c8e960647b5f09250ca2b84595471dc53dbd0154405bbbb58470858 src/components/reports/reportShared.tsx
+d60a6a5ac1b28d4e28afcc5dbf4398ee6eb2cf913f6766cd27a79e68782addb0 src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005 src/services/api.ts
+2d156a4210f489a2c567e6dd22906af8c9e3aa060c22204f5ec48101f12a35ac src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+e2a2e230cd5a2ce52fa80ba84b3516b5edd92afac7cf68541eb9ce8ca5b9a67f src/services/memoryCache.ts
+edcead6a8dcebdcdcc08c737cf7736eda8fdecde67a86a19c4aa150bf90f2f5c src/services/mutationCache55.ts
+94c62d284f3471e2ebdbd883da047d8613c6f16ad62ae7653945ca8055483d47 src/services/mutationCache56.ts
+75e29a75734ea15453533447e397dff51ff63ed0e7c031883cf87d1758a48bc2 src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+d4cb09c8dfc449c4d72be2cf6c499e69fdc8d9a6b7d6d5999777a21850a1c847 src/services/quizDiagnostics.ts
+1b9ac361833325801f70f79236b39ebae0482e54e458c99342b97dcdb737927c src/services/quizRecovery.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+4055588107da77aea2e59be040e97abe092bfbcff150954b43475b27d6a66200 src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+4dbce27f3c67b9bea0719b9f0ac884f380a9dc10d93f4748a9036e58e6c3a31b src/types.ts
+23e82afedb4cfa08384a8e88225fc466c5bb80de3106d6b2516b9608af46891c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+6bd1e63d075f952fb1a311efcae6c4185e771d66e6f7e26a658e39e164f89da3 src/utils/quizResult.ts
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+735451630c3b62e4f71e0b98bf2cce9e52bc0e859cc380ee24f5a54c5f422d09 vite.config.ts
+<<<END TARGET MANIFEST>>>
+
+<<<BEGIN EXACT LINE PATCH>>>
+{"Code.gs":{"edits":[[797,798,"var CNE_PERF53_TAGS_ = [\"getCNEScheduleSnapshot [raw values]\",\"getCNEScheduleSnapshot [duration display]\",\"handleGetCNERecords [schedule snapshot]\",\"handleGetCNERecords [officer name map]\",\"handleGetCNERecords [participant projected read]\",\"handleGetCNERecords [participant index]\",\"handleGetCNERecords [authorized record assembly]\",\"handleGetCNEAnalytics [schedule read]\",\"handleGetCNEAnalytics [schedule aggregation]\",\"handleGetCNEAnalytics [participant projected read]\",\"handleGetCNEAnalytics [participant aggregation and output]\",\"Quiz [dashboard summary]\",\"Quiz [dashboard leaderboard]\",\"Quiz [dashboard progress]\",\"Quiz [dashboard insight]\",\"Update CNE [input validation]\",\"Update CNE [lock wait]\",\"Update CNE [live validation and coverage]\",\"Update CNE [record validation and assembly]\",\"Update CNE [write]\",\"Update CNE [audit]\",\"Update CNE [projection]\",\"Ward publish [input validation]\",\"Ward publish [staffing master]\",\"Ward publish [lock wait]\",\"Ward publish [live validation]\",\"Ward publish [receipt lookup]\",\"Ward publish [ID allocation and row build]\",\"Ward publish [write and flush]\",\"Ward publish [receipt confirmation]\",\"Ward publish [audit]\",\"Ward publish [record projection]\",\"Attendance remove [lock wait]\",\"Attendance remove [live validation]\",\"Attendance remove [roster and evidence]\",\"Attendance remove [write and totals]\",\"Attendance remove [audit]\",\"Attendance add [input and employee validation]\",\"Attendance add [lock wait]\",\"Attendance add [live validation]\",\"Attendance add [roster and duplicates]\",\"Attendance add [write and totals]\",\"Attendance add [audit]\",\"handleGetHomeDashboard [impact]\",\"handleGetHomeDashboard [today schedule]\",\"handleGetHomeDashboard [CMS reads]\",\"Ward publish [fresh session]\",\"Ward publish [employee batch preparation]\",\"Ward publish [fresh Area]\",\"Ward publish [fresh Teaching Mode]\",\"Ward publish [live employee and area authorization]\",\"Create CNE [input validation]\",\"Create CNE [staffing master]\",\"Create CNE [lock wait]\",\"Create CNE [live validation]\",\"Create CNE [employee validation]\",\"Create CNE [row preparation]\",\"Create CNE [write and attendance]\",\"Create CNE [audit]\",\"Create CNE [receipt projection]\",\"Finalize CNE [input validation]\",\"Finalize CNE [lock wait]\",\"Finalize CNE [live validation]\",\"Finalize CNE [attendance and scores]\",\"Finalize CNE [write and QR closure]\",\"Finalize CNE [audit]\",\"Finalize CNE [receipt projection]\",\"Reference import [input validation]\",\"Reference import [source lookup and validation]\",\"Reference import [lock wait]\",\"Reference import [live validation]\",\"Reference import [question rows and duplicates]\",\"Reference import [write confirmation]\",\"Reference import [audit]\",\"Ward counts [Area master]\",\"Ward counts [staff master]\",\"Program Impact [schedule snapshot]\",\"Program Impact [participant projection]\",\"Employee names [execution cache]\",\"Employee names [server cache]\",\"Employee names [cold projection]\",\"Employee directory [server cache]\",\"Employee directory [projection]\",\"AI save [audit and review]\",\"AI save [input and lock wait]\",\"AI save [live validation]\",\"AI save [persisted verification]\",\"AI save [question preparation and write]\",\"AI save [quota commit]\",\"AI save [quota retrieval]\",\"CNE ID [batch snapshot]\",\"CNE ID [collision checks]\",\"CNE ID [entropy]\",\"Home CMS [coordinator]\",\"Home CMS [news]\",\"Home CMS [quick links]\",\"Material upload [Drive creation]\",\"Material upload [audit and review]\",\"Material upload [file validation]\",\"Material upload [input access]\",\"Material upload [lock wait]\",\"Material upload [metadata commit]\",\"Material upload [preflight and identity]\",\"Question save [audit]\",\"Question save [input access]\",\"Question save [live validation]\",\"Question save [lock wait]\",\"Question save [payload validation]\",\"Question save [review]\",\"Question save [row preparation]\",\"Question save [write]\",\"Update CNE [physical row]\",\"Quiz [active attempt]\",\"Quiz [active attempt employee search]\",\"Quiz [active attempt layout]\",\"Quiz [active attempt record lookup]\",\"Quiz [start active check]\",\"Quiz [start approved pool]\",\"Quiz [start attempt write]\",\"Quiz [start fresh session]\",\"Quiz [start lock wait]\",\"Quiz [start selection and eligibility]\"];\n"],[2179,2180,"    _inMemoryOfficerMap=names;putToScriptCache('cne_officer_name_map',names,900);\n"],[2208,2209,"      _inMemoryOfficerMap=map;putToScriptCache(cacheKey,map,900);return map;\n"],[2230,2231,"    putToScriptCache(cacheKey, map, 900);\n"],[5055,5055,"function cnePerfAccumulate57_(tag,started) {\n  var elapsed=Math.max(0,Date.now()-started);\n  if(typeof _cnePerf53Stages!=='undefined'&&_cnePerf53Stages&&CNE_PERF53_TAGS_.indexOf(tag)>=0)_cnePerf53Stages[tag]=(_cnePerf53Stages[tag]||0)+elapsed;\n}\n"],[5062,5062,"    var entropyStarted57=Date.now();\n"],[5071,5072,"    cnePerfAccumulate57_('CNE ID [entropy]',entropyStarted57);\n    var collisionStarted57=Date.now();\n    var available57=!reserved[candidate] && !(existingIds ? existingIds[candidate] : isCneIdInUse_(candidate));\n    cnePerfAccumulate57_('CNE ID [collision checks]',collisionStarted57);\n    if (available57) {\n"],[5370,5370,"    var retrospectiveNames57={};\n"],[5371,5372,"      var validatedStaff57=findOfficerById(staffClean[staffIdx]);\n      if (!validatedStaff57) {\n"],[5374,5374,"      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]=String(validatedStaff57.name||'').trim();\n"],[5379,5380,"    var createLayout=cneRequireMutationHeaders_(sheet,'CNE_Schedule');\n"],[5382,5383,"    var colMap = getHeaderMap(sheet,createLayout.headerRow);\n"],[5437,5438,"      staffString,extStaffClean.join(', '),retrospectiveNames57) : [];\n"],[5476,5476,"// ZIP57: reuse only a physical row read under the same mutation lock.\nfunction cneLockedEditRow57_(sheet,layout,snapshot,rowNum,cneId) {\n  var map=buildHeaderMapFromRow_(layout.headerRow),idCol=cneRequireMappedColumn_(map,'CNE_ID','CNE_Schedule');\n  var norm=function(v){return String(v==null?'':v).trim().toUpperCase();};\n  var reusable=snapshot&&snapshot.sheet===sheet&&snapshot.rowIndex===rowNum&&Array.isArray(snapshot.row)&&snapshot.row.length===layout.width&&snapshot.colMap&&Object.keys(map).length===Object.keys(snapshot.colMap).length&&Object.keys(map).every(function(k){return map[k]===snapshot.colMap[k];})&&norm(snapshot.row[idCol])===norm(cneId);\n  if(reusable){\n    var currentId=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(rowNum,idCol+1,1,1).getValues())[0][0];\n    return norm(currentId)===norm(cneId)?snapshot.row.slice():null;\n  }\n  var row=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(rowNum,1,1,layout.width).getValues())[0];\n  return row&&norm(row[idCol])===norm(cneId)?row:null;\n}\n\n"],[5593,5594,"    var lockedEditSnapshot={};\n    var liveUpdateRecord = getCNEScheduleRecord(cneId,lockedEditSnapshot);\n"],[5667,5668,"    var sheet = lockedEditSnapshot.sheet || ss.getSheetByName('CNE_Schedule');\n"],[5669,5670,"    // The complete strict layout below validates Participating_Wards too.\n"],[5708,5709,"    var editRowStarted=Date.now();\n    var lockedRow=cneLockedEditRow57_(sheet,editLayout,lockedEditSnapshot,rowNum,cneId);\n    logPerf('Update CNE [physical row]',editRowStarted);\n    if(!lockedRow)return {success:false,errorCode:'CNE_ROW_CHANGED',message:'CNE row changed. Refresh and retry.'};\n    var data = [headerRow, lockedRow];\n"],[5797,5797,"          prepareMutationOfficerBatch55_(inputRp);\n"],[6384,6385,"    var wardLayout=cneRequireMutationHeaders_(sheet,'CNE_Schedule');\n"],[6393,6394,"    var colMap = getHeaderMap(sheet,wardLayout.headerRow);\n"],[6412,6412,"    var idsStarted57=Date.now();\n"],[6413,6413,"    logPerf('CNE ID [batch snapshot]',idsStarted57);\n"],[7017,7018,"  putPublicHomeCache_(HOME_CACHE_NEWS, list, 900);\n"],[7431,7432,"  putPublicHomeCache_(HOME_CACHE_QUICK_LINKS, links, 900);\n"],[7660,7661,"    putPublicHomeCache_(HOME_CACHE_COORDINATOR, coordinatorResponse.data, 900);\n"],[7755,7756,"    if (response && response.success) putPublicHomeCache_(HOME_CACHE_COORDINATOR, response.data, 900);\n"],[8114,8117,"  var cmsPart57=Date.now();\n  var newsRes = handleGetNewsEvents({});logPerf('Home CMS [news]',cmsPart57);cmsPart57=Date.now();\n  var linksRes = handleGetQuickLinks({});logPerf('Home CMS [quick links]',cmsPart57);cmsPart57=Date.now();\n  var coordinatorRes = handleGetCoordinatorDesk({});logPerf('Home CMS [coordinator]',cmsPart57);\n"],[9064,9064,"  var materialStage57=Date.now();\n"],[9075,9075,"  logPerf('Material upload [input access]',materialStage57);materialStage57=Date.now();\n"],[9119,9119,"  logPerf('Material upload [file validation]',materialStage57);materialStage57=Date.now();\n"],[9175,9175,"  logPerf('Material upload [preflight and identity]',materialStage57);materialStage57=Date.now();\n"],[9186,9186,"  logPerf('Material upload [Drive creation]',materialStage57);materialStage57=Date.now();\n"],[9199,9199,"    logPerf('Material upload [lock wait]',materialStage57);materialStage57=Date.now();\n"],[9217,9219,"            var uploadLayout=cneRequireMutationHeaders_(sheet,'Material_List');\n            var colMap = getHeaderMap(sheet,uploadLayout.headerRow);\n"],[9250,9250,"  logPerf('Material upload [metadata commit]',materialStage57);materialStage57=Date.now();\n"],[9262,9263,"  logPerf('Material upload [audit and review]',materialStage57);\n  return {success:true,data:{materialProgress:{cneId:cneId,materialStatus:'Added'},cneId:cneId,driveFileId:newDriveFileId,fileName:finalFileName,fileType:ext.toUpperCase(),fileSize:fileSize,topic:record.topic,resourcePersonName:authoritativeRpName,hasFile:true,updatedAt:updatedAt,material:committedUpload},message:'CNE learning material uploaded to Drive.'};\n"],[10642,10642,"  var aiSaveStage57=Date.now();\n"],[10657,10657,"    logPerf('AI save [input and lock wait]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10666,10666,"    logPerf('AI save [live validation]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10706,10706,"    logPerf('AI save [quota retrieval]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10929,10929,"    logPerf('AI save [question preparation and write]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10965,10965,"    logPerf('AI save [persisted verification]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10991,10991,"    logPerf('AI save [quota commit]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[11008,11008,"    logPerf('AI save [audit and review]',aiSaveStage57);\n"],[11692,11693,"  if(isCNEClosedForParticipantAccess(record)||isCNEQuestionsLockedCached_(cneId))return {success:false,errorCode:'QUESTIONS_LOCKED'};\n"],[12510,12510,"  var saveStage57=Date.now();\n"],[12531,12532,"  if (isCNEQuestionsLockedCached_(cneId)) {\n"],[12539,12539,"  logPerf('Question save [input access]',saveStage57);saveStage57=Date.now();\n"],[12647,12647,"  logPerf('Question save [payload validation]',saveStage57);saveStage57=Date.now();\n"],[12656,12656,"    logPerf('Question save [lock wait]',saveStage57);saveStage57=Date.now();\n"],[12671,12671,"    logPerf('Question save [live validation]',saveStage57);saveStage57=Date.now();\n"],[12769,12769,"    logPerf('Question save [row preparation]',saveStage57);saveStage57=Date.now();\n"],[12796,12796,"    logPerf('Question save [write]',saveStage57);saveStage57=Date.now();\n"],[12803,12803,"    logPerf('Question save [audit]',saveStage57);saveStage57=Date.now();\n"],[12808,12808,"    logPerf('Question save [review]',saveStage57);\n"],[17246,17246,"  var quizStart57=Date.now();\n"],[17247,17247,"  cneQuizPerf_('start approved pool',quizStart57);quizStart57=Date.now();\n"],[17260,17260,"  cneQuizPerf_('start selection and eligibility',quizStart57);quizStart57=Date.now();\n"],[17262,17262,"    cneQuizPerf_('start lock wait',quizStart57);quizStart57=Date.now();\n"],[17263,17263,"    cneQuizPerf_('start fresh session',quizStart57);quizStart57=Date.now();\n"],[17265,17265,"    cneQuizPerf_('start active check',quizStart57);quizStart57=Date.now();\n"],[17269,17269,"    cneQuizPerf_('start attempt write',quizStart57);\n"],[17395,17395,"  var activeStarted57=Date.now();\n"],[17398,17398,"  cneQuizPerf_('active attempt layout',activeStarted57);activeStarted57=Date.now();\n"],[17399,17399,"  cneQuizPerf_('active attempt employee search',activeStarted57);\n"],[17405,17405,"        var activeLookup57=Date.now();\n"],[17406,17406,"        cneQuizPerf_('active attempt record lookup',activeLookup57);\n"]]},"index.html":{"edits":[[5,6,"    <meta name=\"cne-release\" content=\"ZIP57\" />\n"]]},"scripts/browser-cache-checks.cjs":{"edits":[[13,14,"      const api=load('api').ApiService;api.getAppsScriptUrl=()=> 'https://test.invalid/exec';return {api,memory:load('memoryCache'),timing:load('apiTiming'),localStorage};}\n"],[20,20,"    ['ZIP57 material receipt preserves fresh Progress and original expiry; stale or incomplete data falls back',async()=>{const w=world(),t=w.tab();w.sign(t);const p={cneId:'A',progressVersion:2,lifecycleStatus:'Scheduled',materialStatus:'Not Added',questionsStatus:'Generated',checkedAt:'2026-12-11T00:00:00Z'};w.routes.getCNEActivityProgress=()=>ok(p);const upload=()=>t.api.uploadLearningResource({cneId:'A',base64Data:'YQ==',fileName:'a.pdf'});w.routes.uploadLearningResource=()=>ok({material:{cneId:'A'},materialProgress:{cneId:'A',materialStatus:'Added'}});await t.api.getCNEActivityProgress('A');w.advance(50000);await upload();const hit=(await t.api.getCNEActivityProgress('A')).data;assert.equal(hit.materialStatus,'Added');assert.equal(hit.questionsStatus,p.questionsStatus);assert.equal(hit.checkedAt,p.checkedAt);assert.equal(w.count('getCNEActivityProgress'),1);assert.equal(t.timing.getApiTimings().filter(x=>x.action==='uploadLearningResource').at(-1).progressCacheOutcome,'merged');w.advance(10001);await upload();assert.equal(t.timing.getApiTimings().filter(x=>x.action==='uploadLearningResource').at(-1).progressCacheOutcome,'missing_or_expired');await t.api.getCNEActivityProgress('A');assert.equal(w.count('getCNEActivityProgress'),2);w.routes.uploadLearningResource=()=>ok({});await upload();assert.equal(t.timing.getApiTimings().filter(x=>x.action==='uploadLearningResource').at(-1).progressCacheOutcome,'missing_receipt');await t.api.getCNEActivityProgress('A');assert.equal(w.count('getCNEActivityProgress'),3);}],\n    ['ZIP57 material receipt cannot overwrite intervening invalidation',async()=>{const w=world(),t=w.tab();w.sign(t);w.routes.getCNEActivityProgress=()=>ok({cneId:'A',progressVersion:2,lifecycleStatus:'Scheduled',materialStatus:'Not Added'});await t.api.getCNEActivityProgress('A');let finish;w.routes.uploadLearningResource=()=>new Promise(r=>finish=r);const pending=t.api.uploadLearningResource({cneId:'A',base64Data:'YQ==',fileName:'a.pdf'});await Promise.resolve();assert(finish);t.api.clearDataCache('getCNEActivityProgress');finish(ok({materialProgress:{cneId:'A',materialStatus:'Added'}}));await pending;assert.equal(t.timing.getApiTimings().filter(x=>x.action==='uploadLearningResource').at(-1).progressCacheOutcome,'intervening_invalidation');await t.api.getCNEActivityProgress('A');assert.equal(w.count('getCNEActivityProgress'),2);}],\n"]]},"scripts/verify-all.js":{"edits":[[12221,12222,"      cneRequireMutationHeaders_:()=>{for(const field of f)if(!Object.hasOwn(cm,field))throw Error('MISSING_HEADER: '+field);return {headerRow:f,width:f.length};},\n"],[13197,13198,"  const start = gas.indexOf('function cneLockedEditRow57_(');\n"],[13225,13226,"      cneRequireMutationHeaders_:()=>({headerRow:headers,width:headers.length}),\n      buildHeaderMapFromRow_:row=>Object.fromEntries(row.map((x,i)=>[x.toLowerCase().replace(/[^a-z0-9]/g,''),i])),\n"],[13404,13405,"  const generatorCode = gs.slice(gs.indexOf('function cnePerfAccumulate57_('), gs.indexOf('function handleCreateCNE('));\n"],[16299,16300,"    const ctx={console,Date,Math,Array,Number,String,Map,Set,Logger:{log(){}}};\n"],[17733,17733,"  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57-retrieval-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});\n"]]},"scripts/verify-production-build.cjs":{"edits":[[5,6,"const RELEASE = 'ZIP57';\n"],[20,21,"  assert(/<meta\\s+name=\"cne-release\"\\s+content=\"ZIP57\"\\s*\\/?\\s*>/.test(html), 'Wrong release HTML');\n"],[50,52,"  try { console.log('ZIP57_PRODUCTION ' + JSON.stringify(verifyProductionBuild(process.argv[2] || path.join(__dirname, '..', 'dist')))); }\n  catch (error) { console.error('ZIP57_PRODUCTION_FAILED: ' + error.message); process.exitCode = 1; }\n"]]},"scripts/zip36-cleanup-checks.cjs":{"edits":[[3,4,"function setup(){const c={console,Date,Math,JSON,Logger:{log(){}}};vm.createContext(c);vm.runInContext(gas,c,{timeout:15000});const map=new Map(),calls=[],audit=[],persist=new Map();const props={setProperty:(k,v)=>persist.set(k,v),getProperty:k=>persist.get(k)||(k==='GEMINI_API_KEY'?'TEST':models[Number(k.replace('GEMINI_MODEL_',''))-1]||'')};c.CacheService={getScriptCache:()=>({get:k=>map.get(k)||null,put:(k,v)=>map.set(k,v),remove:k=>map.delete(k)})};c.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};c.Utilities={getUuid:()=>crypto.randomUUID(),DigestAlgorithm:{SHA_256:'SHA256'},computeDigest:(_,s)=>Array.from(crypto.createHash('sha256').update(s).digest()),base64EncodeWebSafe:b=>Buffer.from(b).toString('base64url'),base64Decode:s=>Array.from(Buffer.from(s,'base64')),newBlob:(b,m,n)=>({b,m,n})};c.PropertiesService={getScriptProperties:()=>props};c.logAuditAction=(...args)=>audit.push(args);c.getOrCreateSheet=c.getSpreadsheet=()=>{throw Error('Unexpected sheet access')};c.DriveApp={getFileById:()=>{throw Error('Unexpected Drive access')}};const session={employeeId:'USER-A',progressRunId:'a'.repeat(32)};const response=(code,data)=>({getResponseCode:()=>code,getContentText:()=>JSON.stringify(code===200?{candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(data)}]}}]}:{error:{message:'Mock error'}}),getAllHeaders:()=>({}),getHeaders:()=>({})});return {c,map,calls,audit,props,session,response};}\n"]]},"scripts/zip42-workspace-checks.cjs":{"edits":[[40,41," ['Source syntax valid; workspace CSS scoped; backend and API match approved ZIP53 source',()=>{const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);for(const p of walk(path.join(root,'src')).filter(x=>/\\.tsx?$/.test(x))){const f=ts.createSourceFile(p,fs.readFileSync(p,'utf8'),ts.ScriptTarget.Latest,true);assert.equal(f.parseDiagnostics.length,0,p)}const css=read('src/components/common/workspace-page.css');assert(css.includes('.cne-workspace-page > .cne-workspace-surface'));assert(css.includes('@media (max-width: 767px)'));assert(css.includes('overflow-x:auto'));assert.equal(sha('Code.gs'),'68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c');assert.equal(sha('Reports.gs'),'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32');assert.equal(sha('src/services/api.ts'),'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005');assert(!/ApiService|fetch\\(|setInterval\\(/.test(read(file)))}],\n"]]},"scripts/zip44-ui-checks.cjs":{"edits":[[15,16," ['All approved masters have manual retry paths; backend files match ZIP53 source',()=>{const s=read('src/components/CNESchedule.tsx');assert(s.includes('retrieveAreas=!forceFresh||wardFailures.current.areas'));assert(s.includes('retrieveCounts=!forceFresh||wardFailures.current.counts'));assert(s.includes('teachingMaster.retry'));assert(s.includes('kayakalpMaster.retry'));assert(read('src/components/AdminReports.tsx').includes('setMasterReload(v=>v+1)'));assert(read('src/components/AdminRoles.tsx').includes('loadAreas(true)'));assert(read('src/services/officerLoader.ts').includes('res.success&&Array.isArray(res.data)'));assert(!read('src/components/QuizPage.tsx').includes('4500'));assert(!read('src/components/Toast.tsx').includes('4500'));assert.equal(sha('Code.gs'),'68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c');assert.equal(sha('Reports.gs'),'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32');assert.equal(sha('src/services/api.ts'),'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005');const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);for(const p of walk(path.join(root,'src')).filter(x=>/\\.tsx?$/.test(x))){assert.equal(ts.createSourceFile(p,fs.readFileSync(p,'utf8'),ts.ScriptTarget.Latest,true).parseDiagnostics.length,0,p)}}]\n"]]},"scripts/zip45-posttest-checks.cjs":{"edits":[[58,59," ['Same result component for submit/recovery; answering retains existing guarded submit, image and progress controls; Reports and API match approved ZIP53 source',()=>{const ui=read('src/components/cne/CNEPostTestModal.tsx');assert.equal((ui.match(/<PostTestResults /g)||[]).length,1);assert(ui.includes('setSubmissionResult(res.data.recoveredResult || null)'));assert(ui.includes('setSubmissionResult(res.data)'));assert(ui.includes('onSubmit={handleSubmit}'));assert(ui.includes('participantVerificationToken: isPublicQrFlow ? participantVerificationToken : undefined'));assert(ui.includes('submissionUncertain || checkingSavedSubmission'));assert(ui.includes('Jump to question'));assert(ui.includes('imagesReady'));assert(ui.includes('unansweredCount'));assert(ui.includes('setTopic(res.data.topic'));assert(!/ApiService|fetch\\(|localStorage|setInterval/.test(read('src/components/cne/PostTestResults.tsx')));assert.equal(hash('Reports.gs'),'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32');assert.equal(hash('src/services/api.ts'),'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005')}]\n"]]},"scripts/zip51-cleanup-checks.cjs":{"edits":[[22,24," ['ZIP57: unchanged backend functions retain exact ZIP56 bodies; changed set is bounded and retired functions absent',()=>{\n   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,504);\n"],[25,28,"   assert.equal(digest,'94e369d2c6475bc0fec4bfa9773b05588548334ddd3d1b396d73c81a139e8c68');\n   const allowed=new Set([\"handleGetOfficersDropdown\",\"getOfficerNameMap\",\"cnePerfAccumulate57_\",\"generateUniqueCneId_\",\"handleCreateCNE\",\"cneLockedEditRow57_\",\"handleUpdateCNE\",\"handleAddWardLevelSchedule\",\"handleGetNewsEvents\",\"handleGetQuickLinks\",\"handleGetCoordinatorDesk\",\"handleUpdateCoordinatorDesk\",\"handleGetHomeDashboard\",\"handleUploadLearningResource\",\"handleCommitAiQuota\",\"handleImportCNEReferenceQuestion\",\"handleSaveCNEQuestions\",\"handleStartQuizScored\",\"cneQuizFindActiveAttempt_\"]);\n   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,485);assert.equal(sha(JSON.stringify(preserved)),'e66255d7ac8137eecfe951936c9ff3ff0b204d3cd129f5597c3804a28a77e7ee');\n"]]},"scripts/zip52-diagnostics-checks.cjs":{"edits":[[13,14," ['UI local controls introduce no fetch, polling or cache storage writes',()=>{const ui=read('src/components/common/ApplicationPerformancePanel.tsx');assert(!/fetch\\(|executeAction\\(|setInterval\\(|setTimeout\\(/.test(ui));for(const text of ['Reset measurements','Export CSV','Save current baseline','Cold versus warm cache','Sheet reads / writes','95th percentile','observed_read_attempts'])assert(ui.includes(text));assert(read('src/services/api.ts').includes('busyAttempt+1, result?._perfSheet'));assert(read('src/components/AdminSystemHealth.tsx').includes(\"tab==='diagnostics'&&<ApplicationPerformancePanel\"));assert(!/localStorage|sessionStorage/.test(read('src/services/memoryCache.ts')));assert.equal((read('Code.gs').match(/\\/\\*ZIP52\\*\\//g)||[]).length,28);}],\n"]]},"scripts/zip54-refinement-checks.cjs":{"edits":[[41,42," ['ZIP55 protected source checksums and unchanged report engine; all changed TSX parses',()=>{const protectedHashes={'Code.gs':'68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32','src/services/api.ts':'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005'};for(const [name,h] of Object.entries(protectedHashes))assert.equal(sha(name),h,name);const arg=process.argv.indexOf('--baseline');if(arg>=0)for(const name of ['src/services/reportSnapshot.ts','src/services/reportExports.ts','src/backend/googleAppsScript.ts','src/services/memoryCache.ts','src/services/apiTiming.ts'])assert(fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(path.join(process.argv[arg+1],name))),name);for(const name of [file,'src/components/common/WorkspaceActivityBoundary.tsx','src/components/CNESchedule.tsx','src/components/cne/CalendarFullCneDetails.tsx','src/components/cne/CneDetailsModal.tsx','src/components/AdminReports.tsx','src/components/reports/ReportExplorer.tsx','src/components/reports/ExplorerChart.tsx','src/components/reports/chartModel.ts','src/components/reports/reportShared.tsx'])assert.equal(ts.createSourceFile(name,read(name),ts.ScriptTarget.Latest,true).parseDiagnostics.length,0,name);}],\n"]]},"scripts/zip54a-quiz-reliability-checks.cjs":{"edits":[[76,77," const hashes={'Code.gs':'68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32','src/services/api.ts':'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005','src/backend/googleAppsScript.ts':'bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343'};for(const [n,h] of Object.entries(hashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,n))).digest('hex'),h,n);\n"]]},"scripts/zip55a-contract-checks.cjs":{"edits":[[15,16," ['Protected backend/API and ZIP55B Quiz source integrity; changed source parses',()=>{const hashes={'Code.gs':'68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32','src/services/api.ts':'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005','src/backend/googleAppsScript.ts':'bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343','src/components/QuizPage.tsx':'9de50f0a22d38ce108628c1bb09ad18b458ebfe1901e1e921a89d86a0a0e4f92'};for(const [n,h] of Object.entries(hashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,n))).digest('hex'),h,n);for(const n of [...Object.values(files),'src/types.ts'])assert.equal(source(n).parseDiagnostics.length,0,n);}]\n"]]},"scripts/zip55b-production-checks.cjs":{"edits":[[14,15,"   assert(read('index.html').includes('name=\"cne-release\" content=\"ZIP57\"'));\n"],[17,18," ['Valid manifest and release-marked compiled fixture accepted', d => { const v=verifyProductionBuild(d); assert.equal(v.release,'ZIP57');assert.equal(v.quiz,'assets/QuizPage-new.js');assert.equal(v.reachableManifestEntries,3);assert.match(v.quizSha256,/^[a-f0-9]{64}$/); }],\n"],[22,23," ['HTML entry mismatch rejected', d => { fs.writeFileSync(path.join(d,'index.html'),'<meta name=\"cne-release\" content=\"ZIP57\"><script src=\"/assets/stale.js\"></script>');assert.throws(()=>verifyProductionBuild(d),/wrong entry/); }],\n"],[27,28,"  put('index.html','<meta name=\"cne-release\" content=\"ZIP57\"><script type=\"module\" src=\"/assets/main.js\"></script><link rel=\"stylesheet\" href=\"/assets/main.css\">');\n"]]},"src/backend/googleAppsScript.ts":{"edits":[[802,803,"var CNE_PERF53_TAGS_ = [\"getCNEScheduleSnapshot [raw values]\",\"getCNEScheduleSnapshot [duration display]\",\"handleGetCNERecords [schedule snapshot]\",\"handleGetCNERecords [officer name map]\",\"handleGetCNERecords [participant projected read]\",\"handleGetCNERecords [participant index]\",\"handleGetCNERecords [authorized record assembly]\",\"handleGetCNEAnalytics [schedule read]\",\"handleGetCNEAnalytics [schedule aggregation]\",\"handleGetCNEAnalytics [participant projected read]\",\"handleGetCNEAnalytics [participant aggregation and output]\",\"Quiz [dashboard summary]\",\"Quiz [dashboard leaderboard]\",\"Quiz [dashboard progress]\",\"Quiz [dashboard insight]\",\"Update CNE [input validation]\",\"Update CNE [lock wait]\",\"Update CNE [live validation and coverage]\",\"Update CNE [record validation and assembly]\",\"Update CNE [write]\",\"Update CNE [audit]\",\"Update CNE [projection]\",\"Ward publish [input validation]\",\"Ward publish [staffing master]\",\"Ward publish [lock wait]\",\"Ward publish [live validation]\",\"Ward publish [receipt lookup]\",\"Ward publish [ID allocation and row build]\",\"Ward publish [write and flush]\",\"Ward publish [receipt confirmation]\",\"Ward publish [audit]\",\"Ward publish [record projection]\",\"Attendance remove [lock wait]\",\"Attendance remove [live validation]\",\"Attendance remove [roster and evidence]\",\"Attendance remove [write and totals]\",\"Attendance remove [audit]\",\"Attendance add [input and employee validation]\",\"Attendance add [lock wait]\",\"Attendance add [live validation]\",\"Attendance add [roster and duplicates]\",\"Attendance add [write and totals]\",\"Attendance add [audit]\",\"handleGetHomeDashboard [impact]\",\"handleGetHomeDashboard [today schedule]\",\"handleGetHomeDashboard [CMS reads]\",\"Ward publish [fresh session]\",\"Ward publish [employee batch preparation]\",\"Ward publish [fresh Area]\",\"Ward publish [fresh Teaching Mode]\",\"Ward publish [live employee and area authorization]\",\"Create CNE [input validation]\",\"Create CNE [staffing master]\",\"Create CNE [lock wait]\",\"Create CNE [live validation]\",\"Create CNE [employee validation]\",\"Create CNE [row preparation]\",\"Create CNE [write and attendance]\",\"Create CNE [audit]\",\"Create CNE [receipt projection]\",\"Finalize CNE [input validation]\",\"Finalize CNE [lock wait]\",\"Finalize CNE [live validation]\",\"Finalize CNE [attendance and scores]\",\"Finalize CNE [write and QR closure]\",\"Finalize CNE [audit]\",\"Finalize CNE [receipt projection]\",\"Reference import [input validation]\",\"Reference import [source lookup and validation]\",\"Reference import [lock wait]\",\"Reference import [live validation]\",\"Reference import [question rows and duplicates]\",\"Reference import [write confirmation]\",\"Reference import [audit]\",\"Ward counts [Area master]\",\"Ward counts [staff master]\",\"Program Impact [schedule snapshot]\",\"Program Impact [participant projection]\",\"Employee names [execution cache]\",\"Employee names [server cache]\",\"Employee names [cold projection]\",\"Employee directory [server cache]\",\"Employee directory [projection]\",\"AI save [audit and review]\",\"AI save [input and lock wait]\",\"AI save [live validation]\",\"AI save [persisted verification]\",\"AI save [question preparation and write]\",\"AI save [quota commit]\",\"AI save [quota retrieval]\",\"CNE ID [batch snapshot]\",\"CNE ID [collision checks]\",\"CNE ID [entropy]\",\"Home CMS [coordinator]\",\"Home CMS [news]\",\"Home CMS [quick links]\",\"Material upload [Drive creation]\",\"Material upload [audit and review]\",\"Material upload [file validation]\",\"Material upload [input access]\",\"Material upload [lock wait]\",\"Material upload [metadata commit]\",\"Material upload [preflight and identity]\",\"Question save [audit]\",\"Question save [input access]\",\"Question save [live validation]\",\"Question save [lock wait]\",\"Question save [payload validation]\",\"Question save [review]\",\"Question save [row preparation]\",\"Question save [write]\",\"Update CNE [physical row]\",\"Quiz [active attempt]\",\"Quiz [active attempt employee search]\",\"Quiz [active attempt layout]\",\"Quiz [active attempt record lookup]\",\"Quiz [start active check]\",\"Quiz [start approved pool]\",\"Quiz [start attempt write]\",\"Quiz [start fresh session]\",\"Quiz [start lock wait]\",\"Quiz [start selection and eligibility]\"];\n"],[2184,2185,"    _inMemoryOfficerMap=names;putToScriptCache('cne_officer_name_map',names,900);\n"],[2213,2214,"      _inMemoryOfficerMap=map;putToScriptCache(cacheKey,map,900);return map;\n"],[2235,2236,"    putToScriptCache(cacheKey, map, 900);\n"],[5060,5060,"function cnePerfAccumulate57_(tag,started) {\n  var elapsed=Math.max(0,Date.now()-started);\n  if(typeof _cnePerf53Stages!=='undefined'&&_cnePerf53Stages&&CNE_PERF53_TAGS_.indexOf(tag)>=0)_cnePerf53Stages[tag]=(_cnePerf53Stages[tag]||0)+elapsed;\n}\n"],[5067,5067,"    var entropyStarted57=Date.now();\n"],[5076,5077,"    cnePerfAccumulate57_('CNE ID [entropy]',entropyStarted57);\n    var collisionStarted57=Date.now();\n    var available57=!reserved[candidate] && !(existingIds ? existingIds[candidate] : isCneIdInUse_(candidate));\n    cnePerfAccumulate57_('CNE ID [collision checks]',collisionStarted57);\n    if (available57) {\n"],[5375,5375,"    var retrospectiveNames57={};\n"],[5376,5377,"      var validatedStaff57=findOfficerById(staffClean[staffIdx]);\n      if (!validatedStaff57) {\n"],[5379,5379,"      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]=String(validatedStaff57.name||'').trim();\n"],[5384,5385,"    var createLayout=cneRequireMutationHeaders_(sheet,'CNE_Schedule');\n"],[5387,5388,"    var colMap = getHeaderMap(sheet,createLayout.headerRow);\n"],[5442,5443,"      staffString,extStaffClean.join(', '),retrospectiveNames57) : [];\n"],[5481,5481,"// ZIP57: reuse only a physical row read under the same mutation lock.\nfunction cneLockedEditRow57_(sheet,layout,snapshot,rowNum,cneId) {\n  var map=buildHeaderMapFromRow_(layout.headerRow),idCol=cneRequireMappedColumn_(map,'CNE_ID','CNE_Schedule');\n  var norm=function(v){return String(v==null?'':v).trim().toUpperCase();};\n  var reusable=snapshot&&snapshot.sheet===sheet&&snapshot.rowIndex===rowNum&&Array.isArray(snapshot.row)&&snapshot.row.length===layout.width&&snapshot.colMap&&Object.keys(map).length===Object.keys(snapshot.colMap).length&&Object.keys(map).every(function(k){return map[k]===snapshot.colMap[k];})&&norm(snapshot.row[idCol])===norm(cneId);\n  if(reusable){\n    var currentId=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(rowNum,idCol+1,1,1).getValues())[0][0];\n    return norm(currentId)===norm(cneId)?snapshot.row.slice():null;\n  }\n  var row=(/*ZIP52*/typeof _cnePerf52!=='undefined'&&_cnePerf52&&_cnePerf52.reads++,sheet.getRange(rowNum,1,1,layout.width).getValues())[0];\n  return row&&norm(row[idCol])===norm(cneId)?row:null;\n}\n\n"],[5598,5599,"    var lockedEditSnapshot={};\n    var liveUpdateRecord = getCNEScheduleRecord(cneId,lockedEditSnapshot);\n"],[5672,5673,"    var sheet = lockedEditSnapshot.sheet || ss.getSheetByName('CNE_Schedule');\n"],[5674,5675,"    // The complete strict layout below validates Participating_Wards too.\n"],[5713,5714,"    var editRowStarted=Date.now();\n    var lockedRow=cneLockedEditRow57_(sheet,editLayout,lockedEditSnapshot,rowNum,cneId);\n    logPerf('Update CNE [physical row]',editRowStarted);\n    if(!lockedRow)return {success:false,errorCode:'CNE_ROW_CHANGED',message:'CNE row changed. Refresh and retry.'};\n    var data = [headerRow, lockedRow];\n"],[5802,5802,"          prepareMutationOfficerBatch55_(inputRp);\n"],[6389,6390,"    var wardLayout=cneRequireMutationHeaders_(sheet,'CNE_Schedule');\n"],[6398,6399,"    var colMap = getHeaderMap(sheet,wardLayout.headerRow);\n"],[6417,6417,"    var idsStarted57=Date.now();\n"],[6418,6418,"    logPerf('CNE ID [batch snapshot]',idsStarted57);\n"],[7263,7264,"  putPublicHomeCache_(HOME_CACHE_NEWS, list, 900);\n"],[7677,7678,"  putPublicHomeCache_(HOME_CACHE_QUICK_LINKS, links, 900);\n"],[7906,7907,"    putPublicHomeCache_(HOME_CACHE_COORDINATOR, coordinatorResponse.data, 900);\n"],[8001,8002,"    if (response && response.success) putPublicHomeCache_(HOME_CACHE_COORDINATOR, response.data, 900);\n"],[8360,8363,"  var cmsPart57=Date.now();\n  var newsRes = handleGetNewsEvents({});logPerf('Home CMS [news]',cmsPart57);cmsPart57=Date.now();\n  var linksRes = handleGetQuickLinks({});logPerf('Home CMS [quick links]',cmsPart57);cmsPart57=Date.now();\n  var coordinatorRes = handleGetCoordinatorDesk({});logPerf('Home CMS [coordinator]',cmsPart57);\n"],[9310,9310,"  var materialStage57=Date.now();\n"],[9321,9321,"  logPerf('Material upload [input access]',materialStage57);materialStage57=Date.now();\n"],[9365,9365,"  logPerf('Material upload [file validation]',materialStage57);materialStage57=Date.now();\n"],[9421,9421,"  logPerf('Material upload [preflight and identity]',materialStage57);materialStage57=Date.now();\n"],[9432,9432,"  logPerf('Material upload [Drive creation]',materialStage57);materialStage57=Date.now();\n"],[9445,9445,"    logPerf('Material upload [lock wait]',materialStage57);materialStage57=Date.now();\n"],[9463,9465,"            var uploadLayout=cneRequireMutationHeaders_(sheet,'Material_List');\n            var colMap = getHeaderMap(sheet,uploadLayout.headerRow);\n"],[9496,9496,"  logPerf('Material upload [metadata commit]',materialStage57);materialStage57=Date.now();\n"],[9508,9509,"  logPerf('Material upload [audit and review]',materialStage57);\n  return {success:true,data:{materialProgress:{cneId:cneId,materialStatus:'Added'},cneId:cneId,driveFileId:newDriveFileId,fileName:finalFileName,fileType:ext.toUpperCase(),fileSize:fileSize,topic:record.topic,resourcePersonName:authoritativeRpName,hasFile:true,updatedAt:updatedAt,material:committedUpload},message:'CNE learning material uploaded to Drive.'};\n"],[10888,10888,"  var aiSaveStage57=Date.now();\n"],[10903,10903,"    logPerf('AI save [input and lock wait]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10912,10912,"    logPerf('AI save [live validation]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[10952,10952,"    logPerf('AI save [quota retrieval]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[11175,11175,"    logPerf('AI save [question preparation and write]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[11211,11211,"    logPerf('AI save [persisted verification]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[11237,11237,"    logPerf('AI save [quota commit]',aiSaveStage57);aiSaveStage57=Date.now();\n"],[11254,11254,"    logPerf('AI save [audit and review]',aiSaveStage57);\n"],[11938,11939,"  if(isCNEClosedForParticipantAccess(record)||isCNEQuestionsLockedCached_(cneId))return {success:false,errorCode:'QUESTIONS_LOCKED'};\n"],[12756,12756,"  var saveStage57=Date.now();\n"],[12777,12778,"  if (isCNEQuestionsLockedCached_(cneId)) {\n"],[12785,12785,"  logPerf('Question save [input access]',saveStage57);saveStage57=Date.now();\n"],[12893,12893,"  logPerf('Question save [payload validation]',saveStage57);saveStage57=Date.now();\n"],[12902,12902,"    logPerf('Question save [lock wait]',saveStage57);saveStage57=Date.now();\n"],[12917,12917,"    logPerf('Question save [live validation]',saveStage57);saveStage57=Date.now();\n"],[13015,13015,"    logPerf('Question save [row preparation]',saveStage57);saveStage57=Date.now();\n"],[13042,13042,"    logPerf('Question save [write]',saveStage57);saveStage57=Date.now();\n"],[13049,13049,"    logPerf('Question save [audit]',saveStage57);saveStage57=Date.now();\n"],[13054,13054,"    logPerf('Question save [review]',saveStage57);\n"],[17777,17777,"  var quizStart57=Date.now();\n"],[17778,17778,"  cneQuizPerf_('start approved pool',quizStart57);quizStart57=Date.now();\n"],[17791,17791,"  cneQuizPerf_('start selection and eligibility',quizStart57);quizStart57=Date.now();\n"],[17793,17793,"    cneQuizPerf_('start lock wait',quizStart57);quizStart57=Date.now();\n"],[17794,17794,"    cneQuizPerf_('start fresh session',quizStart57);quizStart57=Date.now();\n"],[17796,17796,"    cneQuizPerf_('start active check',quizStart57);quizStart57=Date.now();\n"],[17800,17800,"    cneQuizPerf_('start attempt write',quizStart57);\n"],[17926,17926,"  var activeStarted57=Date.now();\n"],[17929,17929,"  cneQuizPerf_('active attempt layout',activeStarted57);activeStarted57=Date.now();\n"],[17930,17930,"  cneQuizPerf_('active attempt employee search',activeStarted57);\n"],[17936,17936,"        var activeLookup57=Date.now();\n"],[17937,17937,"        cneQuizPerf_('active attempt record lookup',activeLookup57);\n"]]},"src/components/CNESchedule.tsx":{"edits":[[2135,2136,"          onUpdated={() => handleChildModalUpdated(activeReferenceCne.cneId,false,true)}\n"]]},"src/components/cne/CalendarFullCneDetails.tsx":{"edits":[[233,234,"        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false,true)}\r\n"]]},"src/components/common/ApplicationPerformancePanel.tsx":{"edits":[[22,23,"    const fresh=snapshot(),columns=['section','name','at_utc','calls','network_attempts','failed','min_ms','mean_ms','median_ms','p95_ms','max_ms','backend_mean_ms','backend_samples','repeat_candidates','post_save_candidates','observed_read_attempts','observed_write_attempts','sheet_samples','hits','misses','joined','warm_mean_ms','cold_mean_ms','session_label','retrieval_source','explicit_refresh','estimated_bytes','cache_evictions_since_clear','sheet_coverage','stage_elapsed_ms','stage_timing_kind','failure_category','application_release','progress_cache_outcome'];\n"],[24,25,"    const addRow=(row:unknown[],meta:unknown[]=[],label:string=fresh.label,outcome:unknown=null)=>rows.push([...row,...Array(Math.max(0,23-row.length)).fill(''),label,...meta,...Array(Math.max(0,8-meta.length)).fill(''),['baseline','quiz_reliability'].includes(String(row[0]))?'unknown':'ZIP57',outcome]);\n"],[27,28,"    for(const x of fresh.rows)addRow(['request',x.action,new Date(x.at).toISOString(),1,x.attempts,x.ok?0:1,x.elapsedMs,x.elapsedMs,x.elapsedMs,x.elapsedMs,x.elapsedMs,x.backendMs,x.backendMs===null?0:1,x.repeated?1:0,x.afterSave?1:0,x.sheet?.reads,x.sheet?.writes,x.sheet?1:0],['network',x.explicitRefresh?'yes':'no',null,null,x.sheet?'partial: selected value attempts':'unmeasured',null,null,x.failureCategory],fresh.label,x.progressCacheOutcome);\n"],[31,32,"    for(const x of fresh.rows)for(const [tag,elapsed] of Object.entries(x.stages||{}))addRow(['backend_stage',x.action+' / '+tag,new Date(x.at).toISOString()],[ 'network',x.explicitRefresh?'yes':'no',null,null,null,elapsed,/^(handleGetCNEAnalytics|handleGetHomeDashboard \\[impact\\]|Program Impact \\[schedule\\]|handleGetHomeDashboard \\[CMS reads\\]|Ward publish \\[ID allocation and row build\\]|Create CNE \\[row preparation\\]|Update CNE \\[record validation and assembly\\]|Quiz \\[start selection and eligibility\\]|Quiz \\[start active check\\]|Quiz \\[active attempt\\])/.test(tag)?'cumulative':'independent']);\n"]]},"src/services/api.ts":{"edits":[[0,1,"import {mergeCreatedRecord56,mergeQuestionProgress56,mergeFinalizedProgress56,mergeMaterialProgress57} from './mutationCache56';\n"],[751,752,"          const measurement57=recordApiTiming(timingAction, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration, timingContext, busyAttempt+1, result?._perfSheet, result?._perfStages);\n"],[817,817,"              const priorMaterialProgress=canSeed&&target?getMemorySnapshot<ApiResponse<CNEActivityProgress>>('getCNEActivityProgress',scope,{cneId:target}):null;\n"],[819,819,"              if(action==='uploadLearningResource'&&target){\n                const info=result.data?.materialProgress;\n                const progress=priorMaterialProgress?.response.data&&info?mergeMaterialProgress57(priorMaterialProgress.response.data,target,info):null;\n                if(progress&&priorMaterialProgress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorMaterialProgress,getCacheGeneration());\n                if(measurement57)measurement57.progressCacheOutcome=!canSeed?'intervening_invalidation':!priorMaterialProgress?'missing_or_expired':!info?'missing_receipt':!progress?'incompatible':peekMemoryResponse('getCNEActivityProgress',scope,{cneId:target})?'merged':'restore_rejected';\n              }\n"],[825,828,"              if(target&&['saveCNEQuestions','importCNEReferenceQuestion','generateCNEQuestions'].includes(action)){\n                const progress=priorQuestionProgress?.response.data&&questionProgress?mergeQuestionProgress56(priorQuestionProgress.response.data,target,questionProgress):null;\n                if(progress&&priorQuestionProgress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorQuestionProgress,getCacheGeneration());\n                if(measurement57)measurement57.progressCacheOutcome=!canSeed?'intervening_invalidation':!priorQuestionProgress?'missing_or_expired':!questionProgress?'missing_receipt':!progress?'incompatible':peekMemoryResponse('getCNEActivityProgress',scope,{cneId:target})?'merged':'restore_rejected';\n"]]},"src/services/apiTiming.ts":{"edits":[[2,3,"export type ApiTiming = { action:string; elapsedMs:number; backendMs:number|null; ok:boolean; at:number; attempts:number; repeated:boolean; afterSave:boolean; sheet:SheetTiming|null; explicitRefresh:boolean; stages:Record<string,number>|null; progressCacheOutcome?:'merged'|'missing_or_expired'|'intervening_invalidation'|'missing_receipt'|'incompatible'|'restore_rejected'; failureCategory?:'timeout'|'network_or_parse'|'response_parse'|'browser_offline'|'http'|'backend' };\n"],[8,9,"const STAGE_TAGS:ReadonlySet<string>=new Set([\"getCNEScheduleSnapshot [raw values]\",\"getCNEScheduleSnapshot [duration display]\",\"handleGetCNERecords [schedule snapshot]\",\"handleGetCNERecords [officer name map]\",\"handleGetCNERecords [participant projected read]\",\"handleGetCNERecords [participant index]\",\"handleGetCNERecords [authorized record assembly]\",\"handleGetCNEAnalytics [schedule read]\",\"handleGetCNEAnalytics [schedule aggregation]\",\"handleGetCNEAnalytics [participant projected read]\",\"handleGetCNEAnalytics [participant aggregation and output]\",\"Quiz [dashboard summary]\",\"Quiz [dashboard leaderboard]\",\"Quiz [dashboard progress]\",\"Quiz [dashboard insight]\",\"Update CNE [input validation]\",\"Update CNE [lock wait]\",\"Update CNE [live validation and coverage]\",\"Update CNE [record validation and assembly]\",\"Update CNE [write]\",\"Update CNE [audit]\",\"Update CNE [projection]\",\"Ward publish [input validation]\",\"Ward publish [staffing master]\",\"Ward publish [lock wait]\",\"Ward publish [live validation]\",\"Ward publish [receipt lookup]\",\"Ward publish [ID allocation and row build]\",\"Ward publish [write and flush]\",\"Ward publish [receipt confirmation]\",\"Ward publish [audit]\",\"Ward publish [record projection]\",\"Attendance remove [lock wait]\",\"Attendance remove [live validation]\",\"Attendance remove [roster and evidence]\",\"Attendance remove [write and totals]\",\"Attendance remove [audit]\",\"Attendance add [input and employee validation]\",\"Attendance add [lock wait]\",\"Attendance add [live validation]\",\"Attendance add [roster and duplicates]\",\"Attendance add [write and totals]\",\"Attendance add [audit]\",\"handleGetHomeDashboard [impact]\",\"handleGetHomeDashboard [today schedule]\",\"handleGetHomeDashboard [CMS reads]\",\"Ward publish [fresh session]\",\"Ward publish [employee batch preparation]\",\"Ward publish [fresh Area]\",\"Ward publish [fresh Teaching Mode]\",\"Ward publish [live employee and area authorization]\",\"Create CNE [input validation]\",\"Create CNE [staffing master]\",\"Create CNE [lock wait]\",\"Create CNE [live validation]\",\"Create CNE [employee validation]\",\"Create CNE [row preparation]\",\"Create CNE [write and attendance]\",\"Create CNE [audit]\",\"Create CNE [receipt projection]\",\"Finalize CNE [input validation]\",\"Finalize CNE [lock wait]\",\"Finalize CNE [live validation]\",\"Finalize CNE [attendance and scores]\",\"Finalize CNE [write and QR closure]\",\"Finalize CNE [audit]\",\"Finalize CNE [receipt projection]\",\"Reference import [input validation]\",\"Reference import [source lookup and validation]\",\"Reference import [lock wait]\",\"Reference import [live validation]\",\"Reference import [question rows and duplicates]\",\"Reference import [write confirmation]\",\"Reference import [audit]\",\"Ward counts [Area master]\",\"Ward counts [staff master]\",\"Program Impact [schedule snapshot]\",\"Program Impact [participant projection]\",\"Employee names [execution cache]\",\"Employee names [server cache]\",\"Employee names [cold projection]\",\"Employee directory [server cache]\",\"Employee directory [projection]\",\"AI save [audit and review]\",\"AI save [input and lock wait]\",\"AI save [live validation]\",\"AI save [persisted verification]\",\"AI save [question preparation and write]\",\"AI save [quota commit]\",\"AI save [quota retrieval]\",\"CNE ID [batch snapshot]\",\"CNE ID [collision checks]\",\"CNE ID [entropy]\",\"Home CMS [coordinator]\",\"Home CMS [news]\",\"Home CMS [quick links]\",\"Material upload [Drive creation]\",\"Material upload [audit and review]\",\"Material upload [file validation]\",\"Material upload [input access]\",\"Material upload [lock wait]\",\"Material upload [metadata commit]\",\"Material upload [preflight and identity]\",\"Question save [audit]\",\"Question save [input access]\",\"Question save [live validation]\",\"Question save [lock wait]\",\"Question save [payload validation]\",\"Question save [review]\",\"Question save [row preparation]\",\"Question save [write]\",\"Update CNE [physical row]\",\"Quiz [active attempt]\",\"Quiz [active attempt employee search]\",\"Quiz [active attempt layout]\",\"Quiz [active attempt record lookup]\",\"Quiz [start active check]\",\"Quiz [start approved pool]\",\"Quiz [start attempt write]\",\"Quiz [start fresh session]\",\"Quiz [start lock wait]\",\"Quiz [start selection and eligibility]\"]);\n"],[30,31,"export function recordApiTiming(action:string,elapsedMs:number,backendMs:unknown,ok:boolean,startedGeneration:number,context?:TimingContext,attempts=1,sheet?:unknown,stages?:unknown,failureCategory?:ApiTiming['failureCategory']):ApiTiming|undefined{\n"],[43,43,"  return recent[recent.length-1];\n"]]},"src/services/mutationCache56.ts":{"edits":[[24,24,"\n// ZIP57: do not extend unrelated Progress fields' lifetime.\nexport function mergeMaterialProgress57(prior:CNEActivityProgress,cneId:string,info:any):CNEActivityProgress|null {\n  if(prior.progressVersion!==2||prior.cneId!==cneId||prior.lifecycleStatus!=='Scheduled'||info?.cneId!==cneId||info.materialStatus!=='Added')return null;\n  return {...prior,materialStatus:'Added'};\n}\n"]]},"scripts/zip57-retrieval-checks.cjs":{"create":"const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto');\nconst root=path.resolve(__dirname,'..'),gas=require('./apps-script-source.cjs').readAppsScriptSource(root),plain=x=>JSON.parse(JSON.stringify(x));\nconst c={console,Logger:{log(){}}};vm.createContext(c);vm.runInContext(gas,c);\nconst tests=[];const add=(n,f)=>tests.push([n,f]);\nfunction sheet(grid){let reads=0,cells=0;return {getLastRow:()=>grid.length,getLastColumn:()=>grid[0].length,getRange(r,col,n=1,w=1){return {getValues(){reads++;cells+=n*w;return grid.slice(r-1,r-1+n).map(x=>x.slice(col-1,col-1+w));}}},stats:()=>({reads,cells})};}\nadd('Locked edit snapshot matches fresh row and transfers fewer cells; guards physical identity',()=>{const headers=Array.from({length:29},(_,i)=>i===0?'CNE_ID':'H'+i),row=headers.map((_,i)=>i===0?'CNE-A':i),a=sheet([headers,row]),b=sheet([headers,row]),layout={headerRow:headers,width:headers.length},snapshot={sheet:b,rowIndex:2,colMap:c.buildHeaderMapFromRow_(headers),row:row.slice()};const full=a.getRange(2,1,1,headers.length).getValues()[0],out=c.cneLockedEditRow57_(b,layout,snapshot,2,'CNE-A');assert.deepEqual(plain(out),full);assert.equal(b.stats().cells,1);assert.equal(a.stats().reads,b.stats().reads);out[1]=999;assert.equal(snapshot.row[1],1);row[0]='CNE-B';assert.equal(c.cneLockedEditRow57_(b,layout,snapshot,2,'CNE-A'),null);console.log('ZIP57_ROW_BENCH '+JSON.stringify({full:a.stats(),snapshot:{reads:1,cells:1}}));});\nadd('Incompatible header mapping falls back to actual row; wrong ID rejected',()=>{const headers=['Topic','CNE_ID','Status'],row=['Topic','CNE-A','Scheduled'],s=sheet([headers,row]),layout={headerRow:headers,width:3};const snapshot={sheet:s,rowIndex:2,colMap:{cneid:0,topic:1,status:2},row:['CNE-A','Old','Scheduled']};assert.deepEqual(plain(c.cneLockedEditRow57_(s,layout,snapshot,2,'CNE-A')),row);assert.equal(s.stats().cells,3);assert.equal(c.cneLockedEditRow57_(s,layout,snapshot,2,'CNE-B'),null);});\nadd('Question lock equivalence for participant completion, locked row and unrelated records',()=>{const h=Array.from({length:9},(_,i)=>'H'+i);let rows=[],qRows=[];const participant=(id,status)=>{const r=h.map(()=> '');r[1]=id;r[8]=status;return r;};const restore={};for(const k of ['isCNEQuestionsLockedCached_','markCNEQuestionsLockedCache_','cneParticipantSheet_','cneParticipantAllRows_','getQuestionsSheet','getQuestionColIndexes','findExactRowsInColumn_'])restore[k]=c[k];try{c.isCNEQuestionsLockedCached_=()=>false;c.markCNEQuestionsLockedCache_=()=>{};c.cneParticipantSheet_=o=>{o.value={positions:h.map((_,i)=>i)};return sheet([h,...rows]);};c.cneParticipantAllRows_=()=>rows;c.getQuestionsSheet=()=>sheet([['CNE_ID','Is_Locked'],...qRows]);c.getQuestionColIndexes=()=>({cneId:0,isLocked:1});c.findExactRowsInColumn_=()=>qRows.map((r,i)=>r[0].trim().toUpperCase()==='A'?i+2:0).filter(Boolean);for(const [r,q,expected] of [[[participant('B','COMPLETED')],[['B','YES'],['A','NO']],false],[[participant(' a ',' completed ')],[['A','NO']],true],[[],[['A','YES']],true],[[],[['A','NO']],false]]){rows=r;qRows=q;assert.equal(c.isCNEQuestionsLocked('A',{status:'Scheduled'}),expected);assert.equal(c.isCNEQuestionsLocked('A',{status:'Scheduled'},{}),expected);}}finally{Object.assign(c,restore);}});\nadd('Longer display TTL evaluated without changing authoritative roster and retrospective names',()=>{const source=fs.readFileSync(path.join(root,'Code.gs'),'utf8');assert(source.includes('putToScriptCache(cacheKey, map, 900)'));assert(source.includes('retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]'));assert(source.includes(\"staffString,extStaffClean.join(', '),retrospectiveNames57)\"));let t=0;const simulate=ttl=>{let expiry=0,n=0;for(t=0;t<1800;t+=120){if(t>=expiry){n++;expiry=t+ttl;}}return n;};assert(simulate(900)<simulate(300));console.log('ZIP57_TTL_MODEL '+JSON.stringify({fiveMinuteMisses:simulate(300),fifteenMinuteMisses:simulate(900),seconds:1800,interval:120}));});\nadd('Production and protected lockfile, quiz and report hashes',()=>{for(const [f,h] of Object.entries({'bun.lock':'0dd58a85f56e9421c971bf0420ac52acde0bc4770c5be34edbb988f41b49ce51','src/components/QuizPage.tsx':'9de50f0a22d38ce108628c1bb09ad18b458ebfe1901e1e921a89d86a0a0e4f92','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32'})){if(f==='bun.lock'&&!fs.existsSync(path.join(root,f)))continue;assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,f))).digest('hex'),h);}assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('content=\"ZIP57\"'));});\nfor(const [n,f] of require('./browser-cache-checks.cjs').makeCases(root).filter(([n])=>n.startsWith('ZIP57')))add(n,f);\n(async()=>{let passed=0;for(const [n,f] of tests){try{await f();passed++;console.log('PASS '+n);}catch(e){console.error('FAIL '+n,e.stack);}}console.log('ZIP57_RETRIEVAL '+JSON.stringify({checks:tests.length,passed}));if(passed!==tests.length)process.exitCode=1;})();\n"}}
+<<<END EXACT LINE PATCH>>>
+

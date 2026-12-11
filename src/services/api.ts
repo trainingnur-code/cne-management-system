@@ -1,4 +1,4 @@
-import {mergeCreatedRecord56,mergeQuestionProgress56,mergeFinalizedProgress56} from './mutationCache56';
+import {mergeCreatedRecord56,mergeQuestionProgress56,mergeFinalizedProgress56,mergeMaterialProgress57} from './mutationCache56';
 import {mergeWardCreatedRecords55,mergeAttendanceProgress55} from './mutationCache55';
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
 import type { TopicGenerationStage, TopicGenerationStageResult } from '../components/cne/topicGenerationStages';
@@ -749,7 +749,7 @@ export class ApiService {
             continue;
           }
 
-          recordApiTiming(timingAction, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration, timingContext, busyAttempt+1, result?._perfSheet, result?._perfStages);
+          const measurement57=recordApiTiming(timingAction, performance.now() - timingStarted, result?._perfMs, result?.success === true, timingGeneration, timingContext, busyAttempt+1, result?._perfSheet, result?._perfStages);
           // An old request must not clear a newer login or publish old private data.
           const independentQr = ['getPostTestQuestions','submitPostTest','getPostTestSubmissionResult'].includes(action) && !!params.qrToken;
           if (action !== 'logoutSession' && shouldSendSession && session && !independentQr && this.getSessionUser()?.token !== session.token) {
@@ -815,17 +815,25 @@ export class ApiService {
                 restoreMemorySnapshot('getCNEScheduleAll',scope,{}, {success:true,data:{...prior,records,total:records.length}},priorSchedule,getCacheGeneration());
               }
             } else if(/^(upload|delete|save).*?(LearningResource|ReferenceMaterial)/i.test(action)){
+              const priorMaterialProgress=canSeed&&target?getMemorySnapshot<ApiResponse<CNEActivityProgress>>('getCNEActivityProgress',scope,{cneId:target}):null;
               publishCacheInvalidation(['getReferenceMaterial','listLearningResources','getCNEActivityProgress'],target);
               if(target && result.data?.material?.cneId===target)seed('getReferenceMaterial',{cneId:target},15*60_000,result.data.material);
+              if(action==='uploadLearningResource'&&target){
+                const info=result.data?.materialProgress;
+                const progress=priorMaterialProgress?.response.data&&info?mergeMaterialProgress57(priorMaterialProgress.response.data,target,info):null;
+                if(progress&&priorMaterialProgress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorMaterialProgress,getCacheGeneration());
+                if(measurement57)measurement57.progressCacheOutcome=!canSeed?'intervening_invalidation':!priorMaterialProgress?'missing_or_expired':!info?'missing_receipt':!progress?'incompatible':peekMemoryResponse('getCNEActivityProgress',scope,{cneId:target})?'merged':'restore_rejected';
+              }
             } else if(/^(save|generate|import|replace|delete|finalize).*?(CNEQuestions|CNEReferenceQuestion|CNEQuestion)/i.test(action) || (action==='getQRToken'&&!params.checkOnly)){
               const priorQuestionProgress=canSeed&&target?getMemorySnapshot<ApiResponse<CNEActivityProgress>>('getCNEActivityProgress',scope,{cneId:target}):null;
               publishCacheInvalidation(['getCNEQuestionWorkspace','getCNEQuestions','getCNEActivityProgress','getCNEAnalytics'],target);
               const confirmedQuestions=['saveCNEQuestions','importCNEReferenceQuestion'].includes(action)?result.data?.questions:action==='generateCNEQuestions'&&params.topicStage==='SAVE'?result.data?.review?.questions:undefined;
               if(target && Array.isArray(confirmedQuestions))seed('getCNEQuestions',{cneId:target},3*60_000,confirmedQuestions);
               const questionProgress=action==='generateCNEQuestions'&&params.topicStage==='SAVE'?result.data?.review?.questionProgress:result.data?.questionProgress;
-              if(priorQuestionProgress?.response.data&&target&&questionProgress){
-                const progress=mergeQuestionProgress56(priorQuestionProgress.response.data,target,questionProgress);
-                if(progress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorQuestionProgress,getCacheGeneration());
+              if(target&&['saveCNEQuestions','importCNEReferenceQuestion','generateCNEQuestions'].includes(action)){
+                const progress=priorQuestionProgress?.response.data&&questionProgress?mergeQuestionProgress56(priorQuestionProgress.response.data,target,questionProgress):null;
+                if(progress&&priorQuestionProgress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorQuestionProgress,getCacheGeneration());
+                if(measurement57)measurement57.progressCacheOutcome=!canSeed?'intervening_invalidation':!priorQuestionProgress?'missing_or_expired':!questionProgress?'missing_receipt':!progress?'incompatible':peekMemoryResponse('getCNEActivityProgress',scope,{cneId:target})?'merged':'restore_rejected';
               }
             } else if(action==='registerCneInterest'||action==='withdrawCneInterest')publishCacheInvalidation(['getMyCneInterestStatus'],target);
             else if(/^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete)/i.test(action)&&/(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action))publishCacheInvalidation(RECORD_DEPENDENCIES,target);

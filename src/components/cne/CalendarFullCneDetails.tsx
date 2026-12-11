@@ -231,7 +231,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     <Suspense fallback={<WorkspaceActivityLoading title={activeActivity==='material'?'Learning Material':activeActivity==='questions'?'Question Management':activeActivity==='qr'?'QR Code Management':activeActivity==='participants'?'Attendance & Participants':activeActivity==='finalize'?'Attendance & Completion':'Post-Test Evaluation'} onCancel={()=>setActiveActivity(null)}/>}>
       {activeActivity === 'material' && <CNEReferenceModal
         cne={cne} isAuthorized={canOperateNow}
-        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false)}
+        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false,true)}
         onNavigateToQuestions={() => launchNext('questions')}
       />}
       {activeActivity === 'questions' && <CNEQuestionsModal

@@ -1,3 +1,4 @@
+import { QuizElapsedTime, elapsedQuizSeconds, formatQuizElapsed, rememberQuizStart, restoreQuizStart, forgetQuizStart } from './common/QuizElapsedTime';
 import { RenderRecoveryBoundary } from './common/RenderRecoveryBoundary';
 import { validateQuizResult, quizResultFormatLabel } from '../utils/quizResult';
 import { readQuizRecovery, writeQuizRecovery, clearQuizRecovery, type QuizRecovery } from '../services/quizRecovery';
@@ -154,6 +155,10 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const [practiceExhausted,setPracticeExhausted] = useState(false);
   const [practiceNextMessage,setPracticeNextMessage] = useState('');
   const [results,setResults] = useState<QuizResult | null>(null);
+  const [showQuestionReview,setShowQuestionReview] = useState(false);
+  const [resultElapsed,setResultElapsed] = useState<number|null>(null);
+  const [showUnitPerformance,setShowUnitPerformance] = useState(false);
+  const [showFormatPerformance,setShowFormatPerformance] = useState(false);
   const [resultFilter,setResultFilter] = useState<'all'|'incorrect'|'correct'>('all');
   const [expandedReview,setExpandedReview] = useState<number|null>(null);
   const [busy,setBusy] = useState(false);
@@ -315,18 +320,18 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const replaceBatchAnswers=(answers:Record<string,string>)=>{batchAnswersRef.current=answers;setBatchAnswers(answers);};
   const markRecovery=(id:string,phase:QuizRecovery['phase'])=>{const value={attemptId:id,phase};recoveryRef.current=value;writeQuizRecovery(user.employeeId,value);if(mounted.current)setRecovery(value);};
   const forgetRecovery=(id:string)=>{clearQuizRecovery(user.employeeId,id);if(recoveryRef.current?.attemptId===id)recoveryRef.current=null;if(mounted.current)setRecovery(old=>old?.attemptId===id?null:old);};
-  const acceptResult=(data:unknown,id:string)=>{
+  const acceptResult=(data:unknown,id:string,startedAt?:string)=>{
     // A successful result response with matching ID confirms completion even
     // if optional review data is malformed. Never claim this on timeout.
     if(data&&typeof data==='object'&&(data as {attemptId?:unknown}).attemptId===id){
       const current=readQuizRecovery(user.employeeId)||recoveryRef.current;
       if(!current||current.attemptId===id||current.phase==='confirmed')markRecovery(id,'confirmed');
-      clearDraft({attemptId:id} as QuizAttempt);
+      clearDraft({attemptId:id} as QuizAttempt);forgetQuizStart(user.employeeId,id);
     }
     let result:QuizResult;
     try{result=validateQuizResult(data,id);}catch(e){recordQuizDiagnostic('result-render','invalid-response');throw e;}
     if(!mounted.current)return;
-    setResults(result);setResultFilter('all');setExpandedReview(null);setResultRevision(n=>n+1);
+    setResults(result);setResultElapsed(elapsedQuizSeconds(startedAt));setShowQuestionReview(false);setShowUnitPerformance(false);setShowFormatPerformance(false);setResultFilter('all');setExpandedReview(null);setResultRevision(n=>n+1);
     setAttempt(null);setScoredBatch([]);replaceBatchAnswers({});setQuestion(null);setBatchMessage('');setPage('result');
     prefetchedBatches.current={};
     setHome(prev=>({...prev,activeAttempt:prev.activeAttempt?.attemptId===id?null:prev.activeAttempt}));
@@ -348,6 +353,10 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
 
   const loadScoredBatch = useCallback(async(a:QuizAttempt) => {
     const start=a.committedCount;
+    const startedAt=restoreQuizStart(user.employeeId,a.attemptId,a.startedAt);
+    // Keep the confirmed starting point through batches and refreshes.
+    a={...a,startedAt};
+    if(startedAt)rememberQuizStart(user.employeeId,a.attemptId,startedAt);
     setAttempt(a);setQuestion(null);setScoredBatch([]);replaceBatchAnswers({});setPage('scored');
     setBusy(true);setError('');
     try{
@@ -355,7 +364,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         markRecovery(a.attemptId,'committed');
         const completed=await measureQuizAction('complete',()=>ApiService.completeQuizScored(a.attemptId));
         if(!completed.success||!completed.data)throw new Error(completed.message||'Could not confirm completion. Check the saved attempt.');
-        acceptResult(completed.data,a.attemptId);
+        acceptResult(completed.data,a.attemptId,a.startedAt);
         if(mounted.current)void refreshHome(false).catch(()=>{});return;
       }
       const questions=await fetchBatch(a,start);
@@ -387,7 +396,9 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       if(!res.success||!res.data)throw new Error(res.message || 'Could not start quiz.');
       if(!mounted.current)return;
       prefetchedBatches.current={};
-      await loadScoredBatch(res.data);
+      const startedAt=elapsedQuizSeconds(res.data.startedAt)!==null?res.data.startedAt!:new Date().toISOString();
+      rememberQuizStart(user.employeeId,res.data.attemptId,startedAt);
+      await loadScoredBatch({...res.data,startedAt});
     }catch(e){setError(String((e as Error).message||e));}
     finally{scoredOperation.current=false;if(mounted.current)setBusy(false);}
   };
@@ -414,7 +425,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     try{
       const res=await ApiService.cancelQuizScored(id);
       if(!res.success)throw new Error(res.message||'Could not cancel the quiz.');
-      clearDraft({attemptId:id} as QuizAttempt);forgetRecovery(id);
+      clearDraft({attemptId:id} as QuizAttempt);forgetRecovery(id);forgetQuizStart(user.employeeId,id);
       if(!mounted.current)return;
       setAttempt(null);setQuestion(null);setScoredBatch([]);replaceBatchAnswers({});prefetchedBatches.current={};
       setPage('home');setCancelTarget(null);setHome(prev=>prev?{...prev,activeAttempt:null}:prev);
@@ -639,7 +650,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     </section>}
     {page==='scored'&&attempt&&question&&<section aria-label="Scored Quiz progress" className="space-y-2 rounded-xl border border-teal-100 bg-white px-3 py-2.5 shadow-sm sm:px-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-        <h2 className="font-bold text-slate-800">Scored Quiz · Batch {Math.floor(attempt.committedCount/SCORED_BATCH_SIZE)+1}/{Math.ceil(attempt.questionCount/SCORED_BATCH_SIZE)}</h2>
+        <h2 className="font-bold text-slate-800">Scored Quiz · Batch {Math.floor(attempt.committedCount/SCORED_BATCH_SIZE)+1}/{Math.ceil(attempt.questionCount/SCORED_BATCH_SIZE)}</h2><QuizElapsedTime key={attempt.attemptId} startedAt={attempt.startedAt}/>
         <span className="font-semibold tabular-nums text-teal-800">{batchAnswered}/{scoredBatch.length} answered <span className="font-normal text-slate-500">· {attempt.committedCount} saved</span></span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Scored Quiz answer progress" aria-valuemin={0} aria-valuemax={attempt.questionCount} aria-valuenow={Math.min(attempt.questionCount,attempt.committedCount+batchAnswered)}>
@@ -812,11 +823,11 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     {page==='result'&&results&&<RenderRecoveryBoundary key={`${results.attemptId}:${resultRevision}`} scope="result-render" fallback={()=> <div role="alert" className="space-y-3 rounded-xl border border-amber-200 bg-white p-4">
       <h2 className="font-bold">Your Quiz has been completed</h2><p className="text-sm">Your result was confirmed by the server, but the detailed display could not be opened. Do not submit again.</p>
       <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void openCompletedResult(results.attemptId)} className="min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Retry Result</button><span className="self-center text-xs text-slate-600">Use the header’s Back button to return to the dashboard.</span></div>
-    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="ZIP55B" className="space-y-5">
+    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="ZIP57A" className="space-y-5">
       <div className="overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-cyan-50 px-3 py-2.5 sm:px-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white"><Award className="h-6 w-6" aria-hidden="true"/></span>
-          <div><h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">Scored Quiz Results</h2><p className="text-xs text-slate-600">Clinical knowledge assessment summary</p></div>
+          <div><h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">Scored Quiz Results</h2><p className="text-xs text-slate-600">Clinical knowledge assessment summary{resultElapsed!==null&&<span className="ml-2 whitespace-nowrap font-semibold text-teal-800" title="Elapsed wall time from attempt start to confirmed completion">· Time taken: {formatQuizElapsed(resultElapsed)}</span>}</p></div>
         </div>
         <div className="space-y-5 p-4 sm:p-6">
           <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
@@ -842,20 +853,18 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         </div>
       </div>
       {!!results.unitScores?.length&&<div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3 sm:px-6"><h3 className="flex items-center gap-2 text-sm font-bold text-slate-900"><Activity className="h-4 w-4 text-teal-700" aria-hidden="true"/> Unit-wise Performance</h3></div>
-        <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-6">{results.unitScores.map(u=><div key={u.unit} className="min-w-0 space-y-2 rounded-xl border border-slate-100 bg-white p-3.5">
+        <h3><button type="button" aria-expanded={showUnitPerformance} aria-controls="cne-quiz-unit-performance" onClick={()=>setShowUnitPerformance(v=>!v)} className="flex min-h-11 w-full items-center justify-between gap-2 bg-slate-50/70 px-4 py-3 text-left text-sm font-bold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-teal-700 sm:px-6"><span className="flex items-center gap-2"><Activity className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true"/> Unit-wise Performance</span><ChevronDown className={`h-4 w-4 shrink-0 text-teal-700 ${showUnitPerformance?'rotate-180':''}`} aria-hidden="true"/></button></h3>
+        <div id="cne-quiz-unit-performance" hidden={!showUnitPerformance}>{showUnitPerformance&&<div className="grid gap-4 border-t border-slate-100 p-4 sm:grid-cols-2 sm:p-6">{results.unitScores.map(u=><div key={u.unit} className="min-w-0 space-y-2 rounded-xl border border-slate-100 bg-white p-3.5">
           <div className="flex items-start justify-between gap-3"><span className="text-xs font-semibold leading-relaxed text-slate-800">{u.unit}</span><span className="shrink-0 text-xs font-bold text-teal-800">{u.correct}/{u.total}</span></div>
           <div className="h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={`${u.unit} accuracy`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={u.total?Math.round(u.correct/u.total*100):0}>
             <div className="h-full rounded-full bg-teal-600" style={{width:`${u.total?Math.max(0,Math.min(100,u.correct/u.total*100)):0}%`}}/>
           </div>
-        </div>)}</div>
+        </div>)}</div>}</div>
       </div>}
-      {!!results.formatScores?.length&&<div className="rounded-2xl border border-slate-200 bg-white p-4"><h3 className="mb-3 font-bold text-slate-800">Response Format Performance</h3><div className="grid gap-2 sm:grid-cols-3">{results.formatScores.map((f,i)=><div key={`${f.responseFormat}:${i}`}  className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{quizResultFormatLabel(f.responseFormat)}</strong><p>{f.correct}/{f.total} correct</p></div>)}</div></div>}
+      {!!results.formatScores?.length&&<div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><h3><button type="button" aria-expanded={showFormatPerformance} aria-controls="cne-quiz-format-performance" onClick={()=>setShowFormatPerformance(v=>!v)} className="flex min-h-11 w-full items-center justify-between gap-2 bg-slate-50/70 px-4 py-3 text-left text-sm font-bold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-teal-700 sm:px-6"><span className="flex items-center gap-2"><ListChecks className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true"/> Response Format Performance</span><ChevronDown className={`h-4 w-4 shrink-0 text-teal-700 ${showFormatPerformance?'rotate-180':''}`} aria-hidden="true"/></button></h3><div id="cne-quiz-format-performance" hidden={!showFormatPerformance}>{showFormatPerformance&&<div className="grid gap-2 border-t border-slate-100 p-4 sm:grid-cols-3">{results.formatScores.map((f,i)=><div key={`${f.responseFormat}:${i}`}  className="rounded-lg bg-slate-50 p-3 text-sm"><strong>{quizResultFormatLabel(f.responseFormat)}</strong><p>{f.correct}/{f.total} correct</p></div>)}</div>}</div></div>}
       <section className="space-y-3" aria-label="Completed Scored Quiz question review">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 sm:text-base"><BookOpenCheck className="h-5 w-5 text-teal-700" aria-hidden="true"/> Question Review & Explanations</h3>
-          <span className="text-xs font-semibold text-slate-500">{results.review.length} questions</span>
-        </div>
+        <h3 className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><button type="button" aria-expanded={showQuestionReview} aria-controls="cne-quiz-question-review" onClick={()=>{setShowQuestionReview(v=>!v);setExpandedReview(null);}} className="flex min-h-11 w-full items-center justify-between gap-2 bg-slate-50/70 px-4 py-3 text-left text-sm font-bold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-teal-700 sm:px-6"><BookOpenCheck className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true"/><span className="min-w-0 flex-1">Question Review & Explanations <span className="block text-xs font-semibold text-slate-500">{results.review.length} questions</span></span><ChevronDown className={`h-4 w-4 shrink-0 text-teal-700 ${showQuestionReview?'rotate-180':''}`} aria-hidden="true"/></button></h3>
+        <div id="cne-quiz-question-review" hidden={!showQuestionReview} className="space-y-3">{showQuestionReview&&<>
         {/* Filters appear only on the COMPLETED result page, never in a scored batch. */}
         <div role="group" aria-label="Filter completed question review" className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 sm:inline-flex sm:gap-2">
           {([
@@ -897,6 +906,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
               </div>}
             </article>;
           })}
+        </>}</div>
       </section>
     </div>}/></RenderRecoveryBoundary>}
     {confirmBack&&<div ref={leaveDialogRef} tabIndex={-1} className="fixed inset-0 z-[155] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4" role="dialog" aria-modal="true" aria-label="Leave unfinished scored quiz">

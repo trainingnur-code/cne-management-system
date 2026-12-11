@@ -12219,7 +12219,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       refreshMutationSession:session=>({success:true,session}),getAreaStatusMap_:()=>({NICU:'ACTIVE'}),
       getTeachingModeStatusMap_:()=>({'LECTURE CUM DISCUSSION':'ACTIVE'}),
       getOrCreateSheet:()=>sheet,getSpreadsheet:()=>({getSheetByName:()=>sheet}),getHeaderMap:()=>cm,
-      cneRequireMutationHeaders_:()=>{for(const field of f)if(!Object.hasOwn(cm,field))throw Error('MISSING_HEADER: '+field);},
+      cneRequireMutationHeaders_:()=>{for(const field of f)if(!Object.hasOwn(cm,field))throw Error('MISSING_HEADER: '+field);return {headerRow:f,width:f.length};},
       cneRequireMappedColumn_:(map,field)=>{const key=String(field).toLowerCase().replace(/[^a-z0-9]/g,'');if(!Object.hasOwn(map,key))throw Error('MISSING_HEADER: '+field);return map[key];},
       ensureParticipatingWardsHeader_:()=>{},
       resolveWardLevelWards_:selected=>({success:true,wards:selected,coverageAreasSnapshot:'NICU:42',totalAllottedStaff:42}),
@@ -13195,7 +13195,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 // function with a mock schedule row and fresh post-lock role, not string-only assertions.
 if (selected.some(item => item.id === 'performance') && passed === selected.length) {
   const gas = readAppsScriptSource();
-  const start = gas.indexOf('function handleUpdateCNE(');
+  const start = gas.indexOf('function cneLockedEditRow57_(');
   const end = gas.indexOf('function parseDurationToSeconds(', start);
   assert(start >= 0 && end > start, 'Completed CNE update handler not found');
   const handler = gas.slice(start, end);
@@ -13223,7 +13223,8 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       readKayakalpModules_:()=>[{name:'Module A',status:'ACTIVE'},{name:'Module B',status:'ACTIVE'},{name:'Inactive',status:'INACTIVE'}],
       getSpreadsheet:()=>({getSheetByName:name=>name==='CNE_Schedule'?sheet:null}),
       getHeaderMap:()=>Object.fromEntries(headers.map((x,i)=>[x.toLowerCase().replace(/[^a-z0-9]/g,''),i])),
-      cneRequireMutationHeaders_:()=>({headerRow:headers}),
+      cneRequireMutationHeaders_:()=>({headerRow:headers,width:headers.length}),
+      buildHeaderMapFromRow_:row=>Object.fromEntries(row.map((x,i)=>[x.toLowerCase().replace(/[^a-z0-9]/g,''),i])),
       cneRequireMappedColumn_:(map,field)=>{const key=String(field).toLowerCase().replace(/[^a-z0-9]/g,'');if(!Object.hasOwn(map,key))throw Error('MISSING_HEADER: '+field);return map[key];},
       LockService:{getScriptLock:()=>({waitLock:()=>{events.locks++;},releaseLock:()=>{}})},
       refreshMutationSession:()=>({success:true,session:{employeeId:'STAFF001',role:freshRole,assignedAreas:['ICU']}}),
@@ -13402,7 +13403,7 @@ if (selected.some(item => item.id === 'security' || item.id === 'workflows') && 
   const header = readFileSync(join(ROOT_DIR, 'src/components/TopToolbar.tsx'), 'utf8');
   const api = readFileSync(join(ROOT_DIR, 'src/services/api.ts'), 'utf8');
   const normalizeCode = gs.slice(gs.indexOf('var CNE_TYPE_CONFIG'), gs.indexOf('function normalizeCNEStatus('));
-  const generatorCode = gs.slice(gs.indexOf('function generateUniqueCneId_('), gs.indexOf('function handleCreateCNE('));
+  const generatorCode = gs.slice(gs.indexOf('function cnePerfAccumulate57_('), gs.indexOf('function handleCreateCNE('));
   const checks = [
     ['Seven CNE codes and all prefix formats execute correctly', () => {
       const expected = [
@@ -16297,7 +16298,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
     try{fn();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
   };
   function scene(){
-    const ctx={console,Date,Math,Array,Number,String,Map,Set};
+    const ctx={console,Date,Math,Array,Number,String,Map,Set,Logger:{log(){}}};
     vm.createContext(ctx);vm.runInContext(gas,ctx,{timeout:16000});
     ctx.getCNEScheduleRecord=id=>id==='CNE-1'?{cneId:id,status:'Scheduled',topic:'Burn Wound Care'}:null;
     ctx.sanitizeCellInput=value=>String(value||'').trim();
@@ -17731,6 +17732,8 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55a-contract-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55b-production-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip56-workflow-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57-retrieval-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57a-ui-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

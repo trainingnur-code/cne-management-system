@@ -22,3 +22,9 @@ export function mergeFinalizedProgress56(prior:CNEActivityProgress,counts:any):C
   if(prior.progressVersion!==2||prior.lifecycleStatus!=='Scheduled'||prior.cneId!==counts?.cneId||counts.lifecycleStatus!=='Completed'||prior.questionsStatus==='Unavailable'||!Number.isSafeInteger(counts.participantsCount)||counts.participantsCount<0||!Number.isSafeInteger(counts.postTestCompletedCount)||counts.postTestCompletedCount<0||counts.postTestCompletedCount>counts.participantsCount)return null;
   return {...prior,lifecycleStatus:'Completed',finalizationStatus:'Finalized',qrStatus:'Not Generated',participantsCount:counts.participantsCount,postTestCompletedCount:counts.postTestCompletedCount,postTestEligibleCount:prior.questionsStatus==='Generated'?counts.participantsCount:null,postTestStatus:counts.postTestCompletedCount>0?'Closed':'Not Recorded'};
 }
+
+// ZIP57: do not extend unrelated Progress fields' lifetime.
+export function mergeMaterialProgress57(prior:CNEActivityProgress,cneId:string,info:any):CNEActivityProgress|null {
+  if(prior.progressVersion!==2||prior.cneId!==cneId||prior.lifecycleStatus!=='Scheduled'||info?.cneId!==cneId||info.materialStatus!=='Added')return null;
+  return {...prior,materialStatus:'Added'};
+}

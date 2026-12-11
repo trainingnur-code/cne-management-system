@@ -2133,7 +2133,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           cne={activeReferenceCne}
           isAuthorized={canOperateCne(activeReferenceCne) && !isCneClosed(activeReferenceCne)}
           onClose={() => setActiveReferenceCne(null)}
-          onUpdated={() => handleChildModalUpdated(activeReferenceCne.cneId,false)}
+          onUpdated={() => handleChildModalUpdated(activeReferenceCne.cneId,false,true)}
           onNavigateToQuestions={() => {
             const currentCne = activeReferenceCne;
             setActiveReferenceCne(null);
