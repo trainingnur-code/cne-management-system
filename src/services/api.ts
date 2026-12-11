@@ -1,3 +1,4 @@
+import {mergeCreatedRecord56,mergeQuestionProgress56,mergeFinalizedProgress56} from './mutationCache56';
 import {mergeWardCreatedRecords55,mergeAttendanceProgress55} from './mutationCache55';
 import type { ProcessingProgress } from '../components/cne/ProcessingSteps';
 import type { TopicGenerationStage, TopicGenerationStageResult } from '../components/cne/topicGenerationStages';
@@ -716,7 +717,7 @@ export class ApiService {
 
       try {
         const controller = new AbortController();
-        const timeoutMs = action === 'addWardLevelSchedule' ? 90000 : (
+        const timeoutMs = (action === 'addWardLevelSchedule' || action === 'importCNEReferenceQuestion') ? 90000 : (
           action === 'uploadClinicalInsightImage' ||
           action === 'uploadLearningResource' ||
           action === 'uploadNursingReferenceResource'
@@ -791,11 +792,20 @@ export class ApiService {
                 if(updated)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:updated},priorProgress,getCacheGeneration());
               }
             } else if(['createCNE','addUnscheduledCNE','updateCNE','addWardLevelSchedule','finalizeCNE','cancelCNE','deleteCNE'].includes(action)){
-              const priorSchedule=canSeed&&((target&&['updateCNE','deleteCNE'].includes(action))||action==='addWardLevelSchedule')?getMemorySnapshot<ApiResponse<{records:CNERecord[];total:number}>>('getCNEScheduleAll',scope,{}):null;
+              const priorSchedule=canSeed&&((target&&['updateCNE','deleteCNE','finalizeCNE'].includes(action))||['addWardLevelSchedule','createCNE','addUnscheduledCNE'].includes(action))?getMemorySnapshot<ApiResponse<{records:CNERecord[];total:number}>>('getCNEScheduleAll',scope,{}):null;
+              const priorFinalize=canSeed&&target&&action==='finalizeCNE'?getMemorySnapshot<ApiResponse<CNEActivityProgress>>('getCNEActivityProgress',scope,{cneId:target}):null;
               publishCacheInvalidation(action==='deleteCNE'?[...RECORD_DEPENDENCIES,'getDeletedCNEArchivePage','getDeletedCNEArchiveDetails']:RECORD_DEPENDENCIES,target);
               const confirmedRecord=result.data?.record as CNERecord|undefined;
               if(target&&confirmedRecord?.cneId===target)seed('getCNEScheduleById',{cneId:target},5*60_000,confirmedRecord);
               const prior=priorSchedule?.response.data;
+              if(['createCNE','addUnscheduledCNE'].includes(action)&&priorSchedule&&prior){
+                const records=mergeCreatedRecord56(prior,result.data);
+                if(records)restoreMemorySnapshot('getCNEScheduleAll',scope,{}, {success:true,data:{...prior,records,total:records.length}},priorSchedule,getCacheGeneration());
+              }
+              if(priorFinalize?.response.data&&target){
+                const progress=mergeFinalizedProgress56(priorFinalize.response.data,result.data?.progressCounts);
+                if(progress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorFinalize,getCacheGeneration());
+              }
               if(action==='addWardLevelSchedule'&&priorSchedule&&prior&&result.data?.recovered===false){
                 const records=mergeWardCreatedRecords55(prior,result.data);
                 if(records)restoreMemorySnapshot('getCNEScheduleAll',scope,{}, {success:true,data:{...prior,records,total:records.length}},priorSchedule,getCacheGeneration());
@@ -808,9 +818,15 @@ export class ApiService {
               publishCacheInvalidation(['getReferenceMaterial','listLearningResources','getCNEActivityProgress'],target);
               if(target && result.data?.material?.cneId===target)seed('getReferenceMaterial',{cneId:target},15*60_000,result.data.material);
             } else if(/^(save|generate|import|replace|delete|finalize).*?(CNEQuestions|CNEReferenceQuestion|CNEQuestion)/i.test(action) || (action==='getQRToken'&&!params.checkOnly)){
+              const priorQuestionProgress=canSeed&&target?getMemorySnapshot<ApiResponse<CNEActivityProgress>>('getCNEActivityProgress',scope,{cneId:target}):null;
               publishCacheInvalidation(['getCNEQuestionWorkspace','getCNEQuestions','getCNEActivityProgress','getCNEAnalytics'],target);
-              const confirmedQuestions=action==='saveCNEQuestions'?result.data?.questions:action==='generateCNEQuestions'&&params.topicStage==='SAVE'?result.data?.review?.questions:undefined;
+              const confirmedQuestions=['saveCNEQuestions','importCNEReferenceQuestion'].includes(action)?result.data?.questions:action==='generateCNEQuestions'&&params.topicStage==='SAVE'?result.data?.review?.questions:undefined;
               if(target && Array.isArray(confirmedQuestions))seed('getCNEQuestions',{cneId:target},3*60_000,confirmedQuestions);
+              const questionProgress=action==='generateCNEQuestions'&&params.topicStage==='SAVE'?result.data?.review?.questionProgress:result.data?.questionProgress;
+              if(priorQuestionProgress?.response.data&&target&&questionProgress){
+                const progress=mergeQuestionProgress56(priorQuestionProgress.response.data,target,questionProgress);
+                if(progress)restoreMemorySnapshot('getCNEActivityProgress',scope,{cneId:target},{success:true,data:progress},priorQuestionProgress,getCacheGeneration());
+              }
             } else if(action==='registerCneInterest'||action==='withdrawCneInterest')publishCacheInvalidation(['getMyCneInterestStatus'],target);
             else if(/^(create|add|update|delete|cancel|finalize|submit|save|record|mark|upload|import|replace|revoke|generate|complete)/i.test(action)&&/(CNE|LearningResource|ReferenceMaterial|PostTest|ManualParticipants|QRToken)/i.test(action))publishCacheInvalidation(RECORD_DEPENDENCIES,target);
             if(action==='setupAndVerifyCNESheets')this.clearDataCache();
@@ -858,7 +874,7 @@ export class ApiService {
         if (timeoutId) clearTimeout(timeoutId);
         console.warn(`[CNE Service] Network notice executing ${action} against ${apiUrl}:`, err);
         const isTimeout = err?.name === 'AbortError';
-        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1,undefined,undefined,isTimeout?'timeout':'network_or_parse');
+        recordApiTiming(timingAction, performance.now() - timingStarted, null, false, timingGeneration, timingContext, busyAttempt+1,undefined,undefined,isTimeout?'timeout':err?.name==='SyntaxError'?'response_parse':typeof navigator!=='undefined'&&navigator.onLine===false?'browser_offline':'network_or_parse');
 
         // Only explicitly allowlisted public CMS actions may fall back to cached browser data
         if (isPublicCacheableAction(action)) {
@@ -869,7 +885,7 @@ export class ApiService {
         return {
           success: false,
           errorCode: 'BACKEND_UNAVAILABLE',
-          message: isTimeout
+          message: action==='importCNEReferenceQuestion' ? 'Import result could not be confirmed. Check My Questions before attempting the same import again.' : isTimeout
             ? 'Backend connection timed out. Please check your internet connection or Google Apps Script performance.'
             : 'Backend connection is unavailable. Please check your network and Google Apps Script configuration.'
         };
@@ -1383,7 +1399,7 @@ export class ApiService {
   }
 
   static async createCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
-    const res = await this.executeAction<{ cneId: string }>('createCNE', cneData);
+    const res = await this.executeAction<{ cneId: string }>('createCNE', {...cneData,returnRecord:this.getSharedSchedule()!==null});
     return res;
   }
 
@@ -1609,8 +1625,10 @@ export class ApiService {
   static async searchCNEReferenceQuestions(cneId: string, searchConcept?: string): Promise<ApiResponse<CNEReferenceBankItem[]>> {
     return this.executeAction<CNEReferenceBankItem[]>('searchCNEReferenceQuestions',{cneId, searchConcept:searchConcept?.trim() || ''});
   }
-  static async importCNEReferenceQuestion(cneId:string, questionId:string): Promise<ApiResponse<{questionId:string;sourceQuestionId:string;isFinalized:boolean}>> {
-    return this.executeAction('importCNEReferenceQuestion',{cneId,questionId,confirmReview:true});
+  static async importCNEReferenceQuestion(cneId:string, questionId:string): Promise<ApiResponse<{questionId:string;sourceQuestionId:string;isFinalized:boolean;questions?:CNEQuestion[]}>> {
+    const res=await this.executeAction<{questionId:string;sourceQuestionId:string;isFinalized:boolean;questions?:CNEQuestion[]}>('importCNEReferenceQuestion',{cneId,questionId,confirmReview:true});
+    if(!res.success&&['BACKEND_UNAVAILABLE','IMPORT_COMMIT_UNCERTAIN','QUESTION_ALREADY_IMPORTED','HTTP_ERROR'].includes(res.errorCode||''))publishCacheInvalidation(['getCNEQuestionWorkspace','getCNEQuestions','getCNEActivityProgress'],cneId);
+    return res;
   }
 
   static async uploadCNEQuestionImage(params: {cneId:string;mimeType:string;base64Data:string}): Promise<ApiResponse<{imageFileId:string;mimeType:string}>> {
@@ -1913,7 +1931,7 @@ export class ApiService {
    * CNE Lifecycle Completion & Cancellation APIs
    */
   static async finalizeCNE(cneId: string, remarks?: string): Promise<ApiResponse<{ cneId: string }>> {
-    const res = await this.executeAction<{ cneId: string }>('finalizeCNE', { cneId, remarks });
+    const res = await this.executeAction<{ cneId: string }>('finalizeCNE', { cneId, remarks,returnRecord:true });
     return res;
   }
 

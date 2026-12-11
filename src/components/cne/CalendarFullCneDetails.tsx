@@ -139,13 +139,13 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
     setActiveActivity(kind);
   }, [verified, cneId, cne, canLifecycleNow, canOperateNow]);
 
-  const refreshCurrentCne = useCallback((statusChanged = false,detailChanged=true) => {
+  const refreshCurrentCne = useCallback((statusChanged = false,detailChanged=true,useReceipt=false) => {
     // Refresh ONLY this CNE and its Progress after Material/Question/QR/
     // Attendance changes. Re-fetch the month only after lifecycle changes.
-    void reloadProgress(true);
-    if(detailChanged)void reloadDetails(true);
+    void reloadProgress(!useReceipt||!ApiService.peekSessionResponse<CNEActivityProgress>('getCNEActivityProgress',{cneId})?.success);
+    if(detailChanged)void reloadDetails(!useReceipt||!ApiService.peekSessionResponse<CNERecord>('getCNEScheduleById',{cneId})?.success);
     if (statusChanged) onCneUpdated?.();
-  }, [reloadDetails, reloadProgress, onCneUpdated]);
+  }, [cneId, reloadDetails, reloadProgress, onCneUpdated]);
 
   const refreshAttendance = useCallback(() => {
     const progress=ApiService.peekSessionResponse<CNEActivityProgress>('getCNEActivityProgress',{cneId});
@@ -236,7 +236,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
       />}
       {activeActivity === 'questions' && <CNEQuestionsModal
         cne={cne} isAuthorized={canOperateNow}
-        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false)}
+        onClose={() => setActiveActivity(null)} onUpdated={()=>refreshCurrentCne(false,false,true)}
         onNavigateToMaterial={() => { if (canOperateNow) launchNext('material'); }}
         onNavigateToQR={() => { if (canOperateNow) launchNext('qr'); }}
       />}
@@ -257,7 +257,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
       {activeActivity === 'finalize' && <CNEFinalizeModal
         cne={cne} isAuthorized={canLifecycleNow}
         onClose={() => setActiveActivity(null)}
-        onCompleted={() => { setActiveActivity(null); refreshCurrentCne(true); }}
+        onCompleted={() => { setActiveActivity(null); refreshCurrentCne(true,true,true); }}
       />}
       {activeActivity === 'postTest' && <CNEPostTestModal
         cneId={cneId} qrToken={qrPostTestToken} user={user}

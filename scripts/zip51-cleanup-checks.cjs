@@ -20,12 +20,12 @@ function withoutDiagnostics(name,body){
 const routes=[];function cases(n){if(ts.isCaseClause(n)&&ts.isStringLiteral(n.expression))routes.push(n.expression.text);ts.forEachChild(n,cases);}cases(router);
 const files=walk(path.join(root,'src')).filter(p=>/\.tsx?$/.test(p)&&!p.endsWith('googleAppsScript.ts'));
 const casesToRun=[
- ['ZIP55: unchanged backend functions retain exact ZIP54A1 bodies; changed set is bounded and retired functions absent',()=>{
-   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,501);
+ ['ZIP56: unchanged backend functions retain exact ZIP55B bodies; changed set is bounded and retired functions absent',()=>{
+   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,502);
    const digest=sha(JSON.stringify([...functions].filter(([n])=>n!=='handleRequest').map(([n,s])=>[n,sha(withoutDiagnostics(n,s))]).sort()));
-   assert.equal(digest,'6a687ec131e37ea0d02ac16370da0b5780aea153b432a9d375ac491df5182f6f');
-   const allowed=new Set(["handleGetOfficersDropdown", "getOfficerNameMap", "handleGetWardStaffCounts", "generateUniqueCneId_", "handleUpdateCNE", "readWardLevelSubmissionReceipt_", "handleAddWardLevelSchedule", "getCNEScheduleRecord", "cneRecordConfirmedAttendanceBatch_", "cneRefreshCompletedAttendanceTotals_", "handleRemoveManualParticipant", "handleAddManualParticipants", "prepareMutationOfficerBatch55_", "cneBatchExistingIds55_", "cneLockedParticipantSnapshot55_", "cneAttendanceRecord55_", "cneAttendanceProgressCounts55_", "handleRequest"]);
-   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,483);assert.equal(sha(JSON.stringify(preserved)),'8243a39ff9d68a2d9de813b0e5b2fba85aac9d57c18e87dbb790257f641b59b1');
+   assert.equal(digest,'9d47bbd92f9abf57553ba16a1d4845e2f7ead8b2a298c13acbbc573452400b91');
+   const allowed=new Set(["handleGetOfficersDropdown","getOfficerNameMap","handleGetWardStaffCounts","handleCreateCNE","handleAddWardLevelSchedule","handleGetProgramImpact","cneQuestionReadiness56_","handleGetCNEActivityProgress","handleCommitAiQuota","handleImportCNEReferenceQuestion","cneQuestionRowsByCne_","isCNEQuestionsLocked","handleSaveCNEQuestions","handleFinalizeCNE"]);
+   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,488);assert.equal(sha(JSON.stringify(preserved)),'b5a944fcfcf7ebff5f697ea48e06b8fcd71692d57ec22a69e9ec569e3efb24dc');
    assert(!read('Code.gs').includes('CLINICAL_PROCEDURAL_TAXONOMY'));assert(!read('Reports.gs').includes('CNE_ATTENDANCE_ANALYSIS_MAX_SELECT_'));
    assert(functions.has('cleanupCompletedCneAiJobs'));
  }],

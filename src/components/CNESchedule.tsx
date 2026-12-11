@@ -2149,7 +2149,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           onClose={() => {
             setActiveQuestionsCne(null);
           }}
-          onUpdated={() => handleChildModalUpdated(activeQuestionsCne.cneId,false)}
+          onUpdated={() => handleChildModalUpdated(activeQuestionsCne.cneId,false,true)}
           onNavigateToMaterial={() => {
             const selected = activeQuestionsCne;
             setActiveQuestionsCne(null);
@@ -2203,7 +2203,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           onCompleted={() => {
             const targetId = activeFinalizeCne.cneId;
             setActiveFinalizeCne(null);
-            handleChildModalUpdated(targetId);
+            handleChildModalUpdated(targetId,true,true);
           }}
         />
       )}

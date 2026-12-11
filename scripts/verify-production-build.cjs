@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
-const RELEASE = 'ZIP55B';
+const RELEASE = 'ZIP56';
+const QUIZ_RELEASE = 'ZIP55B';
 const OLD_QUIZ = 'QuizPage-BNKr9auS.js';
 const obsolete = /(?:\.format|\[['"]format['"]\])\s*\.replace\s*\(/;
 function verifyProductionBuild(outDir) {
@@ -15,8 +16,9 @@ function verifyProductionBuild(outDir) {
     assert(fs.existsSync(file) && fs.statSync(file).isFile() && fs.statSync(file).size > 0, 'Missing/empty build file: ' + rel);
     return fs.readFileSync(file);
   };
+  assert(!fs.existsSync(path.join(root,'assets/CNE_ZIP55B_bun_lock.txt')), 'Remove temporary lockfile transfer TXT before deployment');
   const html = read('index.html').toString();
-  assert(/<meta\s+name="cne-release"\s+content="ZIP55B"\s*\/?\s*>/.test(html), 'Wrong release HTML');
+  assert(/<meta\s+name="cne-release"\s+content="ZIP56"\s*\/?\s*>/.test(html), 'Wrong release HTML');
   const manifest = JSON.parse(read('.vite/manifest.json').toString());
   const entry = manifest['index.html'];
   assert(entry?.isEntry, 'Missing HTML entry in Vite manifest');
@@ -37,7 +39,7 @@ function verifyProductionBuild(outDir) {
   assert(visited.has('src/components/QuizPage.tsx'), 'Quiz bundle is not reachable from HTML entry');
   const bytes = read(quiz.file), code = bytes.toString();
   assert(path.basename(quiz.file) !== OLD_QUIZ, 'Old reported Quiz bundle is still in use');
-  assert(code.includes('data-cne-quiz-release') && code.includes(RELEASE), 'Quiz release marker missing');
+  assert(code.includes('data-cne-quiz-release') && code.includes(QUIZ_RELEASE), 'Quiz release marker missing');
   assert(code.includes('responseFormat') && code.includes('Response Format Performance'), 'Quiz result contract missing');
   assert(!obsolete.test(code), 'Obsolete format.replace expression in Quiz bundle');
   // Check the entrypoint's CSS/preload references, too.
@@ -46,6 +48,6 @@ function verifyProductionBuild(outDir) {
 }
 module.exports = {verifyProductionBuild};
 if (require.main === module) {
-  try { console.log('ZIP55B_PRODUCTION ' + JSON.stringify(verifyProductionBuild(process.argv[2] || path.join(__dirname, '..', 'dist')))); }
-  catch (error) { console.error('ZIP55B_PRODUCTION_FAILED: ' + error.message); process.exitCode = 1; }
+  try { console.log('ZIP56_PRODUCTION ' + JSON.stringify(verifyProductionBuild(process.argv[2] || path.join(__dirname, '..', 'dist')))); }
+  catch (error) { console.error('ZIP56_PRODUCTION_FAILED: ' + error.message); process.exitCode = 1; }
 }

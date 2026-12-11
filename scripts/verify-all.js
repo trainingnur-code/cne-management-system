@@ -77,7 +77,7 @@ function fixture(){
  const b=spreadsheet([HEADERS,question(),question('REF-002')]);
  const q=spreadsheet([QHEAD]);
  const quota=spreadsheet([['CNE_ID','Topic','Attempts_Used','Max_Quota','Last_Attempt_At','Last_Generated_By','Reservation_Token','Reserved_Until','Last_Committed_Token'],['CNE-123','IV Cannulation',0,1,'','','TOK',String(Date.now()+600000),'']]);
- const ctx={console,Date,Set,Map};
+ const ctx={console,Date,Set,Map,Logger:{log(){}}};
  vm.createContext(ctx);vm.runInContext(gas,ctx,{timeout:13000});
  ctx.sanitizeCellInput=v=>String(v||'');
  ctx.getCNEScheduleRecord=cneId=>cneId==='CNE-123'?{cneId,topic:'IV Cannulation',status:'Scheduled'}:null;
@@ -10425,9 +10425,10 @@ async function runPerformanceFirstChecks() {
   const apiCode=ts.transpileModule(read('src/services/api.ts').replace('(import.meta as any).env','({})'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const reportTransport=await loadTs('src/services/reportTransport.ts');
   const mutationCache55=await loadTs('src/services/mutationCache55.ts');
+  const mutationCache56=await loadTs('src/services/mutationCache56.ts');
   const moduleStub={exports:{}};
   const apiCtx={exports:moduleStub.exports,module:moduleStub,console,Date,localStorage:phaseStorage,require:name=>{
-    if(name==='./mutationCache55')return mutationCache55;if(name==='./reportTransport')return reportTransport;if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
+    if(name==='./mutationCache56')return mutationCache56;if(name==='./mutationCache55')return mutationCache55;if(name==='./reportTransport')return reportTransport;if(name==='./memoryCache')return cache;if(name==='./apiTiming')return timing;if(name==='./initialData')return initialStub;if(name==='../utils')return {getIndiaTodayIsoDate:()=> '2026-11-20'};throw Error('Unexpected dependency '+name);
   }};
   vm.createContext(apiCtx);vm.runInContext(apiCode,apiCtx);
   const phaseApi=moduleStub.exports.ApiService;
@@ -11438,7 +11439,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   });
   retainCheck('Restored 43-runner parity: CNE lifecycle and QR entry restrictions', () => {
     for (const token of ['function normalizeCNEType(value)','function normalizeCNEStatus(statusStr)',
-      'function isCNEQuestionsLocked(cneId, verifiedReadRecord)','QUESTIONS_LOCKED','function handleSaveCNEQuestions(params, session)']) {
+      'function isCNEQuestionsLocked(cneId, verifiedReadRecord, selectedOut)','QUESTIONS_LOCKED','function handleSaveCNEQuestions(params, session)']) {
       if (!gas.includes(token)) throw Error('CNE lifecycle safeguard missing: ' + token);
     }
     if (!gas.includes('return null;')) throw Error('CNE type fail-closed path missing');
@@ -12639,7 +12640,8 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       const importer=section('const importBankQuestion = async','  const requestAiGeneration = async');
       assert(importer.includes('loadQuestions(++questionsRequestRef.current,cneId)'));
       assert(importer.includes('Open My Questions to review'));
-      assert(!importer.includes('setActiveView('));
+      assert(importer.includes("if(currentCneIdRef.current===cneId)setActiveView('questions')"));
+      assert(!importer.slice(importer.indexOf('if(Array.isArray(result.data?.questions)')).includes('setActiveView('));
       assert(modal.includes("onClick={()=>setActiveView('questions')}"));
 
     }],
@@ -17728,6 +17730,7 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55-mutation-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55a-contract-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55b-production-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip56-workflow-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

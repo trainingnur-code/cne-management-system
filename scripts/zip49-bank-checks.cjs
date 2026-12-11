@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),path=require('node:path');
 const gas=require('./apps-script-source.cjs').readAppsScriptSource(path.resolve(__dirname,'..'));
 const json=x=>JSON.parse(JSON.stringify(x));
-function fixture(){const c={console,Date,Math,JSON};vm.createContext(c);vm.runInContext(gas,c,{timeout:15000});const reads=[];
+function fixture(){const c={console,Date,Math,JSON,Logger:{log(){}}};vm.createContext(c);vm.runInContext(gas,c,{timeout:15000});const reads=[];
  function make(headers,rows){const grid=[headers,...rows.map(o=>headers.map(h=>o[h]??''))];const sh={getName:()=> 'Test',getLastColumn:()=>headers.length,getLastRow:()=>grid.length,getDataRange(){return {getValues(){reads.push({r:1,n:grid.length,w:headers.length,full:true});return grid.map(r=>r.slice());}}},getRange(r,col,n=1,w=1){return {getValues(){reads.push({r,col,n,w});return grid.slice(r-1,r-1+n).map(row=>row.slice(col-1,col-1+w));}}}};return {grid,sh,headers};}
  c.sanitizeCellInput=v=>String(v||'').trim();c.getCNEScheduleRecord=id=>({cneId:id,topic:'Chronic kidney disease',status:'Scheduled'});c.checkQuestionManagementAuthorized=()=>null;c.isCNEClosedForParticipantAccess=()=>false;c.isCNEQuestionsLocked=()=>false;
  return {c,reads,make,admin:{employeeId:'E1',role:'ADMIN'},educator:{employeeId:'E2',role:'EMPLOYEE'}};}

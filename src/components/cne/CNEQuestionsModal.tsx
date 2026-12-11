@@ -279,11 +279,11 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     finally{if(current()){setLoading(false);setQuotaLoading(false);}}
   };
 
-  const loadQuestions = async (requestId = ++questionsRequestRef.current, targetCneId = cneId) => {
+  const loadQuestions = async (requestId = ++questionsRequestRef.current, targetCneId = cneId, forceFresh=false) => {
     setLoading(true);
     setQuestionLoadError(null);
     try {
-      const res = await ApiService.getCNEQuestions(targetCneId);
+      const res = await ApiService.getCNEQuestions(targetCneId,forceFresh);
       const isCurrent = requestId === questionsRequestRef.current && targetCneId === currentCneIdRef.current;
       if (!isCurrent) return;
 
@@ -451,8 +451,18 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     try{
       const result=await ApiService.importCNEReferenceQuestion(cneId,q.questionId);
       if (currentCneIdRef.current !== cneId) return;
-      if(!result.success){error(result.message || 'Question Bank import failed.');return;}
-      await loadQuestions(++questionsRequestRef.current,cneId);
+      if(!result.success){
+        error(result.message || 'Question Bank import failed.');
+        if(['BACKEND_UNAVAILABLE','HTTP_ERROR','IMPORT_COMMIT_UNCERTAIN','QUESTION_ALREADY_IMPORTED'].includes(result.errorCode||'')){
+          // Reconcile after an ambiguous outcome; never resubmit automatically.
+          await loadQuestions(++questionsRequestRef.current,cneId,true);
+          if(currentCneIdRef.current===cneId)setActiveView('questions');
+        }
+        return;
+      }
+      if(Array.isArray(result.data?.questions)&&result.data.questions.some(item=>item.id===result.data?.questionId)){
+        ++questionsRequestRef.current;applyQuestionList(result.data.questions);
+      }else await loadQuestions(++questionsRequestRef.current,cneId);
       if(currentCneIdRef.current!==cneId)return;
       success('Imported as Draft. Open My Questions to review, edit and finalize it.');
       if(onUpdated)onUpdated();
