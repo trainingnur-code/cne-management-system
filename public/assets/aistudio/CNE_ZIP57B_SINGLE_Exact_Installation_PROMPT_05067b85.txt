@@ -1,0 +1,512 @@
+CNE ZIP 57B — QUIZ HISTORY LOADING FEEDBACK
+SINGLE EXACT INSTALLATION PROMPT
+
+Install DIRECTLY over verified combined ZIP57A (187 tracked files; cne-management-system-dec-11-2026-9-53-01-pm.zip). This frontend-only patch adds a compact theme-coloured View history button with an animated Loader2 and Loading… text during initial retrieval, matching spinner for pagination, a synchronous duplicate-request guard, accessible busy/expanded states, existing error feedback with retry, and no artificial delay. Existing history data is preserved while loading; all scoring, stopwatch, collapsed result sections, and API contracts remain unchanged. No additional routine network requests, polling, Sheet reads/writes, dependencies or backend changes. Release markers and protected Quiz source hash regression expectations are updated. Existing Quiz reliability suite adds one delayed-response history test, including pagination, error and retry.
+
+INSTRUCTIONS TO GOOGLE AI STUDIO:
+1. Back up the verified ZIP57A source. Stage this TXT outside the project at /tmp/cne_zip57b_prompt.txt. Extract the exact embedded installer, not a reconstructed script:
+   python3 -c 'from pathlib import Path; p=Path("/tmp/cne_zip57b_prompt.txt").read_bytes().replace(b"\r\n",b"\n"); a=b"<<<BEGIN "+b"INSTALLER>>>\n"; z=b"<<<END "+b"INSTALLER>>>"; assert p.count(a)==1 and p.count(z)==1; Path("/tmp/cne_zip57b_install.py").write_bytes(p.split(a,1)[1].split(z,1)[0])'
+2. From the project root: python3 /tmp/cne_zip57b_install.py /tmp/cne_zip57b_prompt.txt
+3. Verify preserved root bun.lock. Do not regenerate it. Run all commands and report actual exit codes. Stop on failure; do not silently change the source or dependency declarations. Preserve production VITE_APPS_SCRIPT_URL.
+   bun install --frozen-lockfile
+   npm run sync:gas
+   npm run lint
+   rm -rf dist
+   npm run build
+   node scripts/verify-production-build.cjs
+   node scripts/zip54a-quiz-reliability-checks.cjs
+   node scripts/zip57a-ui-checks.cjs
+   node scripts/zip55b-production-checks.cjs
+   node scripts/zip57-retrieval-checks.cjs
+   npm run verify
+   python3 /tmp/cne_zip57b_install.py /tmp/cne_zip57b_prompt.txt --verify-only
+4. Expected ZIP57B_INTEGRITY: {"manifestMatches":187,"modified":8,"unchanged":179,"newFiles":0,"deletedFiles":0,"unexpectedFiles":0}. Production gate must emit ZIP57B_PRODUCTION, with HTML and Quiz result release markers ZIP57B. Report actual chunk/hash. Quiz reliability now 11 checks. Live test: with at least one completed quiz, tap View history; spinner and Loading… while existing request is pending; Hide history on success, restore View history on failure. Tap Load more results when available; spinner while loading, preserve prior rows. Verify repeated taps send only the original request; on cached/instant results do not artificially delay. Verify mobile appearance, prior results and scored quiz submission remain working.
+5. Synchronize verified frontend via GitHub/Cloudflare. No Code.gs, Reports.gs or Apps Script redeployment if ZIP57 backend already deployed. Rollback: restore backed-up ZIP57A source and rebuild; do not roll back operational data.
+
+Protected checksums (unchanged):
+Code.gs: 68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c
+Reports.gs: 93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32
+src/services/api.ts: cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005
+src/backend/googleAppsScript.ts: bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343
+package.json: 17231d0abd1762cd56c543a0480b68b5448874fd1a285a3e3b99b742b3de4252
+bun.lock: 0dd58a85f56e9421c971bf0420ac52acde0bc4770c5be34edbb988f41b49ce51
+src/components/common/QuizElapsedTime.tsx: b9469b1635a1f104101e1458f0e1b47e8c7e48f0310aafa9347aee49aa976085
+
+<<<BEGIN INSTALLER>>>
+import pathlib, hashlib, json, sys, os, tempfile, re
+root=pathlib.Path.cwd()
+raw=pathlib.Path(sys.argv[1]).read_bytes().replace(b'\r\n',b'\n')
+sha=lambda b:hashlib.sha256(b).hexdigest()
+def fail(msg): raise SystemExit(msg)
+def section(name,expected):
+    a=('<<<BEGIN '+name+'>>>\n').encode();z=('<<<END '+name+'>>>').encode()
+    if raw.count(a)!=1 or raw.count(z)!=1: fail('Missing or duplicated section '+name)
+    data=raw.split(a,1)[1].split(z,1)[0]
+    if sha(data)!=expected: fail('Section checksum mismatch: '+name+'; use original TXT verbatim')
+    return data
+def manifest(data):
+    d={}
+    for line in data.decode().splitlines():
+        h,n=line.split(' ',1);p=pathlib.PurePosixPath(n)
+        if len(h)!=64 or any(c not in '0123456789abcdef' for c in h) or p.is_absolute() or '..' in p.parts or n in d:fail('Invalid manifest '+n)
+        d[n]=h
+    return d
+old=manifest(section('BASELINE MANIFEST','d703c69d805b995481d2663ce1e9e391a1d77a6636553af0238f27a911331c2b'))
+new=manifest(section('TARGET MANIFEST','fbc876de244d9023b230f83efe16712ad795d00dda07af22869788d580231db8'))
+patch=json.loads(section('EXACT LINE PATCH','322f2f8c99ec85d8433dc8564a3cecf65697bbd4124ec3a27315968c397b20e5'))
+modified={n for n in old.keys()&new.keys() if old[n]!=new[n]};added=set(new)-set(old);deleted=set(old)-set(new)
+if len(old)!=187 or len(new)!=187 or set(patch)!=modified|added|deleted or not (root/'package.json').is_file():fail('Wrong patch or project root')
+ignore={'.git','node_modules','dist','build','.vite','coverage','.cache','.aistudio','.idea','.vscode'}
+def inventory():
+    actual={}
+    for directory,dirs,files in os.walk(root):
+        dirs[:]=[d for d in dirs if d not in ignore]
+        for d in dirs:
+            if (pathlib.Path(directory)/d).is_symlink():fail('Unexpected symlink directory '+d)
+        for f in files:
+            p=pathlib.Path(directory)/f;n=p.relative_to(root).as_posix()
+            if p.is_symlink():fail('Unexpected symlink '+n)
+            if n not in old and n not in new:
+                if n in {'.env','bun.lock'} or re.fullmatch(r'public/assets/aistudio/CNE_ZIP[0-9A-Za-z_]+_SINGLE_Exact_Installation_PROMPT(?:_[0-9a-f]+)?\.txt',n):continue
+                fail('Unexpected file '+n+'; do not delete application sources')
+            actual[n]=sha(p.read_bytes())
+    return actual
+def report():
+    if inventory()!=new:fail('Final source integrity mismatch')
+    print('ZIP57B_INTEGRITY '+json.dumps({'manifestMatches':len(new),'modified':len(modified),'unchanged':len(old)-len(modified)-len(deleted),'newFiles':len(added),'deletedFiles':len(deleted),'unexpectedFiles':0}))
+    for n in sorted(modified|added):print(n,(root/n).stat().st_size,new[n])
+    for n in sorted(deleted):print('DELETED',n)
+    print('UNCHANGED Reports.gs',new['Reports.gs'])
+lockfile=root/'bun.lock'
+if lockfile.exists():
+    if sha(lockfile.read_bytes())!='0dd58a85f56e9421c971bf0420ac52acde0bc4770c5be34edbb988f41b49ce51':fail('bun.lock differs from verified ZIP55B lockfile; restore correct lockfile, do not regenerate or delete it blindly')
+    print('LOCKFILE verified; preserved unchanged')
+else:print('WARNING: bun.lock absent in workspace; restore verified nonempty lockfile before Cloudflare deployment')
+current=inventory()
+if current==new:report();sys.exit(0)
+if '--verify-only' in sys.argv[2:]:fail('ZIP57B verification failed')
+if current!=old:fail('ZIP57A baseline mismatch; no changes made: '+str(sorted(n for n in set(current)|set(old) if current.get(n)!=old.get(n))))
+originals={n:(root/n).read_bytes() for n in modified|deleted}
+staged={}
+for n in sorted(modified|added):
+    item=patch[n]
+    if n in added:
+        if set(item)!={'create'}:fail('Invalid creation '+n)
+        data=item['create'].encode()
+    else:
+        if set(item)!={'edits'}:fail('Invalid edits '+n)
+        lines=originals[n].decode().splitlines(keepends=True);limit=len(lines)
+        for start,end,text in reversed(item['edits']):
+            if not (0<=start<=end<=limit):fail('Overlapping or invalid edits '+n)
+            lines[start:end]=text.splitlines(keepends=True);limit=start
+        data=''.join(lines).encode()
+    if sha(data)!=new[n]:fail('Staged checksum mismatch '+n)
+    staged[n]=data
+for n in deleted:
+    if patch[n]!={'delete':True}:fail('Invalid deletion '+n)
+if inventory()!=old:fail('Baseline changed during staging; no changes made')
+def replace(n,data):
+    p=root/n;p.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.zip57b-',dir=p.parent)
+    try:
+        with os.fdopen(fd,'wb') as out:out.write(data)
+        os.chmod(tmp,(p.stat().st_mode&0o777) if p.exists() else 0o644)
+        os.replace(tmp,p)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+written=[]
+try:
+    for n in sorted(modified|added):replace(n,staged[n]);written.append(n)
+    for n in sorted(deleted):(root/n).unlink();written.append(n)
+    report()
+except BaseException:
+    for n in reversed(written):
+        if n in added:(root/n).unlink(missing_ok=True)
+        else:replace(n,originals[n])
+    raise
+<<<END INSTALLER>>>
+
+<<<BEGIN BASELINE MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32 Reports.gs
+f582546ec001d4d9ccac3211bbc3eb31db985b9e1e36f1766cec39d8e5a089cb index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+17231d0abd1762cd56c543a0480b68b5448874fd1a285a3e3b99b742b3de4252 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+b115f5680cee0ed133a4addbd3f9aea02cde1b2d2eaa67d105e884769ab7c664 scripts/ZIP51_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+b330cc8f08387f0e5bdbbc49c0a110899a163f0d63bf6931f1ab8fdd0b50570d scripts/browser-cache-checks.cjs
+71743aa45218ba7944dc878d9b2a5769e7c1e3132be14f8b8f3527168fef2416 scripts/exclude-installers.cjs
+0230b8354fb083988d45312448ebe86cdec3bd8e44fc5fdda45cfbeabb40dd37 scripts/fixtures/zip48-bank-scorer.js.txt
+c8c51c86234167508849b780d282380996f446e336599cde2697da14235e08f4 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+c1936a241a09fe8b5ef885ba02104a691077df03cf0442a7a8ab6d984d72be1c scripts/verify-all.js
+3b90caf50c7c1b04472cfea9588a87a49467b90d3a029e0551c1f7404b66848d scripts/verify-production-build.cjs
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+fdcf675a672b66834251d41eb05075ece4ced8e6d5ab75eba3040a762dbaa3c3 scripts/zip36-cleanup-checks.cjs
+1213725dfebff9dec0f0587044d49f71587180f4ed0714cd648fc0037fe96758 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+cc06767e93927b37311531ebcfc3b7cbcbf22c6c4fa23456355195ee78c855e5 scripts/zip42-workspace-checks.cjs
+bf5b311af6f6fbf6209ee49789392aaf4ccbc49c887d11a891e26637483bd9d6 scripts/zip44-ui-checks.cjs
+0fbc27ef24aeedec5decd9d72ddba01560ada5a40f3a252967e55ce595b6ae91 scripts/zip45-posttest-checks.cjs
+2200021c2b3c8a4665a554a9deed04cd932d570d64085ec89ccc64027c6448f2 scripts/zip45a-performance-checks.cjs
+37776cfff6ed9be5185a4bef1cac8639c2f8f6aa0867e24f2e512123a54f2ea9 scripts/zip47-cache-checks.cjs
+93d5bfa8f80540c0f6fd544dd42461dbf94c667a29fbe10fafffff791e3feac7 scripts/zip48-backend-checks.cjs
+bf7c3c9252dbbbeebb5ac7a3106ac057f1af1217085c7dff0d47fbb99cf40882 scripts/zip49-bank-checks.cjs
+b11a0c70e114f28bc6112f6c473416d7d53f30b7d4cbc8d4d28ed6f3292c2672 scripts/zip50-final-checks.cjs
+a3c92242984a4b05f2c2dd5b3630db4c62cc892e0f38cfd00d867746eab23679 scripts/zip51-cleanup-checks.cjs
+840849e1426b1d5f1f0a10f85b22623fe9d1e66129a74ac5d569617057b56755 scripts/zip52-diagnostics-checks.cjs
+8de73b9a855ea48b136f278706cca1498dc9105b432481d95082d491fc6782fa scripts/zip53-measured-checks.cjs
+b6d665753978d9dc6a11cc6ef64f61c314f59ab1711de87c094dbe1f795db81a scripts/zip54-refinement-checks.cjs
+131f2b628018e7e992f016b1b91503321eb4234d019ae5344003c6bec1465246 scripts/zip54a-quiz-reliability-checks.cjs
+5420a6c936ffd571d035e71b86d099fa20519e40673ce340e8127fe2cb574e52 scripts/zip55-mutation-checks.cjs
+663f37699ffe0cbc1fc97557a99cc2e16b0c8e53a85d9c8e01e9548bcf7f130a scripts/zip55a-contract-checks.cjs
+2256adfa51f800f430a2cf7e96b346b5617667ec354a1e88f42f5a69806a25e8 scripts/zip55b-production-checks.cjs
+605a88972abe313d216cbaea83b59a12f4603e2f14062247587a1d0c730f013b scripts/zip56-workflow-checks.cjs
+e7feb2b899424dc66f78f0b81cf0fc83f4e3607483e9ad40738c682d311dfdbc scripts/zip57-retrieval-checks.cjs
+ba06d65168dcfdeae1e87d2d6eb442198d015f513c51cdc232420a47806dc574 scripts/zip57a-ui-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+4f28a2ab74a502b2a62bf79b782b04858f4a57eff900457ff2346fb3c30f055a src/App.tsx
+bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343 src/backend/googleAppsScript.ts
+a1f9b496a099f2eb5099e9e80a716a671a4122c924474b3c56d97ce077f44e43 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+3e8de8a254add018827a297084157016c5eb4e6d8cd286db8c5375153eb3737c src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+b68aff7450383c1f5b9de6a5f2be37403ee7f4c8c398c9290542f68371295a5a src/components/AdminReports.tsx
+bbac6fff7c2aeeab71bb4c9303f5c0473374ad2ccb385006556d468448c3d43f src/components/AdminRoles.tsx
+0abdc23e474ecb8b77eba1337e75f546a35ed4777aac7177081bd90800d5ae1e src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+cc79fb85891e5586a5c1235e5b37857b23718d3c0a94a63270f9dd30a9e3b62e src/components/CNECalendar.tsx
+17936279fcb61ef1b6b438e3f7b0ef50ff90f050285b5922799f1a506cf6e10f src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+fdc3546dd8ece24bf1b1fcec661ccda1e0084566fcd5d32e4cc447d6bd313a88 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+1e9bd64471f106b4ef073f1c4ee92dfe37342ab64668675d66d701655d951595 src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+71e29739d1d9a1ed1b4a0ce7977e60ca409be61d3d89b99d22252da27b98f2e3 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+6d02e78db86a81de91497957f80932aaf78a807f0dcff4300a130198fb459eb6 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+79f69dd044e3c49bedfe8882bbdada430e5136fe4834eccfb516991c8047d844 src/components/cne/AddResourceModal.tsx
+709a967e0963094a2c71a6a1b3af0330ebe2681dd53cc3d3e98b73cf620002b8 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+5975b203a668fd5e29d9be4ece60680f3a2f2a0b359abe576ad3924d564ee7c6 src/components/cne/CNEParticipantsModal.tsx
+c4a85c476908e5c0edf4df5a85a411c9ff3dda2f046c9e12a4f70da5435896de src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+1fd3baf6ceea2f8a2a569fcdeb0e2f806918b5e324ad4f3c2e7ef8595b1665f1 src/components/cne/CNEQuestionsModal.tsx
+33ca21df6def7f9c0b665af8887f6cb0ca8dbb88bb1baac3ece493b56125f461 src/components/cne/CNEReferenceModal.tsx
+158f7e21e0541669ce241cc21f3c2ecdcb4a3e6d66b43468aa5a79a5ff0f6156 src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+dd5bb1679c0448460607855547dc8145f6810659e8d30e78927522dcb40a9392 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+06593bd1299a9043549fb3217df609578ffd4e01ebc3a60bc95b465fcbe5d77e src/components/cne/DropdownRetry.tsx
+e65273b9695d748ed62c221e00d28b5ba03b641033efc2c1e483a59ae6d1fd29 src/components/cne/InterestedParticipantsModal.tsx
+7e8237282d252b9b380bac025d8859fcc1a7fbc127061b902e52668cfacebccd src/components/cne/KayakalpModuleField.tsx
+98f23f765fa1350f095e5c4e0e6aa1f5ed0e669a8f6280f3bdd5efa04e450271 src/components/cne/LearningResourcesPage.tsx
+2d021ce0b4cc7bfde745557a433063b54049c4e132eced8bd0a7bd2d3b98113c src/components/cne/PostTestResults.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+e408530c495e871db8a56f355244db9c53d2f2eb3f0752b8239a1a71fe979d4d src/components/cne/VirtualEmployeeList.tsx
+0dbed01d2092e716dee662946fe150f378ee9691aa6806401b30783dc12fbbee src/components/cne/WardLevelScheduleModal.tsx
+d5cc16d3ff3b159482e7e5013c2599edaffe9a6946f4f22e71534470fa8570ac src/components/cne/WardMultiSelect.tsx
+dfed820bccdf8563f53eb16cfae45ff95a389dc00f2064042ee637b5f3f4a669 src/components/cne/attendance-responsive.css
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+b6525cb987f547179b43cd2a7811663e0eda23a2b5a41c3238de7b7a6a5b2ed7 src/components/cne/useDropdownMaster.ts
+bd0a57f4a855038ed1b93523df408583a76402afab455aeba4a48b33cf35a45f src/components/common/ApplicationPerformancePanel.tsx
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+b9469b1635a1f104101e1458f0e1b47e8c7e48f0310aafa9347aee49aa976085 src/components/common/QuizElapsedTime.tsx
+8a314acc01b69ee15bd9c733ee8866f836d52623b6c3e2aa6db7c7f595a1f4ad src/components/common/RenderRecoveryBoundary.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+3ae95440e4a0d85f1165f96740804a3b8c7656776b02db98fcf22c43324e6109 src/components/common/TimedToast.tsx
+7d51c57eae228a7ec8fe741fe9a0453d419486398010bb1f4d2ae4473f29de4e src/components/common/WorkspaceActivityBoundary.tsx
+b954c56c8378ceee133dfeb16c90759398f9a7411a5b137b6f7d68c6d35b798c src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+ab659a8e41718561de047737c11c0fad3974bc3a4c3901dbe6dfacdda818495e src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+18acc093e95e5a0b83e5e6160b87c6d4e238466246758ded07c12e6ffc022fb2 src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c9b8b722dfb26f7c6f9aed0ecc3cee6c31b69fecc6f82dd1f17ba97fa50cb87f src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+ac91da54e82021e568d6738c0c7452a0adc8e1414bd3478e43adfd6bb85c55ff src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+5dd598ba4c8e960647b5f09250ca2b84595471dc53dbd0154405bbbb58470858 src/components/reports/reportShared.tsx
+74960d996c4b06dc61128401d5ea73f96693f03f9e4117b2b2f09dda3bf48e1a src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005 src/services/api.ts
+2d156a4210f489a2c567e6dd22906af8c9e3aa060c22204f5ec48101f12a35ac src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+e2a2e230cd5a2ce52fa80ba84b3516b5edd92afac7cf68541eb9ce8ca5b9a67f src/services/memoryCache.ts
+edcead6a8dcebdcdcc08c737cf7736eda8fdecde67a86a19c4aa150bf90f2f5c src/services/mutationCache55.ts
+94c62d284f3471e2ebdbd883da047d8613c6f16ad62ae7653945ca8055483d47 src/services/mutationCache56.ts
+75e29a75734ea15453533447e397dff51ff63ed0e7c031883cf87d1758a48bc2 src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+d4cb09c8dfc449c4d72be2cf6c499e69fdc8d9a6b7d6d5999777a21850a1c847 src/services/quizDiagnostics.ts
+1b9ac361833325801f70f79236b39ebae0482e54e458c99342b97dcdb737927c src/services/quizRecovery.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+4055588107da77aea2e59be040e97abe092bfbcff150954b43475b27d6a66200 src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+4dbce27f3c67b9bea0719b9f0ac884f380a9dc10d93f4748a9036e58e6c3a31b src/types.ts
+23e82afedb4cfa08384a8e88225fc466c5bb80de3106d6b2516b9608af46891c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+6bd1e63d075f952fb1a311efcae6c4185e771d66e6f7e26a658e39e164f89da3 src/utils/quizResult.ts
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+735451630c3b62e4f71e0b98bf2cce9e52bc0e859cc380ee24f5a54c5f422d09 vite.config.ts
+<<<END BASELINE MANIFEST>>>
+
+<<<BEGIN TARGET MANIFEST>>>
+66f9894aa0d7927abe4655b610a86c3b740b99775ed1cb803eb877f843ee4df6 .env.example
+db691f14fcf678985362a42c6aedb581e42cd6bb99962ce1b44aea460fb2a4df .gitignore
+68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c Code.gs
+bbbe246cb5b8ae2321d600baa99f149bb27b38b37d16719fb80d1efbc35ebd2e README.md
+93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32 Reports.gs
+247ed3b4362e11d2a75086ec1a7936efaa2d0364e69a4ce69baa55202dcea9aa index.html
+dd1ec718970480c1b80ce2ae07446b348df09282fce6b2dfd93ebf0f2d197574 metadata.json
+17231d0abd1762cd56c543a0480b68b5448874fd1a285a3e3b99b742b3de4252 package.json
+7b0fbdb8b94c98302621c346020ac8d2c5079af627a0a4c295c99da4422152b2 public/_headers
+66584af744075248a042165adbdbd6a0551fa708a85650ea1e3e777eee17080c public/_redirects
+cdbcae15105d6b781e620813c79c7e868740d4e9cc53ce6f5fcbbc12387adf4b public/assets/aistudio/.gitignore
+3cd0f1977fc68ef58ab9f4e87695f27a36aa89cae9092655a59998c42828d14f scripts/ZIP36_TEST_RETIREMENT.md
+b115f5680cee0ed133a4addbd3f9aea02cde1b2d2eaa67d105e884769ab7c664 scripts/ZIP51_TEST_RETIREMENT.md
+baf0ed686450662807e38bc7e5b7a2cc8e2504ffc4fe8b746b7d9031de916572 scripts/apps-script-source.cjs
+b330cc8f08387f0e5bdbbc49c0a110899a163f0d63bf6931f1ab8fdd0b50570d scripts/browser-cache-checks.cjs
+71743aa45218ba7944dc878d9b2a5769e7c1e3132be14f8b8f3527168fef2416 scripts/exclude-installers.cjs
+0230b8354fb083988d45312448ebe86cdec3bd8e44fc5fdda45cfbeabb40dd37 scripts/fixtures/zip48-bank-scorer.js.txt
+c8c51c86234167508849b780d282380996f446e336599cde2697da14235e08f4 scripts/report-transport-checks.cjs
+e72abbcac1feb2379457d36c7bbb26f9d502856c6c932476646e4ed06aea71ee scripts/sync-apps-script.js
+e894c48f538d6af7d94367af879b034e5b214aac5a1b8c4ec77fdf2fbd930131 scripts/ui-style-source.cjs
+c1936a241a09fe8b5ef885ba02104a691077df03cf0442a7a8ab6d984d72be1c scripts/verify-all.js
+f4f8f2e03e147fe5e71e6bfb535c455dde9a899508d93027651bfca0d897f227 scripts/verify-production-build.cjs
+683e4125046d79f022ec7be4da09615c7f5dd67d7a27d7b3f9d3681c1696cc08 scripts/zip27-ui-checks.cjs
+207f3d32ff32294a8097328a9302fef473d5114f8d56ab11094296d29cec51f4 scripts/zip28-ui-checks.cjs
+0eefefe5727ae3c527c0432886dffd33b50bb3568ee6509db789e3fbcc41a21c scripts/zip31-progress-checks.cjs
+ac92bc069b64aa72ae9cff5e8c907bad470ec5f3cae98b739eec9fc84ab6497b scripts/zip33-topic-checks.cjs
+6bfb863c7912e3bd15d9642a25e65a55424f32be3f8f4cc65affb6c4fb242f69 scripts/zip35-topic-checks.cjs
+fdcf675a672b66834251d41eb05075ece4ced8e6d5ab75eba3040a762dbaa3c3 scripts/zip36-cleanup-checks.cjs
+1213725dfebff9dec0f0587044d49f71587180f4ed0714cd648fc0037fe96758 scripts/zip37-progress-checks.cjs
+7926a4fd66ecf7132d062b9599842614cc260415ae4e84a3493ca14015393f26 scripts/zip38-review-checks.cjs
+df59373b338c4de3991e9c3619c137eb13ba08c68a14f253303a3a44c330afc1 scripts/zip39-model-checks.cjs
+a49b5b57ffccb294130b282bedcaa2ef36c6053c88a87092d6a1907a4d2db164 scripts/zip40-health-checks.cjs
+fcdd0227561497dc726815db3cde06a4c28af76aa6df0e4289787ff7c99799bd scripts/zip41-generation-checks.cjs
+cc06767e93927b37311531ebcfc3b7cbcbf22c6c4fa23456355195ee78c855e5 scripts/zip42-workspace-checks.cjs
+bf5b311af6f6fbf6209ee49789392aaf4ccbc49c887d11a891e26637483bd9d6 scripts/zip44-ui-checks.cjs
+0fbc27ef24aeedec5decd9d72ddba01560ada5a40f3a252967e55ce595b6ae91 scripts/zip45-posttest-checks.cjs
+2200021c2b3c8a4665a554a9deed04cd932d570d64085ec89ccc64027c6448f2 scripts/zip45a-performance-checks.cjs
+37776cfff6ed9be5185a4bef1cac8639c2f8f6aa0867e24f2e512123a54f2ea9 scripts/zip47-cache-checks.cjs
+93d5bfa8f80540c0f6fd544dd42461dbf94c667a29fbe10fafffff791e3feac7 scripts/zip48-backend-checks.cjs
+bf7c3c9252dbbbeebb5ac7a3106ac057f1af1217085c7dff0d47fbb99cf40882 scripts/zip49-bank-checks.cjs
+b11a0c70e114f28bc6112f6c473416d7d53f30b7d4cbc8d4d28ed6f3292c2672 scripts/zip50-final-checks.cjs
+a3c92242984a4b05f2c2dd5b3630db4c62cc892e0f38cfd00d867746eab23679 scripts/zip51-cleanup-checks.cjs
+840849e1426b1d5f1f0a10f85b22623fe9d1e66129a74ac5d569617057b56755 scripts/zip52-diagnostics-checks.cjs
+8de73b9a855ea48b136f278706cca1498dc9105b432481d95082d491fc6782fa scripts/zip53-measured-checks.cjs
+b6d665753978d9dc6a11cc6ef64f61c314f59ab1711de87c094dbe1f795db81a scripts/zip54-refinement-checks.cjs
+6e2b3fba5cc81d33ee44def845664c1dd465e1eb9485659706a313ccc53108e8 scripts/zip54a-quiz-reliability-checks.cjs
+5420a6c936ffd571d035e71b86d099fa20519e40673ce340e8127fe2cb574e52 scripts/zip55-mutation-checks.cjs
+27ae468eb09ae2515051965b00ffb6bddc68e754c5af34753682739194023402 scripts/zip55a-contract-checks.cjs
+dc235010d8f9e7b5637ea48cd2f33b2e276fa65f7e12940d50c233b0159738e1 scripts/zip55b-production-checks.cjs
+605a88972abe313d216cbaea83b59a12f4603e2f14062247587a1d0c730f013b scripts/zip56-workflow-checks.cjs
+6074a3cd17d8f1023c21e5e746d198caf6445e0cf1b007322453edaf95e2b0b4 scripts/zip57-retrieval-checks.cjs
+ba06d65168dcfdeae1e87d2d6eb442198d015f513c51cdc232420a47806dc574 scripts/zip57a-ui-checks.cjs
+38f6382935d25c73f1887e75a2978144bdebc55b7286b56a2030ada932606fb6 server.ts
+4f28a2ab74a502b2a62bf79b782b04858f4a57eff900457ff2346fb3c30f055a src/App.tsx
+bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343 src/backend/googleAppsScript.ts
+a1f9b496a099f2eb5099e9e80a716a671a4122c924474b3c56d97ce077f44e43 src/components/AdminAiPerformance.tsx
+1e01606ef7bfd517db4ca09d0cb0078dc8361367f658410d2a62be8b3531b189 src/components/AdminAreas.tsx
+2af7f0a20011191799c22f176e18ac7232293b0528d61616d482474445477bf6 src/components/AdminContent.tsx
+3e8de8a254add018827a297084157016c5eb4e6d8cd286db8c5375153eb3737c src/components/AdminDeletedCNEArchive.tsx
+4a40422a81b050606c581425883f47ad84e4f5b492102c65ff16dfd5b82a9a60 src/components/AdminKayakalpModules.tsx
+b68aff7450383c1f5b9de6a5f2be37403ee7f4c8c398c9290542f68371295a5a src/components/AdminReports.tsx
+bbac6fff7c2aeeab71bb4c9303f5c0473374ad2ccb385006556d468448c3d43f src/components/AdminRoles.tsx
+0abdc23e474ecb8b77eba1337e75f546a35ed4777aac7177081bd90800d5ae1e src/components/AdminSystemHealth.tsx
+e7ed76859419913f928c8472e535c340e5e0d517ae18c818d2ee5864ce65201c src/components/AdminTeachingModes.tsx
+826fcbdde830f528015cd98614416b128af1ec4083a5b8ab25503733761f28c4 src/components/AdminWardLevelCneOutcome.tsx
+cc79fb85891e5586a5c1235e5b37857b23718d3c0a94a63270f9dd30a9e3b62e src/components/CNECalendar.tsx
+17936279fcb61ef1b6b438e3f7b0ef50ff90f050285b5922799f1a506cf6e10f src/components/CNESchedule.tsx
+256bd20031c8ece75283241906ab51fdde3011b253246902fa713e6cb174b9fd src/components/ChangePasswordModal.tsx
+fdc3546dd8ece24bf1b1fcec661ccda1e0084566fcd5d32e4cc447d6bd313a88 src/components/ClinicalInsightsAdmin.tsx
+0dbca4807a6c28d98a77cae9875fbce69689083b4ef38cbc3085028e1e031a7c src/components/CneHomePage.tsx
+71fb2a73bcc219cd3a96ba70ca2b9751bb841c9f06f1cb40b3170f3c500f78ba src/components/DesktopSidebar.tsx
+5e4eafa620a324bccaa0fad834f4c706fc82e942e0d8dc6c5e21de3c1a5cc527 src/components/ForgotPasswordModal.tsx
+1e9bd64471f106b4ef073f1c4ee92dfe37342ab64668675d66d701655d951595 src/components/Gallery.tsx
+fb9655d7b983188a34cb8f34e3a294f9d34c9947bab1690efadebd58e6a87dee src/components/LoginModal.tsx
+261c823d10fc3ba84f928a43714b31572b9075d68c6d7c0bc4ebea15d23f18a2 src/components/MobileBottomNav.tsx
+a2c4138ba5c44f430ff9590d3efda8e3bddf0453870dfca5514dfdb470d0b6b8 src/components/MyCNERecords.tsx
+0ce64bc8aa3da0874177274ab933c7d7aa40fe8493ce4e98c8fc740482949815 src/components/Navbar.tsx
+0918d17492d4435320ec1dc6859c48b2111f69cd2f2cc2323ea1d95528dc1e18 src/components/QuizClinicalExplanation.tsx
+1a07f4d40c78841526825e2fb45938f5b3f713dc991575d73783bbc7a07ff692 src/components/QuizPage.tsx
+3c8cfedb32fe526fbd027768a3eb977518b12cd3fc399ed9016231d0b279b372 src/components/QuizResponseInput.tsx
+b4f61ccda4b225a790ba6f4db8f18c8398323ba0961fb45a8939adf855070d2d src/components/SearchInput.tsx
+6d02e78db86a81de91497957f80932aaf78a807f0dcff4300a130198fb459eb6 src/components/Toast.tsx
+ce8ca7f941768e75359c5a89c1fc74420a04e8d37ca5043ff3e1be944e3f4903 src/components/TopToolbar.tsx
+b76705dfae2ddf967c8b4f417acf87ce135162591c5c831001776b3de295e4d8 src/components/VerifySheetsButton.tsx
+79f69dd044e3c49bedfe8882bbdada430e5136fe4834eccfb516991c8047d844 src/components/cne/AddResourceModal.tsx
+709a967e0963094a2c71a6a1b3af0330ebe2681dd53cc3d3e98b73cf620002b8 src/components/cne/AddUnscheduledCneModal.tsx
+64ff788d7c8905b14a71d0a0777f3d3ac84cc53514d5143b98f67d90f6a63356 src/components/cne/CNEFinalizeModal.tsx
+5975b203a668fd5e29d9be4ece60680f3a2f2a0b359abe576ad3924d564ee7c6 src/components/cne/CNEParticipantsModal.tsx
+c4a85c476908e5c0edf4df5a85a411c9ff3dda2f046c9e12a4f70da5435896de src/components/cne/CNEPostTestModal.tsx
+d462e4aaf4b7886c0058bddcce92acc727aadb35db31490fabac4aad808682be src/components/cne/CNEQRModal.tsx
+3aae4b0abecb810e13b8a0952727148278a93ac57ed308c9584579ddb2224712 src/components/cne/CNEQuestionHeaderStatusTag.tsx
+db125831f4dc3e98b1475889e97fec61d4d87ff3a449cc3d587dc72264691a9e src/components/cne/CNEQuestionImage.tsx
+1fd3baf6ceea2f8a2a569fcdeb0e2f806918b5e324ad4f3c2e7ef8595b1665f1 src/components/cne/CNEQuestionsModal.tsx
+33ca21df6def7f9c0b665af8887f6cb0ca8dbb88bb1baac3ece493b56125f461 src/components/cne/CNEReferenceModal.tsx
+158f7e21e0541669ce241cc21f3c2ecdcb4a3e6d66b43468aa5a79a5ff0f6156 src/components/cne/CalendarFullCneDetails.tsx
+e65ad4b6de5b5a18d76857444722a7081545f55759d8707afb42cdce21583d50 src/components/cne/CalendarInterestControls.tsx
+07874823745a2236f839c9a6840e4004c3cd94f7323cbaa8cd6e5dda2406f8c8 src/components/cne/CneDateTimeFields.tsx
+dd5bb1679c0448460607855547dc8145f6810659e8d30e78927522dcb40a9392 src/components/cne/CneDetailsModal.tsx
+da3f00db11f35dd578c96f9d81f0e87410da8dc5fb4000a5ce4bed389bd23d42 src/components/cne/ConfirmDatePicker.tsx
+8de06b2539b0e4a8d67b5d61c2df98c2751275927cc5d2f9f505abbb41a11c80 src/components/cne/DeleteCneModal.tsx
+06593bd1299a9043549fb3217df609578ffd4e01ebc3a60bc95b465fcbe5d77e src/components/cne/DropdownRetry.tsx
+e65273b9695d748ed62c221e00d28b5ba03b641033efc2c1e483a59ae6d1fd29 src/components/cne/InterestedParticipantsModal.tsx
+7e8237282d252b9b380bac025d8859fcc1a7fbc127061b902e52668cfacebccd src/components/cne/KayakalpModuleField.tsx
+98f23f765fa1350f095e5c4e0e6aa1f5ed0e669a8f6280f3bdd5efa04e450271 src/components/cne/LearningResourcesPage.tsx
+2d021ce0b4cc7bfde745557a433063b54049c4e132eced8bd0a7bd2d3b98113c src/components/cne/PostTestResults.tsx
+11e597db8b586046d9e4b80a6647c7d772230a4cdfad5f644da13a42d56f2009 src/components/cne/ProcessingSteps.tsx
+8cf277d392c48c0b006b49b37c77e236ac63678f30bdfbd3158e70cfd7601ecd src/components/cne/ProgressPanel.tsx
+8d948822ce7e8e3b7748a4c15fda8e18b2b169eb838044a789d0e4f12ad92665 src/components/cne/QuestionActionConfirmation.tsx
+0f3919695c9eff6d85f9fe444d8eaadd6475ddbb702a454087052f1aad66620b src/components/cne/ScheduleMobileCard.tsx
+e9d3da6b724d9bbdb5356b3c2a4a1344071b43d912a3a8fbaa862a981940964e src/components/cne/ScheduleRow.tsx
+9379272f3133a4822f0f4f42e592f495a17faccc55a3bd67418ab6ff583e71d1 src/components/cne/SmartCneTopicInput.tsx
+e408530c495e871db8a56f355244db9c53d2f2eb3f0752b8239a1a71fe979d4d src/components/cne/VirtualEmployeeList.tsx
+0dbed01d2092e716dee662946fe150f378ee9691aa6806401b30783dc12fbbee src/components/cne/WardLevelScheduleModal.tsx
+d5cc16d3ff3b159482e7e5013c2599edaffe9a6946f4f22e71534470fa8570ac src/components/cne/WardMultiSelect.tsx
+dfed820bccdf8563f53eb16cfae45ff95a389dc00f2064042ee637b5f3f4a669 src/components/cne/attendance-responsive.css
+349085774aa401b4d48a4081e9483adac847e060f93aa00e4434cf057355eed0 src/components/cne/topicGenerationStages.ts
+b6525cb987f547179b43cd2a7811663e0eda23a2b5a41c3238de7b7a6a5b2ed7 src/components/cne/useDropdownMaster.ts
+899e61579652587bc8bccce8c3b5eb7bc1260f7364ecf70f4449465091d64334 src/components/common/ApplicationPerformancePanel.tsx
+69521dc4cc9b055e697bcc08af4032b3fa7687b6c1e5b5ccb61eecdead8ee06c src/components/common/CacheRefresh.tsx
+b903fd3d31df6c39b9a7c9e02af15d572e6826f8adb141d574a0d62cf613c040 src/components/common/CneUi.tsx
+5f2b9921db1b3580105eb520b192f6ec75c2dd048ae13a1e34a27887df60f1bd src/components/common/FilterBarShell.tsx
+8384f7d9043bf2758433ac6542c3acc03ff80df76a470a9a9a4b2c2753818719 src/components/common/LoadingProgress.tsx
+035bc26b927f83225eace205ae77905868b16c403df72c931c446aaa50533ec4 src/components/common/PageHeader.tsx
+292f606912283736cbd66816f4833be3386ed6df7c65bca8abc38bd41b7c5c0a src/components/common/PasswordRequirementGuidance.tsx
+b9469b1635a1f104101e1458f0e1b47e8c7e48f0310aafa9347aee49aa976085 src/components/common/QuizElapsedTime.tsx
+8a314acc01b69ee15bd9c733ee8866f836d52623b6c3e2aa6db7c7f595a1f4ad src/components/common/RenderRecoveryBoundary.tsx
+c6882320c4e534b30cbcb98c80d7febfa14767865a44ed27dea26ee1084ca17c src/components/common/ResponsiveFilterToggle.tsx
+aec4f0c4ae9be8ef0942cfa5c7ab46d9b5a56969178a79aa56cbf703d7c84f98 src/components/common/SystemHealthUi.tsx
+3ae95440e4a0d85f1165f96740804a3b8c7656776b02db98fcf22c43324e6109 src/components/common/TimedToast.tsx
+7d51c57eae228a7ec8fe741fe9a0453d419486398010bb1f4d2ae4473f29de4e src/components/common/WorkspaceActivityBoundary.tsx
+b954c56c8378ceee133dfeb16c90759398f9a7411a5b137b6f7d68c6d35b798c src/components/common/WorkspacePage.tsx
+5eef7e6c0402d9b933fdf43ffdf9a0bc3cca9a4ed161913de501e54addf8fa9f src/components/common/useAccessibleDialog.ts
+ab659a8e41718561de047737c11c0fad3974bc3a4c3901dbe6dfacdda818495e src/components/common/workspace-page.css
+79b337c2b5a05e1593d825f1e063e2820b95dae8a3c932af0ea45c33395b64a1 src/components/home/CertificationWorkflowWidget.tsx
+168ad8c4f6a267fee5a92837461dbd96c2aad3831055264fb34a4d8710bf29b5 src/components/home/ClassMomentsWidget.tsx
+4965c4adb6314fb6b9fdcf6c907dc58aca724647f0107b605c124fa68073dd20 src/components/home/CnoLeadershipCard.tsx
+2b1fca83236b7df2f286baf81527cdc73f4760ad42b601691d3be1eb2efd1190 src/components/home/CoordinatorDeskCard.tsx
+6040afd3a79cb2ba73f9f31dfb9213806edb75a66380eeb2d09b6e4519b0e012 src/components/home/InstitutionalImpactWidget.tsx
+05d3bca3d63895aea52f7a618cc9bfaef32b05de73e6563038079a112c986563 src/components/home/NewsCircularsWidget.tsx
+10aefac2df7679bbe6189e4f27f058045805f7be548bc6179b84ce73202e0d5f src/components/home/QuickLinksWidget.tsx
+9760a73ba084207c0fb7d3af7c8a6585529b44c3fb5210a0ef9295344b1c9049 src/components/home/UpcomingClassesWidget.tsx
+18acc093e95e5a0b83e5e6160b87c6d4e238466246758ded07c12e6ffc022fb2 src/components/reports/ExplorerChart.tsx
+40d706f213a92d698be631430ca208c6ac6c01e163abb777bac6c7714f958d7a src/components/reports/ExplorerTable.tsx
+ce4fc7359da467ec36a5cf0d49fdf583bdc4c0659cf556e9fecba06746448497 src/components/reports/MultiSelect.tsx
+21d83b6a2b4274c97c2d1595956c071cf45fce14883544693a75909f269b17ed src/components/reports/ReportDetailModal.tsx
+c9b8b722dfb26f7c6f9aed0ecc3cee6c31b69fecc6f82dd1f17ba97fa50cb87f src/components/reports/ReportExplorer.tsx
+a0d12d17097a5f36a56383f14a665b851003eb39a18f3f8fb9a1479d9787c415 src/components/reports/ReportsOverview.tsx
+ac91da54e82021e568d6738c0c7452a0adc8e1414bd3478e43adfd6bb85c55ff src/components/reports/chartModel.ts
+ec57bec2463e383aa167b7072a23f4615c0310b4021d7e5bb6849f309f5f0d52 src/components/reports/presentationPrivacy.ts
+5dd598ba4c8e960647b5f09250ca2b84595471dc53dbd0154405bbbb58470858 src/components/reports/reportShared.tsx
+74960d996c4b06dc61128401d5ea73f96693f03f9e4117b2b2f09dda3bf48e1a src/components/system-health.css
+7e32347ca563d4ceff43269c72f826a1d19b89957b5f817c5d0cec23285a0d57 src/data/cneMasterTerminology.ts
+68bff6a700ed9dab4930d71a51f11c1015559715e65da12ae3a779fa653b4208 src/data/cneTopicEngine.ts
+3aa83ebb162a94042462eeb17879941185674d5e3824d36d491053e7deec7518 src/index.css
+5580d48b0fec68698a113d45a640b88d479dc35eb1f4b87c51f67c6cc81cee9b src/main.tsx
+cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005 src/services/api.ts
+2d156a4210f489a2c567e6dd22906af8c9e3aa060c22204f5ec48101f12a35ac src/services/apiTiming.ts
+05153bf78bd7f29c6c4f443f4214291413df0983192521fa352f448500fe4e97 src/services/initialData.ts
+d3b02f8326105c0c1092f6f05d771ef92b11e9bfd654556d45f2f362caf2d27c src/services/kayakalp.ts
+e2a2e230cd5a2ce52fa80ba84b3516b5edd92afac7cf68541eb9ce8ca5b9a67f src/services/memoryCache.ts
+edcead6a8dcebdcdcc08c737cf7736eda8fdecde67a86a19c4aa150bf90f2f5c src/services/mutationCache55.ts
+94c62d284f3471e2ebdbd883da047d8613c6f16ad62ae7653945ca8055483d47 src/services/mutationCache56.ts
+75e29a75734ea15453533447e397dff51ff63ed0e7c031883cf87d1758a48bc2 src/services/officerLoader.ts
+be09132cb75e1d2bd2f54d41fcf0090b294da43f5e6f6f4c24a5025af5701e96 src/services/pdfGenerator.ts
+d4cb09c8dfc449c4d72be2cf6c499e69fdc8d9a6b7d6d5999777a21850a1c847 src/services/quizDiagnostics.ts
+1b9ac361833325801f70f79236b39ebae0482e54e458c99342b97dcdb737927c src/services/quizRecovery.ts
+07f554eea911820f40341de9593b79969c2c8c03b9184e5eab64ef1a4797492a src/services/reportExports.ts
+94cda88645c92f79a7f9845dce8ddeb3d3501e49237228b8fce2ff1a46ab1252 src/services/reportSnapshot.ts
+58115de296dfc71ce6e50b561eff0ac2ecfe67784817bf206fdccf3d1a9ff630 src/services/reportTransport.ts
+9abccfbeb705b981ad4c701acc39679bbe5357e63a1a2c3581331f0a7c3374c8 src/services/routePrefetch.ts
+d76e23903e166d146f1322f6bbc568b1b23215079808e138f44b39a66545910c src/services/viewNavigation.ts
+618e621ec82a021f4377d5bbba9ce1af10dc418a5e8e8608c2079d6f39694746 src/styles/base.css
+3788907fb5b31816a2cd834562b1fc91c3969864aefe24975248abe27e48c616 src/styles/design-system.css
+ee883c34b7a3372b433214cf217dc56e522e1bb1aa7c3d9cc62ede6ee5c10f49 src/styles/foundation.css
+7321a92622042ac93421d98ede02c740a26066b1c6c2bdaaab04b5ea16ad5960 src/styles/motion.css
+90451819fad89ae46ab92bfaddd2e863e4aa26bb7bbe6755dfe4597b0998e3f8 src/styles/page-refinements.css
+4055588107da77aea2e59be040e97abe092bfbcff150954b43475b27d6a66200 src/styles/reports.css
+3611cdd9a7ef98a1b62256f26d43ec0d4b87ee86d8296360167de11f2c0e3e6b src/styles/responsive.css
+b71a874707901c2207efee247797750b7dcc1d9101bd3ebfb262afea52b2db1d src/styles/surfaces-navigation.css
+25dd3fe6a7939bd8d5bc072324d32c4534206bb223fb1c64b362e1b0f90e4602 src/styles/tables-print.css
+4dbce27f3c67b9bea0719b9f0ac884f380a9dc10d93f4748a9036e58e6c3a31b src/types.ts
+23e82afedb4cfa08384a8e88225fc466c5bb80de3106d6b2516b9608af46891c src/utils.ts
+6ca215039858f2caad4fcad40e1b7a44ac2f0d924f3e42a4374306fafaa1a533 src/utils/quizResponse.tsx
+6bd1e63d075f952fb1a311efcae6c4185e771d66e6f7e26a658e39e164f89da3 src/utils/quizResult.ts
+29e7e89e9d8483a213a897db9f60b47c24c7964b2858f38f1a57a5cad18361b4 src/vite-env.d.ts
+e93e15c3794e43a117964ea191ae985cbedea70c41d3d82b2e20aa8d07374fe4 tsconfig.json
+735451630c3b62e4f71e0b98bf2cce9e52bc0e859cc380ee24f5a54c5f422d09 vite.config.ts
+<<<END TARGET MANIFEST>>>
+
+<<<BEGIN EXACT LINE PATCH>>>
+{"index.html":{"edits":[[5,6,"    <meta name=\"cne-release\" content=\"ZIP57B\" />\n"]]},"scripts/verify-production-build.cjs":{"edits":[[5,7,"const RELEASE = 'ZIP57B';\nconst QUIZ_RELEASE = 'ZIP57B';\n"],[20,21,"  assert(/<meta\\s+name=\"cne-release\"\\s+content=\"ZIP57B\"\\s*\\/?\\s*>/.test(html), 'Wrong release HTML');\n"],[50,52,"  try { console.log('ZIP57B_PRODUCTION ' + JSON.stringify(verifyProductionBuild(process.argv[2] || path.join(__dirname, '..', 'dist')))); }\n  catch (error) { console.error('ZIP57B_PRODUCTION_FAILED: ' + error.message); process.exitCode = 1; }\n"]]},"scripts/zip54a-quiz-reliability-checks.cjs":{"edits":[[65,65,"add('History pending spinner, synchronous duplicate guard, pagination, failure and retry; no extra writes',async()=>{\n const b=backend(),h=harness(b);await h.begin(10);h.answerBatch();h.saveButton().props.onClick();await h.settle();h.click('Back to Quiz');await h.settle();\n const before=b.writes(),original=b.api.getQuizMyHistory;let release,requested=[];\n b.api.getQuizMyHistory=offset=>{requested.push(offset);return new Promise(resolve=>{release=resolve;});};\n const first=h.button('View history');first.props.onClick();first.props.onClick();assert.deepEqual(requested,[0]);\n let pending=h.button('Loading…');assert(pending.props.disabled);assert.equal(pending.props['aria-busy'],true);assert(h.show().some(n=>n.type==='Loader2'&&n.props.className.includes('animate-spin')));\n release({success:false,message:'History test failure'});await h.settle();assert(h.hasText('History test failure'));assert(!h.button('View history').props.disabled);\n h.click('View history');const result=await original(0);release({...result,data:{...result.data,hasMore:true}});await h.settle();assert(!h.hasText('History test failure'));assert.equal(h.button('Hide history').props['aria-expanded'],true);\n const more=h.button('Load more results');more.props.onClick();more.props.onClick();assert.deepEqual(requested,[0,0,result.data.items.length]);pending=h.button('Loading…');assert(pending.props.disabled);assert.equal(pending.props['aria-busy'],true);assert(h.hasText('100.0%'));\n release({success:true,data:{items:[],hasMore:false}});await h.settle();assert.equal(h.button('Hide history').props['aria-busy'],false);h.click('Hide history');assert(!h.button('View history').props.disabled);assert.equal(b.writes(),before);\n});\n"]]},"scripts/zip55a-contract-checks.cjs":{"edits":[[15,16," ['Protected backend/API and ZIP55B Quiz source integrity; changed source parses',()=>{const hashes={'Code.gs':'68b3d3b51a6c291696463cd0df3c8f8acefd8b90213e097c24d36b3426c1b39c','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32','src/services/api.ts':'cadf4e6969e3a0f31717bb9d01706dcd5277fd2e1e6db2ac8bb1fc893fb37005','src/backend/googleAppsScript.ts':'bfae85e04eda9a56dbc0b658c4931e82fc00aa5e77c145f707c30f595eae0343','src/components/QuizPage.tsx':'1a07f4d40c78841526825e2fb45938f5b3f713dc991575d73783bbc7a07ff692'};for(const [n,h] of Object.entries(hashes))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,n))).digest('hex'),h,n);for(const n of [...Object.values(files),'src/types.ts'])assert.equal(source(n).parseDiagnostics.length,0,n);}]\n"]]},"scripts/zip55b-production-checks.cjs":{"edits":[[10,11,"   assert(q.includes('data-cne-quiz-release=\"ZIP57B\"'));\n"],[14,15,"   assert(read('index.html').includes('name=\"cne-release\" content=\"ZIP57B\"'));\n"],[17,18," ['Valid manifest and release-marked compiled fixture accepted', d => { const v=verifyProductionBuild(d); assert.equal(v.release,'ZIP57B');assert.equal(v.quiz,'assets/QuizPage-new.js');assert.equal(v.reachableManifestEntries,3);assert.match(v.quizSha256,/^[a-f0-9]{64}$/); }],\n"],[22,23," ['HTML entry mismatch rejected', d => { fs.writeFileSync(path.join(d,'index.html'),'<meta name=\"cne-release\" content=\"ZIP57B\"><script src=\"/assets/stale.js\"></script>');assert.throws(()=>verifyProductionBuild(d),/wrong entry/); }],\n"],[27,28,"  put('index.html','<meta name=\"cne-release\" content=\"ZIP57B\"><script type=\"module\" src=\"/assets/main.js\"></script><link rel=\"stylesheet\" href=\"/assets/main.css\">');\n"],[29,30,"  put('assets/main.js','import(\"./QuizPage-new.js\")');put('assets/QuizPage-new.js','const p={\"data-cne-quiz-release\":\"ZIP57B\",responseFormat:\"SINGLE_SELECT\",title:\"Response Format Performance\"};');put('assets/vendor.js','export {};');put('assets/main.css','body{}');\n"]]},"scripts/zip57-retrieval-checks.cjs":{"edits":[[9,10,"add('Production and protected lockfile, quiz and report hashes',()=>{for(const [f,h] of Object.entries({'bun.lock':'0dd58a85f56e9421c971bf0420ac52acde0bc4770c5be34edbb988f41b49ce51','src/components/QuizPage.tsx':'1a07f4d40c78841526825e2fb45938f5b3f713dc991575d73783bbc7a07ff692','Reports.gs':'93f3008478f3ac706f161e3aca84d2f7353b1f7e459a46134396b25c70f82a32'})){if(f==='bun.lock'&&!fs.existsSync(path.join(root,f)))continue;assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root,f))).digest('hex'),h);}assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('content=\"ZIP57B\"'));});\n"]]},"src/components/QuizPage.tsx":{"edits":[[175,175,"  const historyRequest = useRef(false);\n"],[581,583,"    if(historyRequest.current) return;\n    historyRequest.current=true;\n    setHistoryBusy(true);setError('');\n"],[586,586,"      if(!mounted.current)return;\n"],[589,591,"    } catch(e) {if(mounted.current)setError((e as Error).message || 'Could not load quiz history.');}\n    finally {historyRequest.current=false;if(mounted.current)setHistoryBusy(false);}\n"],[718,719,"            <div className=\"mt-4 flex items-center justify-between gap-2\"><h3 className=\"text-xs font-bold text-slate-700\">Recent completed tests</h3><button type=\"button\" className=\"inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-100 active:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500 disabled:cursor-not-allowed disabled:opacity-60\" disabled={historyBusy||!(home.myProgress?.completedTests)} aria-busy={historyBusy&&!showHistory} aria-expanded={showHistory} onClick={()=>showHistory?setShowHistory(false):void fetchHistory(0)}>{historyBusy&&!showHistory?<><Loader2 aria-hidden=\"true\" className=\"h-3.5 w-3.5 animate-spin\"/>Loading…</>:<><History aria-hidden=\"true\" className=\"h-3.5 w-3.5\"/>{showHistory?'Hide history':'View history'}</>}</button></div>\n"],[720,721,"              {showHistory&&historyMore&&<button type=\"button\" disabled={historyBusy} aria-busy={historyBusy} className=\"inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 active:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500 disabled:cursor-not-allowed disabled:opacity-60\" onClick={()=>void fetchHistory(history.length)}>{historyBusy?<><Loader2 aria-hidden=\"true\" className=\"h-3.5 w-3.5 animate-spin\"/>Loading…</>:'Load more results'}</button>}\n"],[825,826,"    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release=\"ZIP57B\" className=\"space-y-5\">\n"]]},"src/components/common/ApplicationPerformancePanel.tsx":{"edits":[[24,25,"    const addRow=(row:unknown[],meta:unknown[]=[],label:string=fresh.label,outcome:unknown=null)=>rows.push([...row,...Array(Math.max(0,23-row.length)).fill(''),label,...meta,...Array(Math.max(0,8-meta.length)).fill(''),['baseline','quiz_reliability'].includes(String(row[0]))?'unknown':'ZIP57B',outcome]);\n"]]}}
+<<<END EXACT LINE PATCH>>>
+

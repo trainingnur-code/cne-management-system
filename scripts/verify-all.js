@@ -37,7 +37,7 @@ function runCnePostTestV21Checks() {
   const code=readAppsScriptSource();
   const ctx={console,Date,Math,JSON};vm.createContext(ctx);vm.runInContext(code,ctx,{timeout:20000});
   const prompt=ctx.cneTopic35Policy_();
-  for(const term of ['MASTER PROMPT V2.0','single-best-answer','five','A-D','external guideline verification','clinical judgment','Educator review required','no rationales at generation'])assert(prompt.toLowerCase().includes(term.toLowerCase()),term);
+  for(const term of ['NCLEX-RN STYLE V2.5','single-best-answer','five','A-D','claims of external verification','clinical judgment','Educator review required','no generation rationales'])assert(prompt.toLowerCase().includes(term.toLowerCase()),term);
   assert(!code.includes('function cneAiSharedClinicalPolicy_('));
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip35-topic-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   console.log('NCLEX topic-only clinical and diagnostic contract smoke tests passed');
@@ -2557,7 +2557,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-workflows.js",
     mode: "module",
     expectedChecks: 76,
-    sha256: "f064230d41d4f3dd05942eb4a524a954a2c53ecf7d11638e4c2ac112d6ec3140",
+    sha256: "dcd7a95159187fd57b87796906bb861fa04f14248d57de46af72fa15fa0f6c02",
     source: `/**
  * CNE Business Workflows & Schema Verification Suite
  *
@@ -2963,7 +2963,7 @@ runTest('Ward-Level CNE coverage schema uses six dedicated columns without repur
 runTest('Staff-count master lookup is exact, cached, and treats missing/invalid values as zero', () => {
   const section = codeGs.substring(
     codeGs.indexOf('function normalizeAreaMatchingKey_'),
-    codeGs.indexOf('function ensureParticipatingWardsHeader_')
+    codeGs.indexOf('function parseParticipatingWards_')
   );
   assert.ok(section.includes("getSheetByName('CNE staff count')"), 'Must read CNE staff count tab');
   assert.ok(section.includes("getProperty('CNE_STAFF_COUNT_SPREADSHEET_ID')"), 'Separate spreadsheet must be configurable through Script Properties');
@@ -2976,7 +2976,7 @@ runTest('Staff-count master lookup is exact, cached, and treats missing/invalid 
 runTest('WardLevel staffing uses selected wards only and preserves a single reporting ward', () => {
   const helper = codeGs.substring(
     codeGs.indexOf('function resolveWardLevelWards_'),
-    codeGs.indexOf('function ensureParticipatingWardsHeader_')
+    codeGs.indexOf('function parseParticipatingWards_')
   );
   assert.ok(helper.includes('!Array.isArray(wardInput)'), 'Must require explicit selected ward names');
   assert.ok(helper.includes("status[key] !== 'ACTIVE'"), 'Must reject inactive selected wards');
@@ -4309,7 +4309,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "cd35a7dbfab189548497feda4147b007d5ea82853e0154d2c2c93b08220ec728",
+    sha256: "e7ec3189d8d8ee61445f96d009d8fa409361972df24e9cabef8b2e04ac20ccb4",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -5191,7 +5191,7 @@ runTest('QR Post-Test root routing, Internal/External email OTP verification, an
   assert.ok(
     codeGs.includes('function buildPostTestOtpPrincipal(') &&
     codeGs.includes("return cne && id ? (cne + '#' + id) : ''") &&
-    requestOtpSection.includes('findExistingPostTestSubmission(cneId, participantId)') &&
+    requestOtpSection.includes('cneParticipantSheet_()') && !requestOtpSection.includes('findExistingPostTestSubmission(cneId, participantId)') &&
     !requestOtpSection.includes("errorCode: 'ALREADY_SUBMITTED'") &&
     codeGs.includes("errorCode: 'ALREADY_SUBMITTED', message: 'You have already submitted the post-test for this CNE.'"),
     "Post-Test OTP must remain CNE-bound; verified result recovery must not permit duplicate submission"
@@ -11502,8 +11502,8 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     if(!gas.includes("case 'getCNEAiJobStatus':")||!gas.includes("case 'getCNEAiGenerationProgress':")||!gas.includes('cneAiProgressRunKey_'))throw Error('Backend progress routes missing');
   });
   test('No unattended resubmission after uncertain timeout',()=>{
-    if(!ui.includes("ApiService.getCNEAiJobStatus(targetCneId)")||!ui.includes('liveJob &&')||
-       !ui.includes("['NONE','FAILED','STALE'].includes(liveJob.state)")) throw Error('Safe retry guard missing');
+    if(!ui.includes("ApiService.reconcileCNEQuestionWorkspace(targetCneId)")||!ui.includes('!job.canResume&&quota.canGenerate&&!used')||
+       !ui.includes("['NONE','FAILED','STALE'].includes(job.state)")) throw Error('Safe retry guard missing');
     if(!ui.includes('Recheck Saved Questions & Quota')||!ui.includes('recovered.safeToRetry')) throw Error('Safe reconciliation not exposed');
   });
   
@@ -11860,7 +11860,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
     vm.runInNewContext(`${historyCode} result=parseParticipatingWards_('', 'NICU');`,ctx,{timeout:2500});
     if(JSON.stringify(Array.from(ctx.result))!==JSON.stringify(['NICU']))throw Error('legacy fallback must be primary only');
     // Normal editing validates the header without adding it. Admin Verify Sheets owns repairs.
-    if(!gs.includes("cneHeaderLayout_(sheet,['Participating_Wards'])") ||
+    if(!gs.includes("cneRequireMutationHeaders_(sheet,'CNE_Schedule')") || !gs.includes("'Participating_Wards'") ||
        !gs.includes("setCell('participatingwards'"))throw Error('dedicated selected ward header validation or write missing');
   });
   check('Schedule desktop and mobile display only the primary ward', () => {
@@ -11870,7 +11870,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
   });
   check('Ward count API is authenticated and mock fails closed', () => {
     if(!gs.includes("case 'getWardStaffCounts'") || !gs.includes("errorCode: 'FORBIDDEN', message: 'Only CNE schedulers") || !api.includes("case 'getWardStaffCounts'") || !api.includes("getWardStaffCounts(forceFresh=false): Promise")) throw Error('backend/frontend API scoping incorrect');
-    const ctx={result:null};const apiCode=gs.slice(gs.indexOf('function handleGetWardStaffCounts'),gs.indexOf('function ensureParticipatingWardsHeader_'));
+    const ctx={result:null};const apiCode=gs.slice(gs.indexOf('function handleGetWardStaffCounts'),gs.indexOf('function parseParticipatingWards_'));
     vm.runInNewContext(`${apiCode} result=handleGetWardStaffCounts({},null);`,ctx,{timeout:2500});
     if(ctx.result.errorCode!=='FORBIDDEN')throw Error('guest can read counts');
   });
@@ -12221,7 +12221,6 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       getOrCreateSheet:()=>sheet,getSpreadsheet:()=>({getSheetByName:()=>sheet}),getHeaderMap:()=>cm,
       cneRequireMutationHeaders_:()=>{for(const field of f)if(!Object.hasOwn(cm,field))throw Error('MISSING_HEADER: '+field);return {headerRow:f,width:f.length};},
       cneRequireMappedColumn_:(map,field)=>{const key=String(field).toLowerCase().replace(/[^a-z0-9]/g,'');if(!Object.hasOwn(map,key))throw Error('MISSING_HEADER: '+field);return map[key];},
-      ensureParticipatingWardsHeader_:()=>{},
       resolveWardLevelWards_:selected=>({success:true,wards:selected,coverageAreasSnapshot:'NICU:42',totalAllottedStaff:42}),
       isCneIdInUse_:()=>false,
       generateUniqueCneId_:(_type,reserved)=>{const id='CNE-W-MOCK'+String(++mockIdSerial).padStart(12,'0');if(reserved)reserved[id]=true;return id;},
@@ -13743,7 +13742,7 @@ function runQuizChecksIntegrated() {
   ok(context.cneQuizIsClinicallyApproved_({verificationStatus:'CLINICALLY_APPROVED'}),'Explicit clinical approval eligible');
   ok(!context.cneQuizIsClinicallyApproved_({verificationStatus:'VERIFIED'}),'Generic VERIFIED not sufficient for public quiz');
   ok(!context.cneQuizIsClinicallyApproved_({verificationStatus:'SOURCE_CHECKED_PENDING_EDUCATOR_APPROVAL'}),'Pending educator review excluded');
-  ok(source.includes('CNE_QUIZ_EMAIL_ENABLED_ = false'),'Email inactive');
+  ok(!source.includes('CNE_QUIZ_EMAIL_ENABLED_')&&source.includes('Monthly outreach is deliberately DISABLED'),'Email inactive');
   ok(!source.includes("case 'sendQuizEmail':"),'No email send endpoint');
 
   class SheetRange {
@@ -14839,8 +14838,9 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(responseUI.includes('orderedSequence(question, value, seed)'), 'Shared renderer must preserve recorded response order');
       assert(responseUI.includes('onDrop=') && responseUI.includes('onKeyDown=') && responseUI.includes('reorder(position'), 'Ordered input needs desktop drag, keyboard and mobile arrows');
     }],
-    ['Admin validation diagnostics are routed, and image checks remain private',()=>{
-      assert(code.includes("case 'getQuizValidationDiagnostics':"));
+    ['Quiz admin routes retired; runtime image checks remain private',()=>{
+      assert(!code.includes("case 'getQuizValidationDiagnostics':"));
+      assert(!code.includes("case 'saveQuizResponseDetails':"));
       assert(code.includes("cneQuestionImageCheck_(q.imageFileId,'BANK')"));
       assert(code.includes('cneQuizValidate_(q)'));
       assert(!code.includes('cneQuizDetails_('));
@@ -14887,7 +14887,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(ctx.cneQuizValidate_(candidate).valid,'Reordered metadata was not interpreted as an ordered question');
       assert(!code.includes('CNE_Question_Response_Details'), 'Obsolete metadata sheet is still referenced');
     }],
-    ['Admin response-format update writes only bank columns by header name and leaves key intact',()=>{
+    ['Manual bank format correction is recognized through reordered physical headers',()=>{
       const headers=ctx.CNE_SHEET_HEADERS['Question_Index'];
       const physical=[...headers.slice(9),...headers.slice(0,9)];
       const stored=physical.map(x=>({
@@ -14899,38 +14899,15 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
         'Response_Format':'','Scoring_Method':''
       })[x]||'');
       const before=stored.slice();
-      const bank={
-        getLastRow:()=>2,getLastColumn:()=>23,getName:()=> 'Question_Index',
-        getRange(r,c,n=1,w=1){
-          return {
-            getValues(){return [Array.from({length:w},(_,j)=>r===1?physical[c-1+j]:stored[c-1+j])];},
-            getFormulas(){return [Array(w).fill('')];},
-            setValues(values){values[0].forEach((v,j)=>{stored[c-1+j]=v;});},
-            createTextFinder(needle){return {matchEntireCell(){return {findAll(){return stored[physical.indexOf('Question_ID')]===needle?[{getRow:()=>2}]:[];}};}};}
-          };
-        }
-      };
-      ctx.cneHybridQuestionBankSheet_=()=>bank;
-      ctx.requireAdmin=()=>null;
-      ctx.requireFreshAdminMutation=(session)=>({success:true,session});
-      ctx.LockService={getScriptLock:()=>({tryLock:()=>true,releaseLock:()=>{}})};
-      ctx.logAuditAction=()=>{};
-      ctx.cneQuizClearHomeCaches_=()=>{};
-      const admin={employeeId:'AUDIT-ADMIN',role:'ADMIN'};
-      const rejected=ctx.handleSaveQuizResponseDetails({questionId:'ADMIN-Q1',responseFormat:'ORDERED_RESPONSE',
-        correctAnswerSequence:'A,C,D'},admin);
-      assert.equal(rejected.errorCode,'ANSWER_MISMATCH');
-      assert.deepEqual(stored,before);
-      const save=ctx.handleSaveQuizResponseDetails({questionId:'ADMIN-Q1',responseFormat:'ORDERED_RESPONSE',
-        correctAnswerSequence:'C,A,D'},admin);
-      assert(save.success,'Admin header-based format update failed: '+save.message);
-      assert.equal(stored[physical.indexOf('Response_Format')],'ORDERED_RESPONSE');
-      assert.equal(stored[physical.indexOf('Scoring_Method')],'EXACT_MATCH');
-      for(let i=0;i<stored.length;i++) if(physical[i]!=='Response_Format'&&physical[i]!=='Scoring_Method')
-        assert.equal(stored[i],before[i],'Existing Question Bank field changed: '+physical[i]);
-      const noFeedback=ctx.handleSaveQuizResponseDetails({questionId:'ADMIN-Q1',responseFormat:'ORDERED_RESPONSE',
-        optionFeedback:{A:'do this'}},admin);
-      assert.equal(noFeedback.errorCode,'UNSUPPORTED_METADATA');
+      const bank={getLastColumn:()=>23,getRange:()=>({getValues:()=>[physical]})};
+      const fields=ctx.cneHybridBankFields_(bank);assert(fields.success);
+      const read=()=>{const q=ctx.cneHybridBankCandidate_(stored,fields.cols,0);q.options.E=stored[fields.cols.extraE];q.options.F=stored[fields.cols.extraF];return q;};
+      assert(!ctx.cneQuizValidate_(read()).valid,'Unclassified sequence must not be accepted');
+      stored[physical.indexOf('Response_Format')]='ORDERED_RESPONSE';
+      stored[physical.indexOf('Scoring_Method')]='EXACT_MATCH';
+      assert(ctx.cneQuizValidate_(read()).valid,'Manual bank correction must be recognized');
+      assert.equal(read().correctOption,'C,A,D');
+      for(let i=0;i<stored.length;i++)if(!['Response_Format','Scoring_Method'].includes(physical[i]))assert.equal(stored[i],before[i]);
     }],
     ['Direct-bank format validation supports ordered subsets and rejects unsupported scoring',()=>{
       const ordered={...single,correctOption:'C,A,D',responseFormat:'ORDERED_RESPONSE',scoringMethod:'EXACT_MATCH',
@@ -14943,13 +14920,12 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(ctx.cneQuizCorrect_(ordered,'C,A,D'));
       assert(!ctx.cneQuizCorrect_(ordered,'C,D,A'));
     }],
-    ['Admin format endpoint writes only the two supported bank headers',()=>{
-      const handler=code.slice(code.indexOf('function handleSaveQuizResponseDetails('),code.indexOf('function cneQuizApprovedPool_()'));
-      assert(handler.includes("'Response_Format':format,'Scoring_Method':'EXACT_MATCH'"));
-      assert(handler.includes('requireFreshAdminMutation(session)') && handler.includes('cneUpdateHeaderFields_('));
-      assert(handler.includes('cneQuizValidate_(q,{format:format,scoring:'));
-      assert(handler.includes("'UNSUPPORTED_METADATA'"), 'Unsupported feedback cannot be silently discarded');
-      assert(!handler.includes("'Correct_Answer':"), 'Admin must never modify Correct Answer');
+    ['Retired Quiz administration handlers absent; scoring and live bank checks remain',()=>{
+      assert(!code.includes('function handleSaveQuizResponseDetails('));
+      assert(!code.includes('function handleGetQuizValidationDiagnostics('));
+      assert(!code.includes('_cneQuizDiagnostics_'));
+      assert(code.includes('function cneQuizApprovedPool_('));
+      assert(code.includes('function cneQuizAttemptKeysValid_('));
     }],
     ['Old source multi-response questions are blocked until explicitly configured',()=>{
       const q={...single,originalQuestionFormat:'Select All That Apply'};
@@ -15779,7 +15755,7 @@ if (selected.some(item => item.id === 'workflows' || item.id === 'performance') 
     for(const action of [
       ()=>env.sandbox.cneHeaderLayout_(area,env.sandbox.CNE_SHEET_HEADERS.Material_List),
       ()=>env.sandbox.cneHeaderLayout_(schedule,env.sandbox.CNE_SHEET_HEADERS.CNE_Schedule),
-      ()=>env.sandbox.ensureParticipatingWardsHeader_(schedule),
+      ()=>env.sandbox.cneHeaderLayout_(schedule,['Participating_Wards']),
       ()=>env.sandbox.cneHeaderLayout_(news,env.sandbox.CNE_SHEET_HEADERS.News_Events)
     ])assert.throws(action,/MISSING_HEADER/);
     assert.deepEqual(Array.from(area.rows[0]),['CNE_ID']);
@@ -16201,7 +16177,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(!new RegExp('function\\s+'+name+'\\s*\\(').test(gas),name+' still declared');
     }
     for(const name of ['cneHeaderLayout_','getOrCreateSheet','getQuestionsSheet',
-      'cneColumnLetter_','ensureParticipatingWardsHeader_']){
+      'cneColumnLetter_']){
       assert(gas.includes('function '+name+'('),name+' is required');
     }
     assert(!gas.includes('Library_Index'),'Retired Library_Index was restored');
@@ -17734,6 +17710,11 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip56-workflow-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57-retrieval-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57a-ui-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57c-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58-ai-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58b-final-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58c-archive-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip59-blueprint-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

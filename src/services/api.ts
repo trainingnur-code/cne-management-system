@@ -174,7 +174,7 @@ const PUBLIC_UNAUTHENTICATED_ACTIONS: ReadonlySet<string> = new Set([
   'getChairpersonPhoto'
 ]);
 
-type CNEQuestionWorkspace = {questions:CNEQuestion[];isLocked:boolean;quota:CNEAiQuotaInfo;job:{state:string;canResume?:boolean;runId?:string;nextStage?:'VERIFY'|'SAVE'}};
+type CNEQuestionWorkspace = {questions:CNEQuestion[];isLocked:boolean;quota:CNEAiQuotaInfo;job:{state:string;canResume?:boolean;runId?:string;nextStage?:'VERIFY'|'SAVE';message?:string;lastErrorCode?:string}};
 // Date-sensitive dashboard/image cache cannot carry today's insight across IST midnight.
 const quizDayTtl=(max:number)=>Math.min(max,86_400_000-((Date.now()+19_800_000)%86_400_000));
 const MASTER_MEMORY_TTL_MS = 60 * 60 * 1000;
@@ -705,7 +705,7 @@ export class ApiService {
     const timingGeneration = apiTimingGeneration();
     const timingContext = beginApiTiming(action,params,explicitRefresh || params.forceFresh===true || params.fresh===true);
     const cacheGeneration = getCacheGeneration();
-    const timingAction=action==='generateCNEQuestions'&&['PREPARE','GENERATE','VERIFY','SAVE'].includes(params.topicStage)?`${action}:${params.topicStage}`:action;
+    const timingAction=action==='generateCNEQuestions'&&['PREPARE','GENERATE','VERIFY','SAVE'].includes(params.topicStage)?`${action}:${params.topicStage}`:action==='getCNEQuestionWorkspace'&&params.reconcileGeneration===true?'getCNEQuestionWorkspace:RECOVERY':action;
     // Explicit SERVER_BUSY means the Apps Script mutation lock was NOT acquired,
     // so no protected mutation was committed. A small jittered retry is therefore
     // safe and prevents brief lock contention from surfacing to users. We do NOT
@@ -1656,6 +1656,13 @@ export class ApiService {
 
   static getCNEQuestionWorkspace(cneId:string,forceFresh=false):Promise<ApiResponse<CNEQuestionWorkspace>> {
     return this.cachedRead<CNEQuestionWorkspace>('getCNEQuestionWorkspace',{cneId},60_000,forceFresh);
+  }
+
+  static async reconcileCNEQuestionWorkspace(cneId:string):Promise<ApiResponse<CNEQuestionWorkspace>> {
+    // A recovery request may reconcile a durable receipt or release a reservation.
+    // Invalidate only this CNE, including ambiguous network outcomes.
+    try{return await this.executeAction<CNEQuestionWorkspace>('getCNEQuestionWorkspace',{cneId,reconcileGeneration:true},true);}
+    finally{publishCacheInvalidation(['getCNEQuestionWorkspace','getCNEQuestions'],cneId);}
   }
 
   static async getCNEAiJobStatus(cneId: string): Promise<ApiResponse<{state:string; updatedAt?:number; message?:string; canResume?:boolean; runId?:string; nextStage?:'VERIFY'|'SAVE'; lastErrorCode?:string}>> {

@@ -173,6 +173,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const [history,setHistory] = useState<QuizHistoryItem[]>([]);
   const [historyMore,setHistoryMore] = useState(false);
   const [historyBusy,setHistoryBusy] = useState(false);
+  const historyRequest = useRef(false);
   const [insightImage,setInsightImage] = useState('');
   const [insightImageError,setInsightImageError] = useState('');
   const [insightImageExpanded,setInsightImageExpanded] = useState(false);
@@ -579,16 +580,18 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   };
 
   const fetchHistory = async (offset: number) => {
-    if(historyBusy) return;
-    setHistoryBusy(true);
+    if(historyRequest.current) return;
+    historyRequest.current=true;
+    setHistoryBusy(true);setError('');
     try {
       const response = await ApiService.getQuizMyHistory(offset);
       if(!response.success || !response.data)throw new Error(response.message || 'Could not load scored-quiz history.');
+      if(!mounted.current)return;
       setHistory(old => offset===0?response.data!.items:[...old,...response.data!.items]);
       setHistoryMore(response.data.hasMore);
       setShowHistory(true);
-    } catch(e) {setError((e as Error).message || 'Could not load quiz history.');}
-    finally {setHistoryBusy(false);}
+    } catch(e) {if(mounted.current)setError((e as Error).message || 'Could not load quiz history.');}
+    finally {historyRequest.current=false;if(mounted.current)setHistoryBusy(false);}
   };
   const openCompletedResult = async (id:string) => {
     if(busy||scoredOperation.current)return;
@@ -716,9 +719,9 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
               {([{label:'Completed Tests',value:home.myProgress?.completedTests??0,Icon:Award},{label:'Questions Answered',value:home.myProgress?.questionsAnswered??0,Icon:ClipboardCheck},{label:'Overall Accuracy',value:`${(home.myProgress?.accuracy??0).toFixed(1)}%`,Icon:Target}]).map(stat=><div className="min-w-0 rounded-xl bg-slate-50 p-3" key={stat.label}><stat.Icon className="mb-2 h-4 w-4 text-teal-700"/><p className="text-lg font-extrabold text-slate-900 sm:text-2xl">{stat.value}</p><p className="text-[10px] font-medium leading-4 text-slate-500 sm:text-xs">{stat.label}</p></div>)}
             </div>
-            <div className="mt-4 flex items-center justify-between gap-2"><h3 className="text-xs font-bold text-slate-700">Recent completed tests</h3><button type="button" className="text-xs font-bold text-teal-700 hover:underline" disabled={historyBusy||!(home.myProgress?.completedTests)} onClick={()=>showHistory?setShowHistory(false):void fetchHistory(0)}>{showHistory?'Hide history':'View history'}</button></div>
+            <div className="mt-4 flex items-center justify-between gap-2"><h3 className="text-xs font-bold text-slate-700">Recent completed tests</h3><button type="button" className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-100 active:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500 disabled:cursor-not-allowed disabled:opacity-60" disabled={historyBusy||!(home.myProgress?.completedTests)} aria-busy={historyBusy&&!showHistory} aria-expanded={showHistory} onClick={()=>showHistory?setShowHistory(false):void fetchHistory(0)}>{historyBusy&&!showHistory?<><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin"/>Loading…</>:<><History aria-hidden="true" className="h-3.5 w-3.5"/>{showHistory?'Hide history':'View history'}</>}</button></div>
             <div className="mt-2 space-y-2">{(showHistory?history:home.myProgress?.recent||[]).length?(showHistory?history:home.myProgress!.recent).map(r=><button type="button" key={r.attemptId} disabled={busy} onClick={()=>void openCompletedResult(r.attemptId)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-left text-xs hover:bg-slate-50 disabled:opacity-50"><span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-slate-400"/><span className="truncate">{r.completedAt?formatEventTimestampIST(r.completedAt): 'Completed test'} · {r.correct}/{r.total} correct</span></span><strong className="shrink-0 text-teal-800">{r.percentage.toFixed(1)}%</strong></button>):<p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Your completed scored quizzes will appear here.</p>}
-              {showHistory&&historyMore&&<button type="button" disabled={historyBusy} className="text-xs font-semibold text-teal-700" onClick={()=>void fetchHistory(history.length)}>{historyBusy?'Loading…':'Load more results'}</button>}
+              {showHistory&&historyMore&&<button type="button" disabled={historyBusy} aria-busy={historyBusy} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 active:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500 disabled:cursor-not-allowed disabled:opacity-60" onClick={()=>void fetchHistory(history.length)}>{historyBusy?<><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin"/>Loading…</>:'Load more results'}</button>}
             </div></>}
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"><h2 className="mb-3 text-sm font-bold text-slate-900">Approved Question Bank</h2>
@@ -823,7 +826,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     {page==='result'&&results&&<RenderRecoveryBoundary key={`${results.attemptId}:${resultRevision}`} scope="result-render" fallback={()=> <div role="alert" className="space-y-3 rounded-xl border border-amber-200 bg-white p-4">
       <h2 className="font-bold">Your Quiz has been completed</h2><p className="text-sm">Your result was confirmed by the server, but the detailed display could not be opened. Do not submit again.</p>
       <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void openCompletedResult(results.attemptId)} className="min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Retry Result</button><span className="self-center text-xs text-slate-600">Use the header’s Back button to return to the dashboard.</span></div>
-    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="ZIP57A" className="space-y-5">
+    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="ZIP57B" className="space-y-5">
       <div className="overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-cyan-50 px-3 py-2.5 sm:px-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white"><Award className="h-6 w-6" aria-hidden="true"/></span>

@@ -98,7 +98,6 @@ function handleGetWardLevelCneOutcomeReport(params, session) {
   var typeCol = required('CNE_Type');
   var adminRemarksCol = required('Admin_Remarks');
   var proposedByCol = required('Created_By');
-  var createdByCol = required('Created_By');
   var allottedCol = required('Total_Allotted_Staff');
   var internalAttCol = required('Internal_Attendance_Count');
   var attPctCol = required('Attendance_Percentage');

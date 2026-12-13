@@ -413,7 +413,8 @@ export interface CNEAiQuotaInfo {
   maxQuota: number;
   remaining: number;
   canGenerate: boolean;
-  status?: 'AVAILABLE' | 'USED' | 'GENERATED';
+  status?: 'AVAILABLE' | 'USED' | 'GENERATED' | 'RESERVED';
+  reservationExpiresAt?: number;
   lastAttemptAt?: string;
   lastGeneratedBy?: string;
   isLocked?: boolean;

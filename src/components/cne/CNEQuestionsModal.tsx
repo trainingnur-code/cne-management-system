@@ -93,6 +93,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const [questionLoadError, setQuestionLoadError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [pendingGenerationJob, setPendingGenerationJob] = useState(false);
+  const [recoveryStatusMessage,setRecoveryStatusMessage]=useState('');
   const [resumeJob,setResumeJob]=useState<{runId:string;nextStage:'VERIFY'|'SAVE'}|null>(null);
   const generatingRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -211,7 +212,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     setShowAiSetup(false);
     setGenerationStartedAt(0);
     setIsGenerating(false);
-    setPendingGenerationJob(false);setResumeJob(null);
+    setPendingGenerationJob(false);setResumeJob(null);setRecoveryStatusMessage('');
     setIsSaving(false);
     persistedQuestionIdsRef.current = new Set();
     draftOriginSnapshotRef.current = new Map();
@@ -273,7 +274,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
       if(!res.success||!res.data||!Array.isArray(res.data.questions))throw new Error(res.message||'Unable to load Question Management.');
       applyQuestionList(res.data.questions,res.data.isLocked);setQuotaInfo(res.data.quota);
       const job=res.data.job;
-      setPendingGenerationJob(['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(job.state));
+      setPendingGenerationJob(['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(job.state)||Boolean(job.canResume)||res.data.quota.status==='RESERVED');
+      setRecoveryStatusMessage(job.message||'');
       setResumeJob(job.canResume&&job.runId&&job.nextStage?{runId:job.runId,nextStage:job.nextStage}:null);
     }catch(e:any){if(current()){setQuestionLoadError(e?.message||'Unable to load questions.');setQuotaLoadError(e?.message||'Unable to load AI allowance.');}}
     finally{if(current()){setLoading(false);setQuotaLoading(false);}}
@@ -332,34 +334,33 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
 
   const closeAiGenerationSetup = () => { materialCheckRef.current=false; setShowAiSetup(false); };
 
-  // Do not claim success unless both authoritative readings are consistent.
+  // One uncached authoritative workspace snapshot; never replay an AI/SAVE stage.
   const reconcileUncertainGeneration = async (targetCneId: string, isCurrent: () => boolean) => {
-    const [storedResult, quotaResult, jobResult] = await Promise.allSettled([
-      ApiService.getCNEQuestions(targetCneId,true), ApiService.getAiQuota(targetCneId),
-      ApiService.getCNEAiJobStatus(targetCneId)
-    ]);
-    if (!isCurrent()) return { completed: false, safeToRetry: false };
-    const stored = storedResult.status === 'fulfilled' ? storedResult.value : null;
-    const freshQuota = quotaResult.status === 'fulfilled' ? quotaResult.value : null;
-    const liveJob = jobResult.status === 'fulfilled' && jobResult.value.success ? jobResult.value.data : null;
-    setPendingGenerationJob(!liveJob||['GENERATING','UNCERTAIN','LEGACY_PARTIAL'].includes(liveJob.state || ''));
-    setResumeJob(liveJob?.canResume&&liveJob.runId&&liveJob.nextStage?{runId:liveJob.runId,nextStage:liveJob.nextStage}:null);
-    if (freshQuota?.success && freshQuota.data) setQuotaInfo(freshQuota.data);
-    const used = Boolean(freshQuota?.success && freshQuota.data &&
-      (freshQuota.data.status === 'USED' || freshQuota.data.status === 'GENERATED' || freshQuota.data.attemptsUsed >= 1));
-    if (used && stored?.success && Array.isArray(stored.data) && hasConfirmedTopicBatch(stored.data)) {
-      applySavedReview({questions:stored.data,quota:freshQuota!.data!,isLocked:Boolean(freshQuota!.data!.isLocked)});
-      setPendingGenerationJob(false);setResumeJob(null);setConfirmedSaveNeedsReview(false);
-      setActiveView('questions');setPartialAiCount(0);
-      return { completed: true, safeToRetry: false };
+    try {
+      const result=await ApiService.reconcileCNEQuestionWorkspace(targetCneId);
+      if(!isCurrent())return {completed:false,safeToRetry:false,message:''};
+      if(!result.success||!result.data||!Array.isArray(result.data.questions)||result.data.quota?.cneId!==targetCneId||!result.data.job)throw new Error(result.message||'Recovery status unavailable.');
+      const {questions:stored,quota,job,isLocked:locked}=result.data;
+      // Recheck is available even if an educator has unsaved edits; never replace them silently.
+      if(!hasUnsavedQuestionEdits()){applyQuestionList(stored,locked);setQuestionLoadError(null);}
+      setQuotaInfo(quota);setQuotaLoadError(null);
+      const used=quota.status==='USED'||quota.status==='GENERATED'||quota.attemptsUsed>=1;
+      const completed=used&&hasConfirmedTopicBatch(stored);
+      const safeToRetry=Boolean(['NONE','FAILED','STALE'].includes(job.state)&&!job.canResume&&quota.canGenerate&&!used&&!stored.some(q=>String(q.id||'').startsWith('q_ai_')&&normalizeQuestionStatus(q.status)==='ACTIVE'));
+      const message=job.message||(safeToRetry?'No saved AI batch or active reservation found. You may generate again.':'Recovery status retrieved.');
+      setRecoveryStatusMessage(message);
+      setResumeJob(job.canResume&&job.runId&&job.nextStage?{runId:job.runId,nextStage:job.nextStage}:null);
+      setPendingGenerationJob(!completed&&!safeToRetry&&!used);
+      if(completed){
+        if(!hasUnsavedQuestionEdits())applySavedReview({questions:stored,quota,isLocked:locked});
+        setConfirmedSaveNeedsReview(false);setActiveView('questions');setPartialAiCount(0);
+      }
+      return {completed,safeToRetry,message};
+    }catch(e:any){
+      const message=e?.message||'Unable to retrieve recovery status.';
+      if(isCurrent()){setPendingGenerationJob(true);setResumeJob(null);setRecoveryStatusMessage(message);}
+      return {completed:false,safeToRetry:false,message};
     }
-    // Only offer another attempt after both fresh reads confirm no committed AI batch.
-    return {
-      completed: false,
-      safeToRetry: Boolean(liveJob && ['NONE','FAILED','STALE'].includes(liveJob.state) &&
-        freshQuota?.success && freshQuota.data?.canGenerate && stored?.success &&
-        Array.isArray(stored.data) && !stored.data.some(q => String(q.id || '').startsWith('q_ai_')))
-    };
   };
 
   const loadSavedReview = async (targetCneId:string,isCurrent:()=>boolean,batch?:CNEQuestion[],receipt?:TopicSavedReview) => {
@@ -391,7 +392,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     const target=cneId,id=++generationRequestRef.current,isCurrent=()=>id===generationRequestRef.current&&target===currentCneIdRef.current;
     generatingRef.current=true;setIsGenerating(true);setGenerationStartedAt(Date.now());setGenerationFinishedAt(0);
     setGenerationStep(1);setGenerationOutcome('running');setReconciliationMessage('Checking saved questions, allowance and recovery status…');
-    try {const result=await reconcileUncertainGeneration(target,isCurrent);if(isCurrent()&&result.completed)finishReview('Saved AI drafts recovered for educator review.');else if(isCurrent())warning('No completed AI batch was confirmed. Review the current recovery status.');}
+    try {const result=await reconcileUncertainGeneration(target,isCurrent);if(isCurrent()&&result.completed)finishReview('Saved AI drafts recovered for educator review.');else if(isCurrent()&&result.safeToRetry)success(result.message);else if(isCurrent())warning(result.message);}
     catch(ignore){if(isCurrent())warning('Unable to confirm saved questions. Recheck before retrying generation.');}
     finally {if(isCurrent()){generatingRef.current=false;setIsGenerating(false);setGenerationOutcome(null);setGenerationFinishedAt(Date.now());setReconciliationMessage('');}}
   };
@@ -560,7 +561,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
             const apiQuota = code === 'AI_QUOTA_LIMITED';
             const configurationError = ['AI_CONFIGURATION_ERROR', 'AI_MODEL_NOT_FOUND', 'AI_REQUEST_REJECTED'].includes(code);
             const retrySafe = recovered.safeToRetry && !apiQuota && !configurationError;
-            const title = apiQuota ? 'Gemini API Quota Limit Reached'
+            const clinical=code==='TOPIC_REVIEW_FAILED';
+            const educational=clinical&&/Independent educational review rejected/i.test(msg);
+            const title = clinical ? (educational?'Educational Quality Rejection':'Independent Review Rejected the Batch') : apiQuota ? 'Gemini API Quota Limit Reached'
               : configurationError ? 'Gemini Configuration Needs Attention'
               : overloaded ? 'Gemini Is Temporarily Busy'
               : code === 'AI_INVALID_RESPONSE' ? 'Gemini Returned an Invalid Response'
@@ -568,8 +571,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
             const advice = apiQuota ? 'Ask the administrator to check Gemini API quota and usage limits.'
               : configurationError ? 'Ask the administrator to review the Gemini API configuration.'
               : retrySafe ? 'The system found no completed AI batch and the application quota is available. You can retry later.'
-              : 'A safe retry cannot yet be confirmed. Refresh the question bank and quota before another attempt.';
-            setFailureDialog({title, message: `${msg} ${advice}`, type: 'technical', retrySafe});
+              : recovered.message||'A safe retry cannot yet be confirmed. Recheck recovery status before another attempt.';
+            setFailureDialog({title, message: `${msg} ${advice}`, type: clinical?'validation':'technical', retrySafe});
           }
         }
       }
@@ -921,7 +924,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                 <section className="space-y-2 rounded-xl border border-slate-200 p-3" aria-label="AI CNE topic">
                   <p className="font-semibold text-slate-900">CNE topic</p>
                   <p className="text-sm font-semibold text-purple-900">{cne.topic}</p>
-                  <p className="leading-relaxed text-slate-600">Five NCLEX-style drafts will be generated from the scheduled topic only. Only the topic is sent to Gemini; do not include patient identifiers in the CNE topic. Uploaded materials are not sent. AI checks are not independent guideline verification; review every answer and rationale before finalizing.</p>
+                  <p className="leading-relaxed text-slate-600">Five NCLEX-style drafts are generated from the scheduled topic, with curated reference facts when available. Do not include patient identifiers in the topic. Uploaded materials are not sent. Review every answer and rationale before finalising; AI checks are not independent clinical certification.</p>
                 </section>
               </div>
               <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3">
@@ -940,9 +943,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               </div>
               <p className="text-sm text-slate-700 leading-relaxed">{failureDialog.message}</p>
               <div className="flex gap-2 justify-end flex-wrap">
-                {failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); void requestAiGeneration(); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Retry AI Generation</button>}
-                {failureDialog.type === 'technical' && !failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); void loadWorkspace(cneId,true); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Recheck Saved Questions & Quota</button>}
-                <button type="button" onClick={() => setFailureDialog(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold text-xs">Close</button>
+                {failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); setGenerationOutcome(null); void requestAiGeneration(); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Retry AI Generation</button>}
+                {!failureDialog.retrySafe && <button type="button" onClick={() => { setFailureDialog(null); void recheckSavedGeneration(); }} className="px-3 py-2 rounded-lg bg-purple-700 text-white font-semibold text-xs">Recheck Saved Questions & Quota</button>}
+                <button type="button" onClick={() => {setFailureDialog(null);setGenerationOutcome(null);}} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold text-xs">Close</button>
               </div>
             </div>
           </div>
@@ -1017,7 +1020,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
         ) : (
           <>
         {pendingGenerationJob && !isGenerating && <div className="px-6 py-2 bg-amber-50 text-amber-950 text-xs border-b border-amber-200 flex items-center justify-between gap-3">
-          <span>{resumeJob?'A protected checkpoint is available. Resume only the remaining operation.':'Previous AI generation requires reconciliation. Existing questions are preserved. Recheck before retrying.'}</span>
+          <span>{resumeJob?'A protected checkpoint is available. Resume only the remaining operation.':recoveryStatusMessage||'Previous AI generation requires reconciliation. Existing questions are preserved. Recheck before retrying.'}</span>
           {resumeJob&&<button type="button" className="rounded bg-purple-700 px-3 py-2 font-semibold text-white disabled:opacity-40" disabled={!canModify||!isPageReady||hasUnsavedQuestionEdits()} onClick={()=>void handleGenerateAi(resumeJob)}>{resumeJob.nextStage==='VERIFY'?'Resume Verification':'Resume Saving'}</button>}
           <button type="button" className="border border-amber-500 rounded px-2 py-1" onClick={()=>void recheckSavedGeneration()}>Recheck</button>
         </div>}
@@ -1045,7 +1048,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               <button type="button" onClick={() => void requestAiGeneration()} disabled={!canInteractWithQuestionTools || isAiGenerationUsed || isAiGenerationUnavailable || pendingGenerationJob}
                 className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[58px]">
                 {isAiGenerationUsed?<Lock className="h-4 w-4 shrink-0"/>:<Sparkles className="h-4 w-4 shrink-0"/>}
-                <span className="min-w-0"><strong className="block text-xs font-semibold">{isAiGenerationUsed?'AI Already Used':'Generate 5 MCQs with AI'}</strong><span className="mt-0.5 block text-[10px] leading-snug text-slate-600">{isAiGenerationUsed?'One-time generation completed':'Create drafts from the CNE topic'}</span></span>
+                <span className="min-w-0"><strong className="block text-xs font-semibold">{isAiGenerationUsed?'AI Already Used':pendingGenerationJob?'AI Generation Pending':'Generate 5 MCQs with AI'}</strong><span className="mt-0.5 block text-[10px] leading-snug text-slate-600">{isAiGenerationUsed?'One-time generation completed':pendingGenerationJob?'Use recovery options above':'Create drafts from the CNE topic'}</span></span>
               </button>
               <button type="button" onClick={openQuestionBank} disabled={!canInteractWithQuestionTools || !!importingBankId}
                 className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 disabled:opacity-50 sm:min-h-[58px]">

@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=require('node:vm'),crypto=require('node:crypto');
 const ts=require('typescript');
 const root=path.resolve(__dirname,'..'),read=n=>fs.readFileSync(path.join(root,n),'utf8'),sha=s=>crypto.createHash('sha256').update(s).digest('hex');
-const retired=['getQuizHome','getQuizPracticeQuestion','getCNEAttendanceSessions','getCNEAttendanceAnalysis','getCNECalendarMonth','getCNESchedulePage','getLearningResource'];
-const retiredFns=[...retired.map(n=>'handle'+n[0].toUpperCase()+n.slice(1)),'calculateTopicRelevanceScore','passesClinicalRelevanceGate','cneHybridBankScoreConcept_','cneHybridBankScore_','cneScheduleDateMatches_','cneScheduleOrder_','cneSchedulePageResult_','cneAttendanceAnalysisScheduleRows_'];
+const retired=['getQuizValidationDiagnostics','saveQuizResponseDetails','getQuizHome','getQuizPracticeQuestion','getCNEAttendanceSessions','getCNEAttendanceAnalysis','getCNECalendarMonth','getCNESchedulePage','getLearningResource'];
+const retiredFns=['ensureParticipatingWardsHeader_','handleGetQuizValidationDiagnostics','handleSaveQuizResponseDetails',...retired.map(n=>'handle'+n[0].toUpperCase()+n.slice(1)),'calculateTopicRelevanceScore','passesClinicalRelevanceGate','cneHybridBankScoreConcept_','cneHybridBankScore_','cneScheduleDateMatches_','cneScheduleOrder_','cneSchedulePageResult_','cneAttendanceAnalysisScheduleRows_'];
 const walk=p=>fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(p,e.name)):[path.join(p,e.name)]);
 const parse=(name,text,kind)=>{const s=ts.createSourceFile(name,text,ts.ScriptTarget.Latest,true,kind);assert.equal(s.parseDiagnostics.length,0,name);return s;};
 const backend=['Code.gs','Reports.gs'].map(n=>parse(n+'.js',read(n),ts.ScriptKind.JS));
@@ -19,19 +19,33 @@ function withoutDiagnostics(name,body){
 }
 const routes=[];function cases(n){if(ts.isCaseClause(n)&&ts.isStringLiteral(n.expression))routes.push(n.expression.text);ts.forEachChild(n,cases);}cases(router);
 const files=walk(path.join(root,'src')).filter(p=>/\.tsx?$/.test(p)&&!p.endsWith('googleAppsScript.ts'));
+// ZIP58C: exactly one read-only archive route, three archive helpers, and approved AI changes.
+const zip58cChanged=new Set(["handleRequest", "cneAi39Summarize_", "cneAi39Workflow_", "handleGetCNETopicJobStatus_", "cneTopic35Policy_", "cneAi58Drafts_", "cneTopic35Provider_", "cneTopic35BlindPrompt_", "cneTopic37GenerationPrompt_", "handleCNETopicGenerationStage_", "handleGenerateCNETopicQuestions_", "cneAi58cArchiveRows_", "cneAi58cArchiveReject_", "handleGetAiRejectedQuestions_"]);
+const zip58cPreserved=[...functions].filter(([n])=>!zip58cChanged.has(n)).map(([n,v])=>[n,sha(v)]).sort();
+const historicalFunctions=new Map([...functions].filter(([n])=>!["cneAi58cArchiveRows_", "cneAi58cArchiveReject_", "handleGetAiRejectedQuestions_"].includes(n)).map(([n,v])=>[n,n==='handleRequest'?v.replace("      case 'getAiRejectedQuestions':\n        output = handleGetAiRejectedQuestions_(params, session);\n        break;\n\n",''):v]));
 const casesToRun=[
- ['ZIP57: unchanged backend functions retain exact ZIP56 bodies; changed set is bounded and retired functions absent',()=>{
-   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,504);
-   const digest=sha(JSON.stringify([...functions].filter(([n])=>n!=='handleRequest').map(([n,s])=>[n,sha(withoutDiagnostics(n,s))]).sort()));
-   assert.equal(digest,'94e369d2c6475bc0fec4bfa9773b05588548334ddd3d1b396d73c81a139e8c68');
-   const allowed=new Set(["handleGetOfficersDropdown","getOfficerNameMap","cnePerfAccumulate57_","generateUniqueCneId_","handleCreateCNE","cneLockedEditRow57_","handleUpdateCNE","handleAddWardLevelSchedule","handleGetNewsEvents","handleGetQuickLinks","handleGetCoordinatorDesk","handleUpdateCoordinatorDesk","handleGetHomeDashboard","handleUploadLearningResource","handleCommitAiQuota","handleImportCNEReferenceQuestion","handleSaveCNEQuestions","handleStartQuizScored","cneQuizFindActiveAttempt_"]);
-   const preserved=[...functions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,485);assert.equal(sha(JSON.stringify(preserved)),'e66255d7ac8137eecfe951936c9ff3ff0b204d3cd129f5597c3804a28a77e7ee');
+ ['ZIP58C: approved AI changes only; unchanged backend functions and retired function protections preserved',()=>{
+   for(const n of retiredFns)assert(!functions.has(n),n);assert.equal(functions.size,518);assert.equal(zip58cPreserved.length,504);assert.equal(sha(JSON.stringify(zip58cPreserved)),'4e19179d544ed652796ca75905ea52a36c7d692b91be0c1a593e8299181dfb9d');
+   const zip59Changed=new Set(["cneAi39Summarize_", "cneAi39Workflow_", "handleGetCNETopicJobStatus_", "cneTopic35Policy_", "cneAi58Drafts_", "cneTopic35Provider_", "cneTopic35BlindPrompt_", "handleCNETopicGenerationStage_", "handleGenerateCNETopicQuestions_"]);const zip59Preserved=[...functions].filter(([n])=>!zip59Changed.has(n)).map(([n,v])=>[n,sha(v)]).sort();assert.equal(zip59Preserved.length,509);assert.equal(sha(JSON.stringify(zip59Preserved)),'146f222dadbb1506f41c7e680608a578ae37d3b732386e623c0eccfc31502906');
+   const digest=sha(JSON.stringify([...functions].map(([n,v])=>[n,sha(v)]).sort()));
+   assert.equal(digest,'d1668e408148d86738e3b7fcddd5f0245401b82b65d065873e7cacbf89cb36fd');
+   const allowed=new Set(["cneAi39Summarize_","handleAi39Admin_","cneAi39ConfigV3_","cneAi39Slots_","cneAi39QuotaRead_","cneAi39QuotaView_","cneAi39ReserveRequest_","cneAi39FinishRequest_","cneAi39SaveConfig_","cneAi39Order_","cneAi39Workflow_","handleGetCNETopicJobStatus_","cneTopic35Policy_","cneTopic35Validate_","cneTopic35Models_","cneTopic35Provider_","cneTopic35BlindPrompt_","handleCNETopicGenerationStage_","handleGenerateCNETopicQuestions_","cneAi58StageDefaults_","cneAi58StageRank_","cneAi58Slot_","cneAi58ReviewPolicy_","cneAi58PositionDependent_","cneAi58Drafts_","cneAi58EmergencyVerifier_","cneAi58HasTopicPair_","cneReadCanonicalById_","handleGetAiQuota","findPersistedAiBatchInfo","handleReserveAiQuota","handleCommitAiQuota","handleReleaseAiQuota","handleGetCNEQuestionWorkspace_","handleGetCNEQuestions","cneAi58aWorkspaceRecovery_","handleGetSystemHealth_","cneAi58CommonModels_","cneAi58StageProps_","cneAi58KeysReady_","cneAi58StagePair_","cneAi58Reference_","cneTopic37GenerationPrompt_"]);
+   const preserved=[...historicalFunctions].filter(([n])=>!allowed.has(n)).map(([n,s])=>[n,sha(s)]).sort();assert.equal(preserved.length,472);assert.equal(sha(JSON.stringify(preserved)),'0009751e0ceb6b3d8bb878b44c681dfdfa970fe7fa355a1287670ff728acaedb');
+   const zip58aAllowed=new Set(["cneAi39Summarize_","cneReadCanonicalById_","handleGetAiQuota","findPersistedAiBatchInfo","handleReserveAiQuota","handleCommitAiQuota","handleReleaseAiQuota","handleGetCNETopicJobStatus_","cneAi58ReviewPolicy_","cneTopic35Provider_","handleCNETopicGenerationStage_","handleGetCNEQuestionWorkspace_","handleGetCNEQuestions","cneAi58aWorkspaceRecovery_","handleAi39Admin_","handleGetSystemHealth_","cneAi58CommonModels_","cneAi58StageProps_","cneAi58KeysReady_","cneAi58StagePair_","cneAi39Order_","cneAi39Workflow_","cneAi58Reference_","cneTopic35Policy_","cneAi58Drafts_","cneTopic35BlindPrompt_","cneTopic37GenerationPrompt_","handleGenerateCNETopicQuestions_"]);
+   const zip58Unchanged=[...historicalFunctions].filter(([n])=>!zip58aAllowed.has(n)).map(([n,body])=>[n,sha(body)]).sort();
+   assert.equal(zip58Unchanged.length,487);assert.equal(sha(JSON.stringify(zip58Unchanged)),'aa48bdc6073c2fd2a4ad52379a0a21209055896c6a399b6af5889d36ae477ab5');
+   const zip58bAllowed=new Set(["cneAi39Summarize_","cneAi39Workflow_","handleGetCNETopicJobStatus_","cneTopic35Policy_","cneAi58ReviewPolicy_","cneAi58Drafts_","cneTopic35Provider_","cneTopic35BlindPrompt_","handleCNETopicGenerationStage_","handleAi39Admin_","handleGetSystemHealth_","cneAi58CommonModels_","cneAi58StageProps_","cneAi58KeysReady_","cneAi58StagePair_","cneAi39Order_","cneAi58Reference_","cneTopic37GenerationPrompt_","handleGenerateCNETopicQuestions_"]);
+   const zip58bUnchanged=[...historicalFunctions].filter(([n])=>!zip58bAllowed.has(n)).map(([n,body])=>[n,sha(body)]).sort();
+   assert.equal(zip58bUnchanged.length,496);assert.equal(sha(JSON.stringify(zip58bUnchanged)),'b006c9ab47deacb0d95bb0e8bac0f977180c5454a6c48fc9d726608a5f2ed67a');
+   const zip58FinalAllowed=new Set(["cneAi39Summarize_","handleAi39Admin_","handleGetSystemHealth_","cneAi58CommonModels_","cneAi58StageProps_","cneAi58KeysReady_","cneAi58StagePair_","cneAi39Order_","cneAi39Workflow_","handleGetCNETopicJobStatus_","cneAi58Reference_","cneTopic35Policy_","cneAi58ReviewPolicy_","cneAi58Drafts_","cneTopic35Provider_","cneTopic35BlindPrompt_","cneTopic37GenerationPrompt_","handleCNETopicGenerationStage_","handleGenerateCNETopicQuestions_"]);
+   const zip58FinalPreserved=[...historicalFunctions].filter(([n])=>!zip58FinalAllowed.has(n)).map(([n,v])=>[n,sha(v)]).sort();
+   assert.equal(zip58FinalPreserved.length,496);assert.equal(sha(JSON.stringify(zip58FinalPreserved)),'b006c9ab47deacb0d95bb0e8bac0f977180c5454a6c48fc9d726608a5f2ed67a');
    assert(!read('Code.gs').includes('CLINICAL_PROCEDURAL_TAXONOMY'));assert(!read('Reports.gs').includes('CNE_ATTENDANCE_ANALYSIS_MAX_SELECT_'));
    assert(functions.has('cleanupCompletedCneAiJobs'));
  }],
- ['Router retains exact ZIP50 routing logic except the seven approved legacy cases; 115 unique actions',()=>{
-   assert.equal(routes.length,115);assert.equal(new Set(routes).size,115);for(const a of retired)assert(!routes.includes(a),a);
-   assert.equal(sha(withoutDiagnostics('handleRequest',functions.get('handleRequest'))),'968db5fa355972bfc9a6b36b5d8a1329c5e7de930aaa27c209622640eb6a8c85');
+ ['Router retains exact ZIP50 routing logic except approved legacy and Quiz admin cases; 114 unique actions including ZIP58C archive read',()=>{
+   assert.equal(routes.length,114);assert.equal(new Set(routes).size,114);assert(routes.includes('getAiRejectedQuestions'));for(const a of retired)assert(!routes.includes(a),a);
+   assert.equal(sha(withoutDiagnostics('handleRequest',historicalFunctions.get('handleRequest'))),'e417b71b44bb5eab40c61cb66ff5593878ad8973c611260fc33f349dc8fe074c');
    for(const a of ['getCNEScheduleAll','getCNEScheduleById','getReferenceMaterial','getQuizHomeCore','getQuizHomeDashboard','getQuizPracticeBatch','getCNEAnalytics','getWardLevelCneOutcomeReport','getCNEQuestionWorkspace','getQRToken','submitPostTest'])assert(routes.includes(a),a);
  }],
  ['103 direct frontend API action calls remain routed; retired wrappers, cache entries, types and UI absent',()=>{
