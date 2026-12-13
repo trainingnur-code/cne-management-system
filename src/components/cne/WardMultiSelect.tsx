@@ -116,8 +116,8 @@ export const WardMultiSelect: React.FC<Props> = ({
       </div>
 
       {expanded && !isLoading && !loadError && (
-        <div className="mt-1 rounded-lg border border-slate-300 bg-white shadow-lg p-2 max-h-64 overflow-auto z-50">
-          <label className="flex items-center gap-2 border border-slate-200 rounded-md px-2 py-1 mb-2">
+        <div className="mt-1 rounded-lg border border-slate-300 bg-white shadow-lg p-2 max-h-64 sm:max-h-80 flex flex-col z-50">
+          <label className="flex items-center gap-2 border border-slate-200 rounded-md px-2 py-1 mb-2 shrink-0">
             <Search className="w-3.5 h-3.5 text-slate-400" />
             <input
               type="search"
@@ -127,7 +127,7 @@ export const WardMultiSelect: React.FC<Props> = ({
               className="text-xs w-full outline-none"
             />
           </label>
-          {allowSelectAll && <label className="flex items-center gap-2 rounded-md border border-teal-200 bg-teal-50 px-2 py-2 mb-2 cursor-pointer">
+          {allowSelectAll && <label className="flex items-center gap-2 rounded-md border border-teal-200 bg-teal-50 px-2 py-2 mb-2 cursor-pointer shrink-0">
             <input type="checkbox" checked={allSelected} disabled={disabled} onChange={(e) => {
               if (disabled) return;
               if (e.target.checked) onChange(allWardNames, 'CNE Cell');
@@ -136,7 +136,7 @@ export const WardMultiSelect: React.FC<Props> = ({
             <span className="text-xs font-bold text-teal-900">Select All Active Wards</span>
             <span className="text-[10px] text-teal-700">Primary: CNE Cell</span>
           </label>}
-          <div className="space-y-0.5 max-h-40 overflow-auto">
+          <div className="space-y-0.5 min-h-0 flex-1 max-h-40 sm:max-h-52 overflow-y-auto overscroll-contain">
             {displayed.map((name) => {
               const active = selected.some((x) => x.trim().toUpperCase() === name.trim().toUpperCase());
               const count = staffCounts[name.trim().toUpperCase()];
@@ -164,11 +164,12 @@ export const WardMultiSelect: React.FC<Props> = ({
             })}
             {!displayed.length && <p className="text-xs text-slate-500 px-2 py-1">No matching wards</p>}
           </div>
-          <div className="mt-2 pt-2 border-t border-slate-100 flex justify-end">
+          <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0 bg-white">
+            <span className="text-xs text-slate-600" aria-live="polite">{selected.length} selected</span>
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="px-3 py-1 bg-purple-600 text-white rounded text-xs font-medium hover:bg-purple-700"
+              className="px-4 py-2 min-h-9 bg-teal-700 text-white rounded-md text-xs font-semibold hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-600"
             >Done</button>
           </div>
         </div>

@@ -14,6 +14,7 @@ import { scheduleIdlePrefetch } from './services/routePrefetch';
 import { ADMIN_VIEWS, readViewFromUrl, writeViewToUrl } from './services/viewNavigation';
 import type { CalendarViewState } from './components/CNECalendar';
 
+const SuggestionDialog = lazy(() => import('./components/learning/LearningFeedback').then(m=>({default:m.SuggestionDialog})));
 const LoginModal = lazy(() => import('./components/LoginModal').then((m) => ({ default: m.LoginModal })));
 const ChangePasswordModal = lazy(() => import('./components/ChangePasswordModal').then((m) => ({ default: m.ChangePasswordModal })));
 const ForgotPasswordModal = lazy(() => import('./components/ForgotPasswordModal').then((m) => ({ default: m.ForgotPasswordModal })));
@@ -40,6 +41,8 @@ const PageLoadingFallback: React.FC = () => (
 
 const AppContent: React.FC = () => {
   const [user, setUser] = useState<SessionUser | null>(() => ApiService.getSessionUser());
+  const [suggestionPage,setSuggestionPage]=useState<string|null>(null);
+  useEffect(()=>{setSuggestionPage(null);if(!user?.employeeId)return;const open=(e:Event)=>{if(ApiService.getSessionUser()?.employeeId===user.employeeId)setSuggestionPage(String((e as CustomEvent).detail||'dashboard'));};window.addEventListener('cne:open-suggestion',open);return()=>window.removeEventListener('cne:open-suggestion',open);},[user?.employeeId]);
   const [activeView, setActiveView] = useState<ViewMode>(readViewFromUrl);
   const [calendarReturnState, setCalendarReturnState] = useState<CalendarViewState | null>(null);
   const [requestedFullCneId, setRequestedFullCneId] = useState<string | null>(null);
@@ -333,6 +336,7 @@ const AppContent: React.FC = () => {
         <MobileBottomNav user={user} activeView={activeView} onSelectView={handleNavigate} />
       )}
 
+      {user?.employeeId&&suggestionPage!==null&&<Suspense fallback={<PageLoadingFallback/>}><SuggestionDialog key={user.employeeId} page={suggestionPage} close={()=>setSuggestionPage(null)}/></Suspense>}
       {/* Footer */}
       <footer className="cne-app-footer hidden border-t py-2.5 text-center text-xs mt-auto md:block">
         <div className="w-full px-3 sm:px-4 lg:px-5 2xl:px-6 flex flex-col sm:flex-row items-center justify-between gap-2">

@@ -1,3 +1,4 @@
+import { SuggestionEntry } from './learning/SuggestionEntry';
 import React, { useEffect, useState } from 'react';
 import {
   Archive, Award, BarChart3, BookOpen, CalendarDays, ChevronDown, ChevronLeft,
@@ -163,6 +164,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         </div>}
       </nav>
       <div className="cne-sidebar-divider shrink-0 border-t px-2 py-2">
+        <SuggestionEntry page={activeView} compact={collapsed}/>
         <div className={`cne-sidebar-profile mb-2 flex min-w-0 items-center rounded-xl py-2 ${collapsed ? 'justify-center px-1' : 'gap-2 px-2'}`}>
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-bold text-purple-800" aria-hidden="true">
             {(user.name || 'U').trim().slice(0, 1).toUpperCase()}

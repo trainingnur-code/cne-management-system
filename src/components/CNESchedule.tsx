@@ -1,3 +1,4 @@
+import { CneCreationRecovery } from './cne/CneCreationRecovery';
 import { useDropdownMaster } from './cne/useDropdownMaster';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './cne/VirtualEmployeeList';
 import { WorkspacePage, WorkspaceOverlay, requestWorkspaceBack, WorkspaceActivityLoading } from './common/WorkspacePage';
@@ -842,12 +843,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       String(o.employeeId || '').toLowerCase().includes(q) ||
       String(o.designation || '').toLowerCase().includes(q)
     );
-  }).sort((a, b) => {
-    // Show previously selected faculty first, even in a long Officers list.
-    const aSelected = editSelectedRpEmpIds.some(id => id.toUpperCase() === String(a.employeeId || '').trim().toUpperCase());
-    const bSelected = editSelectedRpEmpIds.some(id => id.toUpperCase() === String(b.employeeId || '').trim().toUpperCase());
-    return Number(bSelected) - Number(aSelected);
-  });
+  }); // Preserve Officers sheet order, including selected rows.
 
   const handleUpdateClassSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1721,7 +1717,8 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </div>
 
               {/* Sticky Footer */}
-              <div className="cne-workspace-actions px-6 py-3.5 border-t border-slate-200 flex items-center justify-end bg-slate-50/70 shrink-0">
+              <div className="cne-workspace-actions px-6 py-3.5 border-t border-slate-200 flex flex-wrap gap-2 items-center justify-end bg-slate-50/70 shrink-0">
+                <CneCreationRecovery retrospective={false} busy={isSubmitting} onBusy={v=>{submittingRef.current=v;setIsSubmitting(v);}} onError={error} onRecovered={()=>{success('Original CNE confirmed; no duplicate created.');setIsAddClassOpen(false);setNewTopic('');setNewDescription('');setScheduleFromDate('');setScheduleFromTime('09:00');setScheduleToDate('');setScheduleToTime('10:30');setNewDate('');setNewToDate('');setNewDuration('00:00:00');setSelectedRpEmpIds([]);setRpSearchQuery('');setNewExternalRpList([]);setNewExternalRpInput('');setNewMode('');setNewKayakalpName('');void loadData();}}/>
                 <CneButton
                   type="submit"
                   disabled={isSubmitting}

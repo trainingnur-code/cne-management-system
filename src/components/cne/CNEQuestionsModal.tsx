@@ -25,6 +25,7 @@ import { CNERecord, CNEQuestion, CNEAiQuotaInfo, CNEReferenceBankItem, CNEClinic
 import { ApiService } from '../../services/api';
 import { useToast } from '../Toast';
 import { CNEQuestionImage } from './CNEQuestionImage';
+import { AiOriginalComparison } from './AiOriginalComparison';
 import { CNEQuestionHeaderStatusTag } from './CNEQuestionHeaderStatusTag';
 import { ProcessingSteps, ProcessingProgress, useProcessingClock, formatProcessingTime } from './ProcessingSteps';
 import { runTopicGenerationStages, mergeTopicGenerationProgress, topicVisibleStage, topicVisibleDetails, hasConfirmedTopicBatch, resolveTopicSavedReview, type TopicGenerationStage, type TopicSavedReview } from './topicGenerationStages';
@@ -100,6 +101,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const savingRef = useRef(false);
   const [isLocked, setIsLocked] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [expandedQuestionIds,setExpandedQuestionIds]=useState<Set<string>>(()=>new Set());
+  const originalComparisonCacheRef=useRef(new Map<string,import('../../types').AiOriginalComparisonResult>());
   const [showHistory, setShowHistory] = useState(false);
   // Two exclusive full-width views; local question edits remain mounted in state across tabs.
   const [activeView, setActiveView] = useState<'questions' | 'bank'>('questions');
@@ -126,6 +129,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const [bankImagePreviewIds,setBankImagePreviewIds] = useState<Set<string>>(new Set());
   const bankRequestRef = useRef(0);
   const [partialAiCount, setPartialAiCount] = useState(0);
+  const [aiResultSummary,setAiResultSummary]=useState<import('./topicGenerationStages').TopicReviewSummary|null>(null);
   const [uploadingImageId, setUploadingImageId] = useState<string | null>(null);
   const [localImagePreviews, setLocalImagePreviews] = useState<Record<string, string>>({});
 
@@ -137,7 +141,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   currentCneIdRef.current = cneId;
 
   // Persisted IDs let us distinguish a saved question from a temporary draft.
-  // Saved-question edits create a new version ID and preserve the prior row as REPLACED.
+  // Manual/bank edits retain legacy history; AI edits use stable IDs and one preserved original.
   const persistedQuestionIdsRef = useRef<Set<string>>(new Set());
   const draftOriginSnapshotRef = useRef<Map<string, CNEQuestion>>(new Map());
   // Source snapshots guard against import-refresh discarding edits to an existing saved row.
@@ -163,10 +167,10 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const progressPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const generationSteps = [
     'Checking eligibility & AI allowance',
-    'Preparing NCLEX prompt',
+    'Preparing CNE prompt',
     'Generating & validating questions',
     'Independent AI verification',
-    'Saving & confirming five drafts',
+    'Saving & confirming drafts',
     'Loading questions for review'
   ];
   const stopProgressPolling = () => { if (progressPollRef.current) clearInterval(progressPollRef.current); progressPollRef.current = null; };
@@ -184,13 +188,15 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     quotaRequestRef.current += 1;
     bankRequestRef.current += 1;
     setBankMatches([]);setBankSearched(false);setActiveView('questions');setBankError(null);setBankLoading(false);
-    setBankClinicalSearch(null);setBankSearchOverride('');setEditingBankConcept(false);setPartialAiCount(0);
+    setBankClinicalSearch(null);setBankSearchOverride('');setEditingBankConcept(false);setPartialAiCount(0);setAiResultSummary(null);
     materialCheckRef.current = false;
     generationRequestRef.current += 1;
     stopProgressPolling();
     generatingRef.current = false;
     savingRef.current = false;
     setQuestions([]);
+    setExpandedQuestionIds(new Set());
+    originalComparisonCacheRef.current=new Map();
     setQuotaInfo(null);
     setQuotaLoading(true);
     setQuotaLoadError(null);
@@ -245,6 +251,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   const applyQuestionList = (list:CNEQuestion[], locked=false) => {
     const normalized=list.map(q=>({...q,options:{...q.options},status:normalizeQuestionStatus(q.status) as CNEQuestion['status']}));
     setQuestions(normalized);
+    setExpandedQuestionIds(new Set());
+    originalComparisonCacheRef.current=new Map();
+    setEditingIndex(null);
     persistedQuestionIdsRef.current=new Set(normalized.map(q=>String(q.id||'')).filter(Boolean));
     persistedQuestionSnapshotRef.current=new Map(normalized.map(q=>[String(q.id||''),editableQuestionFingerprint(q)]));
     draftOriginSnapshotRef.current=new Map();
@@ -345,8 +354,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
       if(!hasUnsavedQuestionEdits()){applyQuestionList(stored,locked);setQuestionLoadError(null);}
       setQuotaInfo(quota);setQuotaLoadError(null);
       const used=quota.status==='USED'||quota.status==='GENERATED'||quota.attemptsUsed>=1;
-      const completed=used&&hasConfirmedTopicBatch(stored);
-      const safeToRetry=Boolean(['NONE','FAILED','STALE'].includes(job.state)&&!job.canResume&&quota.canGenerate&&!used&&!stored.some(q=>String(q.id||'').startsWith('q_ai_')&&normalizeQuestionStatus(q.status)==='ACTIVE'));
+      const completed=used&&stored.filter(q=>isActiveQuestion(q)&&isQuestionComplete(q)).length>=5;
+      const safeToRetry=Boolean(['NONE','FAILED','STALE'].includes(job.state)&&!job.canResume&&quota.canGenerate&&!used);
       const message=job.message||(safeToRetry?'No saved AI batch or active reservation found. You may generate again.':'Recovery status retrieved.');
       setRecoveryStatusMessage(message);
       setResumeJob(job.canResume&&job.runId&&job.nextStage?{runId:job.runId,nextStage:job.nextStage}:null);
@@ -397,9 +406,10 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     finally {if(isCurrent()){generatingRef.current=false;setIsGenerating(false);setGenerationOutcome(null);setGenerationFinishedAt(Date.now());setReconciliationMessage('');}}
   };
 
-  // Is the one-time initial AI generation already completed?
+  const remainingAiQuestions=Math.max(0,5-new Set(questions.filter(q=>isActiveQuestion(q)&&isQuestionComplete(q)).map(q=>String(q.question||'').toLowerCase().replace(/[^a-z0-9]/g,''))).size);
+  // Is the initial AI target already completed?
   const isAiGenerationUsed = Boolean(
-    quotaInfo && (quotaInfo.status === 'USED' || quotaInfo.status === 'GENERATED' || quotaInfo.attemptsUsed >= 1)
+    quotaInfo && (remainingAiQuestions===0 || quotaInfo.status === 'USED' || quotaInfo.status === 'GENERATED' || quotaInfo.attemptsUsed >= 1)
   );
   const isAiGenerationUnavailable = Boolean(quotaInfo && !quotaInfo.canGenerate && !isAiGenerationUsed);
 
@@ -540,12 +550,13 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
       const res = await runTopicGenerationStages(progressRunId,stage=>ApiService.runCNETopicGenerationStage(requestCneId,progressRunId,stage),isCurrent,(p,phase)=>{applyProgress(p,phase);setGenerationProgressWarning(false);},resume?.nextStage||'PREPARE');
       if (!isCurrent()) return;
 
-      if (res && res.success && res.data && Array.isArray(res.data) && res.data.length === 5) {
+      if (res && res.success && res.data && Array.isArray(res.data) && res.data.length >= 1 && res.data.length <= 5) {
         confirmedSaveReceived=true;setPendingGenerationJob(false);setResumeJob(null);setConfirmedSaveNeedsReview(true);
-        beginReview('Five drafts saved. Loading questions and permissions…');
+        setAiResultSummary(res.summary||null);
+        beginReview(`${res.data.length} drafts saved. Loading questions and permissions…`);
         const ready=await loadSavedReview(requestCneId,isCurrent,res.data,res.review);
         if(!isCurrent())return;
-        if(ready)finishReview('Five AI-reviewed Draft questions saved. Educator clinical review required before finalizing.');
+        if(ready)finishReview(`${res.data.length} AI-reviewed drafts saved. Review before finalising.`);
         else setGenerationOutcome(null); // Dedicated saved-but-not-loaded state, not generation failure.
       } else {
         const code = res?.errorCode || 'UNKNOWN_GENERATION_FAILURE';
@@ -555,7 +566,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
           const recovered = await reconcileUncertainGeneration(requestCneId, isCurrent);
           if (!isCurrent()) return;
           if (recovered.completed) {
-            finishReview('The server saved five Draft questions. They have been recovered for review.');
+            finishReview('The server saved Draft questions. They have been recovered for review.');
           } else {
             const overloaded = ['AI_TEMPORARILY_UNAVAILABLE', 'AI_RATE_LIMITED'].includes(code);
             const apiQuota = code === 'AI_QUOTA_LIMITED';
@@ -585,7 +596,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
         const recovered = await reconcileUncertainGeneration(requestCneId, isCurrent);
         if (!isCurrent()) return;
         if (recovered.completed) {
-          finishReview('The server saved five Draft questions. They have been recovered for review.');
+          finishReview('The server saved Draft questions. They have been recovered for review.');
         } else {
           setFailureDialog({title: 'Unable to Confirm AI Generation', message: `${e?.message || 'Network or server communication failed.'} ${recovered.safeToRetry ? 'No saved AI batch was found and quota remains available.' : 'The outcome cannot yet be confirmed. Refresh the question bank before retrying.'}`, type: 'technical', retrySafe: recovered.safeToRetry});
         }
@@ -634,8 +645,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   });
 
   /**
-   * Apply a content edit without overwriting a persisted question.
-   * The first edit to a saved question preserves the old row as REPLACED and creates a new version ID.
+   * Manual/bank content edits keep legacy version history.
+   * AI content edits retain one current ID; original preservation is an authoritative save operation.
    */
   const updateQuestionWithVersioning = (idx: number, updated: Partial<CNEQuestion>) => {
     if (!canModify || savingRef.current || generatingRef.current || importingRef.current) return;
@@ -643,7 +654,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     if (!target || !isActiveQuestion(target)) return;
 
     const persisted = persistedQuestionIdsRef.current.has(String(target.id || ''));
-    if (!persisted) {
+    // AI questions keep their stable ID; the backend preserves the original on first content save.
+    if (!persisted || /^q_ai_/i.test(String(target.id||''))) {
       setQuestions((prev) => {
         const copy = [...prev];
         if (!copy[idx]) return prev;
@@ -691,6 +703,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     setShowManualTypePicker(false);
     setQuestions((prev) => [...prev, newQ]);
     setEditingIndex(questions.length);
+    setExpandedQuestionIds(prev=>new Set(prev).add(newQ.id));
   };
 
   const handleUpdateQuestion = (idx: number, updated: Partial<CNEQuestion>) => {
@@ -838,6 +851,9 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
         persistedQuestionSnapshotRef.current = new Map(payloadQuestions.map(q => [String(q.id || ''), editableQuestionFingerprint(q)]));
         draftOriginSnapshotRef.current = new Map();
         setQuestions(payloadQuestions);
+        setExpandedQuestionIds(new Set());
+        originalComparisonCacheRef.current=new Map();
+        setEditingIndex(null);
         }
         success(openQR ? `Saved ${validFinalized.length} finalized questions. Opening QR.` : 'Draft question set saved. Post-Test needs 5–10 finalized questions.');
         if (onUpdated) onUpdated();
@@ -924,12 +940,12 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                 <section className="space-y-2 rounded-xl border border-slate-200 p-3" aria-label="AI CNE topic">
                   <p className="font-semibold text-slate-900">CNE topic</p>
                   <p className="text-sm font-semibold text-purple-900">{cne.topic}</p>
-                  <p className="leading-relaxed text-slate-600">Five NCLEX-style drafts are generated from the scheduled topic, with curated reference facts when available. Do not include patient identifiers in the topic. Uploaded materials are not sent. Review every answer and rationale before finalising; AI checks are not independent clinical certification.</p>
+                  <p className="leading-relaxed text-slate-600">Only the remaining questions are generated from the scheduled topic, with curated reference facts when available. Do not include patient identifiers in the topic. Uploaded materials are not sent. Review every answer and rationale before finalising; AI checks are not independent clinical certification.</p>
                 </section>
               </div>
               <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3">
                 <button type="button" onClick={closeAiGenerationSetup} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold">Cancel</button>
-                <button type="button" disabled={isGenerating || !canModify || !isPageReady || isAiGenerationUsed || isAiGenerationUnavailable || pendingGenerationJob} onClick={()=>{closeAiGenerationSetup();void handleGenerateAi();}} className="rounded-lg bg-purple-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Generate 5 Questions</button>
+                <button type="button" disabled={isGenerating || !canModify || !isPageReady || isAiGenerationUsed || isAiGenerationUnavailable || pendingGenerationJob} onClick={()=>{closeAiGenerationSetup();void handleGenerateAi();}} className="rounded-lg bg-purple-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">{`Generate ${remainingAiQuestions} Question${remainingAiQuestions===1?'':'s'}`}</button>
               </footer>
             </div>
           </div>
@@ -1019,6 +1035,11 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
           </div>
         ) : (
           <>
+        {aiResultSummary && !isGenerating && <div role="status" className="mx-3 mt-2 rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700">
+          <div className="flex items-center justify-between gap-2"><strong>{aiResultSummary.accepted}/{aiResultSummary.requested} accepted · {aiResultSummary.rejected} rejected · {aiResultSummary.corrected} key corrections</strong><button type="button" aria-label="Dismiss generation summary" onClick={()=>setAiResultSummary(null)}><X className="h-4 w-4"/></button></div>
+          {aiResultSummary.rejected>0&&<p className="mt-1">{['ARCHIVED','ALREADY_ARCHIVED'].includes(aiResultSummary.archiveStatus||'')?'Rejected items archived.':'Archive not confirmed; contact administrator.'} Generate only the remaining {remainingAiQuestions} when ready.</p>}
+          {aiResultSummary.issues.length>0&&<details className="mt-1"><summary className="cursor-pointer font-medium">Review findings</summary>{aiResultSummary.issues.map((f,i)=><p key={i} className="mt-1 break-words">Item {f.slot}: {f.detail}</p>)}</details>}
+        </div>}
         {pendingGenerationJob && !isGenerating && <div className="px-6 py-2 bg-amber-50 text-amber-950 text-xs border-b border-amber-200 flex items-center justify-between gap-3">
           <span>{resumeJob?'A protected checkpoint is available. Resume only the remaining operation.':recoveryStatusMessage||'Previous AI generation requires reconciliation. Existing questions are preserved. Recheck before retrying.'}</span>
           {resumeJob&&<button type="button" className="rounded bg-purple-700 px-3 py-2 font-semibold text-white disabled:opacity-40" disabled={!canModify||!isPageReady||hasUnsavedQuestionEdits()} onClick={()=>void handleGenerateAi(resumeJob)}>{resumeJob.nextStage==='VERIFY'?'Resume Verification':'Resume Saving'}</button>}
@@ -1048,7 +1069,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               <button type="button" onClick={() => void requestAiGeneration()} disabled={!canInteractWithQuestionTools || isAiGenerationUsed || isAiGenerationUnavailable || pendingGenerationJob}
                 className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-600 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-[58px]">
                 {isAiGenerationUsed?<Lock className="h-4 w-4 shrink-0"/>:<Sparkles className="h-4 w-4 shrink-0"/>}
-                <span className="min-w-0"><strong className="block text-xs font-semibold">{isAiGenerationUsed?'AI Already Used':pendingGenerationJob?'AI Generation Pending':'Generate 5 MCQs with AI'}</strong><span className="mt-0.5 block text-[10px] leading-snug text-slate-600">{isAiGenerationUsed?'One-time generation completed':pendingGenerationJob?'Use recovery options above':'Create drafts from the CNE topic'}</span></span>
+                <span className="min-w-0"><strong className="block text-xs font-semibold">{isAiGenerationUsed?'AI Target Complete / Used':pendingGenerationJob?'AI Generation Pending':`Generate ${remainingAiQuestions} MCQs with AI`}</strong><span className="mt-0.5 block text-[10px] leading-snug text-slate-600">{isAiGenerationUsed?'Five-question target or allowance completed':pendingGenerationJob?'Use recovery options above':'Create drafts from the CNE topic'}</span></span>
               </button>
               <button type="button" onClick={openQuestionBank} disabled={!canInteractWithQuestionTools || !!importingBankId}
                 className="flex min-h-[54px] items-center gap-2 rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-left text-purple-800 shadow-sm hover:bg-purple-50 disabled:opacity-50 sm:min-h-[58px]">
@@ -1076,7 +1097,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
             <div role="status" aria-live="polite" className="mx-auto my-auto max-w-lg w-full rounded-2xl border border-purple-200 bg-purple-50 p-5 space-y-4">
               <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 text-sm font-bold text-purple-950">
                 {generationOutcome==='failed'?<AlertTriangle className="h-4 w-4 shrink-0 text-amber-700"/>:<Loader2 className="h-4 w-4 shrink-0 animate-spin text-purple-700" aria-hidden="true"/>}
-                {generationOutcome==='failed'?'AI Generation Stopped':reconciliationMessage?'Checking generation outcome…':generationStep===6?'Preparing questions for review…':'Generating 5 Topic-Specific Questions'}</h3>
+                {generationOutcome==='failed'?'AI Generation Stopped':reconciliationMessage?'Checking generation outcome…':generationStep===6?'Preparing questions for review…':'Generating topic-specific questions…'}</h3>
                 <span className="text-xs tabular-nums text-purple-700">{formatProcessingTime(generationStartedAt?((generationFinishedAt||generationNow)-generationStartedAt)/1000:0)}</span>
               </div>
               {reconciliationMessage?<p className="text-xs text-slate-700">{reconciliationMessage}</p>:<ProcessingSteps labels={generationSteps} active={Math.max(1,generationStep)} running={isGenerating && generationOutcome==='running'} failed={generationOutcome==='failed'} details={topicVisibleDetails(generationProgress,reviewLoadingMessage)} now={generationFinishedAt||generationNow} />}
@@ -1121,7 +1142,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                 </div>
                 {canModify && completeActiveCount>validFinalizedCount && !activeQuestions.some(q=>!String(q.id||'').startsWith('q_manual_')&&!q.isFinalized) && <button type="button" onClick={handleFinalizeAll} disabled={reviewControlsDisabled} className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 disabled:opacity-40"><CheckCheck className="h-4 w-4"/> Finalise all complete manual drafts</button>}
                 <nav aria-label="Jump to question" className="mt-2 flex flex-wrap gap-1.5">
-                  {questions.map((q,idx)=>isActiveQuestion(q) && <button type="button" key={q.id||idx} onClick={()=>document.getElementById(`cne-posttest-question-${idx}`)?.scrollIntoView({behavior:'smooth',block:'start'})} aria-label={`Question ${questions.slice(0,idx+1).filter(isActiveQuestion).length}, ${q.isFinalized?'Finalised':'Draft'}`} className={`min-h-10 min-w-10 rounded-md border px-2 text-xs font-bold ${q.isFinalized?'border-emerald-300 bg-emerald-50 text-emerald-800':'border-amber-300 bg-amber-50 text-amber-800'}`}>{questions.slice(0,idx+1).filter(isActiveQuestion).length}{q.isFinalized?' ✓':''}</button>)}
+                  {questions.map((q,idx)=>isActiveQuestion(q) && <button type="button" key={q.id||idx} onClick={()=>{setExpandedQuestionIds(prev=>new Set(prev).add(q.id));document.getElementById(`cne-posttest-question-${idx}`)?.scrollIntoView({behavior:'smooth',block:'start'});}} aria-label={`Question ${questions.slice(0,idx+1).filter(isActiveQuestion).length}, ${q.isFinalized?'Finalised':'Draft'}`} className={`min-h-10 min-w-10 rounded-md border px-2 text-xs font-bold ${q.isFinalized?'border-emerald-300 bg-emerald-50 text-emerald-800':'border-amber-300 bg-amber-50 text-amber-800'}`}>{questions.slice(0,idx+1).filter(isActiveQuestion).length}{q.isFinalized?' ✓':''}</button>)}
                 </nav>
               </div>
               {/* Active Questions Container (1 Question per row across all screen sizes) */}
@@ -1129,6 +1150,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                 {questions.map((q, idx) => {
                   if (!isActiveQuestion(q)) return null;
                   const isEditing = canModify && editingIndex === idx;
+                  const expanded = isEditing || expandedQuestionIds.has(q.id);
+                  const needsReview = /Review suggested:|Answer corrected by AI/i.test(q.authoritativeSource||'');
                   const activeOrdinal = questions.slice(0, idx + 1).filter(isActiveQuestion).length;
 
                   return (
@@ -1141,7 +1164,11 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                           : 'border-amber-200 bg-amber-50/30 shadow-2xs'
                       }`}
                     >
-                      <div className="mb-2 space-y-2">
+                      <button type="button" aria-expanded={expanded} className="flex w-full items-start gap-2 text-left text-sm font-semibold text-slate-900" onClick={()=>{if(isEditing){setEditingIndex(null);setExpandedQuestionIds(prev=>{const next=new Set(prev);next.delete(q.id);return next;});}else setExpandedQuestionIds(prev=>{const next=new Set(prev);if(next.has(q.id))next.delete(q.id);else next.add(q.id);return next;});}}>
+                        <span className="shrink-0 text-purple-800">{activeOrdinal}.</span><span className="min-w-0 flex-1 break-words">{q.question||'Untitled question — complete draft'} <span className="text-xs font-normal text-slate-600">· {q.isFinalized?'Finalised':'Draft'}</span>{needsReview&&<span className="block text-xs text-amber-800">Review suggested</span>}</span>{expanded?<ChevronUp className="h-4 w-4 shrink-0"/>:<ChevronDown className="h-4 w-4 shrink-0"/>}
+                      </button>
+                      {expanded&&<>
+                      <div className="mt-2 mb-2 space-y-2">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-purple-100 text-[11px] font-bold text-purple-800">
@@ -1159,14 +1186,12 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                           </div>
 
                         {canModify && <div className="grid w-full grid-cols-3 gap-1.5 sm:w-auto" aria-label={`Question ${activeOrdinal} actions`}>
-                          <button type="button" disabled={reviewControlsDisabled} onClick={()=>setEditingIndex(isEditing?null:idx)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-purple-800 disabled:opacity-40"><Edit3 className="h-4 w-4 shrink-0"/>{isEditing?'Done':'Edit'}</button>
+                          <button type="button" disabled={reviewControlsDisabled} onClick={()=>{setExpandedQuestionIds(prev=>new Set(prev).add(q.id));setEditingIndex(isEditing?null:idx);}} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-purple-800 disabled:opacity-40"><Edit3 className="h-4 w-4 shrink-0"/>{isEditing?'Done':'Edit'}</button>
                           <button type="button" disabled={reviewControlsDisabled} onClick={()=>handleToggleFinalized(idx)} className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-md border px-2 text-xs font-semibold disabled:opacity-40 ${q.isFinalized?'border-slate-300 bg-white text-slate-700':'border-emerald-300 bg-emerald-50 text-emerald-800'}`}>{q.isFinalized?<Undo2 className="h-4 w-4 shrink-0"/>:<CheckCircle2 className="h-4 w-4 shrink-0"/>}{q.isFinalized?'Revert':'Finalise'}</button>
                           <button type="button" disabled={reviewControlsDisabled} onClick={()=>handleDeleteQuestion(idx)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-rose-200 bg-white px-2 text-xs font-semibold text-rose-700 disabled:opacity-40"><Trash2 className="h-4 w-4 shrink-0"/>Delete</button>
                         </div>}
                         </div>
-                        {!isEditing && <p className="w-full min-w-0 whitespace-normal break-words text-sm font-semibold leading-relaxed text-slate-900">
-                          {q.question || 'Untitled question — complete draft'}
-                        </p>}
+
                         {(String(q.id || '').startsWith('q_bank_') || Boolean(q.authoritativeSource)) && (
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             {String(q.id || '').startsWith('q_bank_') && (
@@ -1175,7 +1200,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                               </span>
                             )}
                             {q.authoritativeSource && (
-                              <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] text-slate-700" title={`Source: ${q.authoritativeSource}`}>
+                              <span className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] ${/Review suggested:|Answer corrected by AI/.test(q.authoritativeSource)?'border-amber-300 bg-amber-50 text-amber-900':'border-slate-200 bg-slate-100 text-slate-700'}`} title={`Source: ${q.authoritativeSource}`}>
                                 <BookOpen className="h-2.5 w-2.5 shrink-0" />
                                 <span className="min-w-0 break-words whitespace-normal">{q.authoritativeSource}</span>
                               </span>
@@ -1321,6 +1346,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                         </div>
                       )}
                       </div>
+                      {!isEditing&&/^q_ai_/i.test(q.id)&&persistedQuestionIdsRef.current.has(q.id)&&<AiOriginalComparison cneId={cneId} questionId={q.id} cache={originalComparisonCacheRef.current}/>}
+                      </>}
                     </div>
                   );
                 })}

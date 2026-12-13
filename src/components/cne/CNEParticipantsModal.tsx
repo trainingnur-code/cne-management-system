@@ -1,3 +1,5 @@
+import { CneQuestionAnalysis } from './CneQuestionAnalysis';
+import { AttendanceCorrectionHistory } from './AttendanceCorrectionHistory';
 import { DropdownRetry } from './DropdownRetry';
 import './attendance-responsive.css';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
@@ -45,6 +47,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   const canModifyAttendance = isAuthorized && normalizedStatus !== 'canceled' &&
     (normalizedStatus === 'scheduled' || (normalizedStatus === 'completed' && isAdmin));
 
+  const [historyRevision,setHistoryRevision]=useState(0);
   const [summary, setSummary] = useState<CNEParticipantsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -80,8 +83,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
 
   // External Participants
-  const [externalStaffList, setExternalStaffList] = useState<string[]>([]);
+  const [externalStaffList, setExternalStaffList] = useState<Array<{name:string;email:string}>>([]);
   const [externalStaffInput, setExternalStaffInput] = useState('');
+  const [externalStaffEmail,setExternalStaffEmail]=useState('');
 
   const { success, error, warning } = useToast();
 
@@ -94,7 +98,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
     setRemovingParticipant(null);setRemoveReason('');setLastWarning(false);setConfirmLast(false);
     setSelectedStaffIds([]);
     setExternalStaffList([]);
-    setExternalStaffInput('');
+    setExternalStaffInput('');setExternalStaffEmail('');
     setStaffSearchQuery('');
     loadParticipants();
 
@@ -188,13 +192,6 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
       .filter(Boolean)
   );
 
-  const existingExternalNames = new Set(
-    (summary?.participants || [])
-      .filter((p) => !p.employeeId)
-      .map((p) => (p.name || '').trim().toLowerCase())
-      .filter(Boolean)
-  );
-
   const filteredStaffOptions = effectiveOfficers.filter((o) => {
     if (!staffSearchQuery.trim()) return true;
     const q = staffSearchQuery.trim().toLowerCase();
@@ -213,17 +210,10 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   };
 
   const handleAddExternalStaff = () => {
-    const trimmed = externalStaffInput.trim();
-    if (!trimmed) return;
-    if (
-      externalStaffList.some((s) => s.toLowerCase() === trimmed.toLowerCase()) ||
-      existingExternalNames.has(trimmed.toLowerCase())
-    ) {
-      warning(`Participant "${trimmed}" is already added.`);
-      return;
-    }
-    setExternalStaffList((prev) => [...prev, trimmed]);
-    setExternalStaffInput('');
+    const name=externalStaffInput.trim().replace(/\s+/g,' '),email=externalStaffEmail.trim().toLowerCase();
+    if(name.length<2||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)){warning('Enter the external attendee name and a valid email address.');return;}
+    if(externalStaffList.some(e=>e.email===email&&e.name.toLowerCase()===name.toLowerCase())){warning('This attendee is already added.');return;}
+    setExternalStaffList(prev=>[...prev,{name,email}]);setExternalStaffInput('');setExternalStaffEmail('');
   };
 
   const handleRemoveExternalStaff = (index: number) => {
@@ -249,6 +239,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
       const participantsToSubmit: Array<{
         employeeId?: string;
         name?: string;
+        email?:string;
         designation?: string;
         department?: string;
         remarks?: string;
@@ -267,9 +258,10 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
       }
 
       // 2. External participants
-      for (const extName of externalStaffList) {
+      for (const ext of externalStaffList) {
         participantsToSubmit.push({
-          name: extName,
+          name: ext.name,
+          email:ext.email,
           designation: 'Guest / External Participant',
           department: cne.area || '',
           remarks: 'External attendee'
@@ -287,11 +279,11 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         success(`Successfully recorded ${count} participant${count > 1 ? 's' : ''}.`);
         setSelectedStaffIds([]);
         setExternalStaffList([]);
-        setExternalStaffInput('');
+        setExternalStaffInput('');setExternalStaffEmail('');
         setCorrectionReason('');
         setIsAddingManual(false);
         await loadParticipants();
-        if (onUpdated) onUpdated();
+        setHistoryRevision(x=>x+1);if (onUpdated) onUpdated();
       } else {
         error(res.message || 'Failed to record participants. Please verify if they were already recorded.');
       }
@@ -322,7 +314,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
       success('Manual participant permanently removed.');
       setRemovingParticipant(null);setRemoveReason('');
       await loadParticipants();
-      onUpdated?.();
+      setHistoryRevision(x=>x+1);onUpdated?.();
     } catch (e: any) { error(e?.message || 'Unable to remove participant.'); }
     finally {removalPending.current=false;setIsRemoving(false);}
   };
@@ -406,6 +398,9 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           </div>
         </div>
 
+        {summary&&<details className="mx-3 text-xs text-slate-600 py-1 shrink-0"><summary className="cursor-pointer">Post-test outcome details</summary><p className="py-1">Valid scores: {summary.scoredPostTests??'Not recorded'} · Missing/invalid: {summary.missingScoreCount??'Not recorded'} · Pass rate among valid scores: {summary.passPercentage==null?'Not recorded':`${summary.passPercentage}%`} · Completed among confirmed attendees: {summary.attendeeCompletionPercentage==null?'Not recorded':`${summary.attendeeCompletionPercentage}%`}</p></details>}
+        {isAuthorized&&!isAddingManual&&<CneQuestionAnalysis key={`${cneId}:${historyRevision}`} cneId={cneId}/>}
+        {isAdmin&&!isAddingManual&&<AttendanceCorrectionHistory key={`${cneId}:${historyRevision}`} cneId={cneId}/>}
         {/* Action & Filter Bar */}
         <CneToolbar className="px-3 sm:px-6 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white">
           {!isAddingManual && <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[240px] max-w-md">
@@ -576,6 +571,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                     }}
                     className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-1 focus:ring-teal-500 focus:outline-none"
                   />
+                    <CneInput type="email" aria-label="External attendee email" placeholder="Email address" value={externalStaffEmail} onChange={e=>setExternalStaffEmail(e.target.value)} className="flex-1 min-w-0 p-2 border border-slate-300 rounded-lg text-xs"/>
                   <CneButton
                     type="button"
                     onClick={handleAddExternalStaff}
@@ -589,7 +585,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                 <div className="flex-1 min-h-[100px] max-h-44 p-2 bg-white rounded-lg border border-slate-200 overflow-y-auto">
                   {externalStaffList.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-slate-400 text-xs italic text-center p-3">
-                      Type participant name above and click "+ Add" or press Enter
+                      Enter the participant name and email, then click + Add
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
@@ -598,7 +594,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                           key={idx}
                           className="inline-flex items-center gap-1 text-[11px] font-medium bg-amber-50 text-amber-900 px-2 py-0.5 rounded-md border border-amber-200"
                         >
-                          <span>{staff}</span>
+                          <span>{staff.name} · {staff.email}</span>
                           <span className="text-[9px] text-amber-600 font-semibold">(External)</span>
                           <button
                             type="button"
@@ -675,7 +671,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                                 {p.score}/{p.totalQuestions}
                               </span>
                               <span className="text-[11px] text-slate-500 font-semibold">
-                                ({p.percentage}%)
+                                ({p.percentage==null?'Not recorded':`${p.percentage}%`})
                               </span>
                             </div>
                           ) : (

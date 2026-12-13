@@ -431,6 +431,12 @@ export class ApiService {
     publishCacheInvalidation(['getQuizHomeDashboard','getClinicalInsightImage']);
     return res;
   }
+  static getQuizLearningAnalysis(): Promise<ApiResponse<import('../types').QuizLearningAnalysis>> {return this.executeAction('quizLearningTools',{mode:'ANALYSIS'});}
+  static getQuizRevisionQuestions(ids:string[]): Promise<ApiResponse<{questions:QuizQuestion[];unavailable:number}>> {return this.executeAction('quizLearningTools',{mode:'PRACTICE',ids});}
+  static submitLearningFeedback(params:Record<string,unknown>): Promise<ApiResponse<{id:string;alreadySaved?:boolean}>> {return this.executeAction('learningFeedback',{...params,mode:'SUBMIT'});}
+  static getLearningFeedback(kind:'QUESTION'|'APP',offset:number): Promise<ApiResponse<import('../types').FeedbackList>> {return this.executeAction('learningFeedback',{mode:'LIST',kind,offset});}
+  static getQuestionFeedbackBankLink(questionId:string): Promise<ApiResponse<{url:string}>> {return this.executeAction('learningFeedback',{mode:'BANK_LINK',kind:'QUESTION',questionId});}
+  static reviewLearningFeedback(kind:'QUESTION'|'APP',id:string,status:string,response:string): Promise<ApiResponse<{id:string}>> {return this.executeAction('learningFeedback',{mode:'REVIEW',kind,id,status,response});}
   static getQuizMyHistory(offset:number): Promise<ApiResponse<{items:QuizHistoryItem[];hasMore:boolean}>> {return this.executeAction('getQuizMyHistory',{offset});}
   static getQuizHomeCore(forceFresh=false): Promise<ApiResponse<Pick<QuizHomeData, 'activeAttempt'>>> {return this.cachedRead('getQuizHomeCore',{},60_000,forceFresh);}
   static getQuizHomeDashboard(forceFresh=false): Promise<ApiResponse<Omit<QuizHomeData, 'activeAttempt'>>> {
@@ -1406,9 +1412,37 @@ export class ApiService {
     return this.cachedRead<CNERecord>('getCNEScheduleById',{cneId},5*60_000,forceFresh);
   }
 
-  static async createCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
-    const res = await this.executeAction<{ cneId: string }>('createCNE', {...cneData,returnRecord:this.getSharedSchedule()!==null});
+  private static creationStorageKey(retrospective:boolean):string|null {
+    const user=this.getSessionUser();return user?`cne_creation_pending_v1_${user.employeeId.trim().toUpperCase()}_${retrospective?'retro':'central'}`:null;
+  }
+  static getPendingCNECreation(retrospective:boolean):{requestId:string;payload:Partial<CNERecord>}|null {
+    const key=this.creationStorageKey(retrospective);if(!key)return null;
+    try{const raw=localStorage.getItem(key);if(!raw)return null;const p=JSON.parse(raw);return typeof p?.requestId==='string'&&p.payload&&typeof p.payload==='object'?p:null;}catch{return null;}
+  }
+  private static async sendPendingCNECreation(retrospective:boolean,pending:{requestId:string;payload:Partial<CNERecord>},retry:boolean):Promise<ApiResponse<{cneId:string}>>{
+    const key=this.creationStorageKey(retrospective);
+    if(!key)return {success:false,errorCode:'UNAUTHORIZED',message:'Please sign in again.'};
+    const res=await this.executeAction<{cneId:string}>('createCNE',{...pending.payload,creationRequestId:pending.requestId,creationRetry:retry,returnRecord:this.getSharedSchedule()!==null});
+    // Never discard ambiguous requests. Only a confirmed success, archived receipt,
+    // or authoritative rejection before the first write permits a new submission.
+    if(res.success||res.errorCode==='CREATION_ARCHIVED'||(!retry&&res.creationNotCommitted===true)){
+      try{const current=JSON.parse(localStorage.getItem(key)||'null');if(current?.requestId===pending.requestId)localStorage.removeItem(key);}catch{}
+    }
     return res;
+  }
+  static async resumeCNECreation(retrospective:boolean):Promise<ApiResponse<{cneId:string}>>{
+    const pending=this.getPendingCNECreation(retrospective);if(!pending)return {success:false,message:'No pending original submission in this browser.'};
+    return this.sendPendingCNECreation(retrospective,pending,true);
+  }
+  static async createCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
+    const retrospective=cneData.isUnscheduled===true||cneData.status==='Completed',key=this.creationStorageKey(retrospective);
+    if(!key)return {success:false,errorCode:'UNAUTHORIZED',message:'Please sign in again.'};
+    const existing=this.getPendingCNECreation(retrospective);
+    if(existing)return {success:false,errorCode:'CREATION_PENDING',message:'An original submission is awaiting confirmation. Select Resume original submission before creating another CNE.'};
+    // Fail closed when the browser cannot retain the receipt key across a refresh.
+    const pending={requestId:crypto.randomUUID(),payload:cneData};
+    try{if(localStorage.getItem(key))return {success:false,errorCode:'CREATION_PENDING',message:'An unresolved submission exists. Resume it first.'};localStorage.setItem(key,JSON.stringify(pending));}catch{return {success:false,errorCode:'CREATION_STORAGE_UNAVAILABLE',message:'Browser storage is unavailable. Enable storage before creating a CNE so the request can be recovered safely.'};}
+    return this.sendPendingCNECreation(retrospective,pending,false);
   }
 
   static async addUnscheduledCNE(cneData: Partial<CNERecord>): Promise<ApiResponse<{ cneId: string }>> {
@@ -1833,6 +1867,13 @@ export class ApiService {
     return response;
   }
 
+  static async getAiOriginalComparison(cneId:string,questionId:string):Promise<ApiResponse<import('../types').AiOriginalComparisonResult>> {
+    return this.executeAction('getCNEQuestions',{cneId,originalQuestionId:questionId});
+  }
+  static async getCneQuestionAnalysis(cneId:string):Promise<ApiResponse<import('../types').CneQuestionAnalysisResult>> {
+    return this.executeAction('getCNEParticipants',{cneId,questionAnalysisOnly:true});
+  }
+
   static async getCNEQuestions(cneId: string, forceFresh = false): Promise<ApiResponse<CNEQuestion[]>> {
     return this.cachedRead<CNEQuestion[]>('getCNEQuestions', { cneId }, 3 * 60 * 1000, forceFresh);
   }
@@ -1924,6 +1965,7 @@ export class ApiService {
     participants: Array<{
       employeeId?: string;
       name?: string;
+      email?:string;
       designation?: string;
       department?: string;
       remarks?: string;
@@ -1937,6 +1979,8 @@ export class ApiService {
     const response=await this.executeAction('removeManualParticipant',{...params,returnRecord:true});
     return response;
   }
+
+  static async getAttendanceCorrectionHistory(cneId:string):Promise<ApiResponse<{items:import('../types').AttendanceCorrection[]}>>{return this.executeAction('getCNEParticipants',{cneId,correctionHistoryOnly:true});}
 
   static async getCNEParticipants(cneId: string): Promise<ApiResponse<CNEParticipantsSummary>> {
     return this.cachedRead<CNEParticipantsSummary>('getCNEParticipants', { cneId }, 2 * 60 * 1000);

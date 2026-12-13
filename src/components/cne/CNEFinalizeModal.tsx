@@ -236,7 +236,7 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
                   </div>
                 </div>
                 <p className="text-[10px] text-slate-500 leading-relaxed">
-                  Post-test participation is reported separately from total attendance. Manual attendees are not assigned a zero score.
+                  Post-test participation is separate from attendance. Valid scored assessments: {summary?.scoredPostTests??'Not recorded'}; missing or invalid scores: {summary?.missingScoreCount??'Not recorded'}. Missing scores are not treated as zero.
                 </p>
               </div>
 

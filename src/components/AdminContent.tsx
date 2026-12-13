@@ -1,3 +1,4 @@
+import { FeedbackAdminEntry } from './learning/SuggestionEntry';
 import { WorkspacePage, requestWorkspaceBack } from './common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneTableShell, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
@@ -551,6 +552,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
         <CneToolbar className="flex flex-wrap items-center gap-3">
           {/* Verify / Initialize CNE Sheets (Admin Only) */}
           <VerifySheetsButton user={user} />
+          <FeedbackAdminEntry/>
 
           {/* Tab Switcher */}
           <div role="tablist" aria-label="Admin content sections"

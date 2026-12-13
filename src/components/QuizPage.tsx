@@ -1,3 +1,4 @@
+import { LearningAnalysis, QuestionFeedback, useLearningBookmarks, ScoredQuestionFlag } from './learning/LearningTools';
 import { QuizElapsedTime, elapsedQuizSeconds, formatQuizElapsed, rememberQuizStart, restoreQuizStart, forgetQuizStart } from './common/QuizElapsedTime';
 import { RenderRecoveryBoundary } from './common/RenderRecoveryBoundary';
 import { validateQuizResult, quizResultFormatLabel } from '../utils/quizResult';
@@ -118,6 +119,8 @@ const QuizResultContent: React.FC<{render:()=>React.ReactNode}>=({render})=>{
 };
 
 export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
+  const bookmarks=useLearningBookmarks(user.employeeId);
+  const [learningCache,setLearningCache]=useState<import('../types').QuizLearningAnalysis|null>(null);
   const [page,setPage] = useState<Page>('home');
   // Render the static clinical dashboard on the first React paint.
   // A separate lightweight request identifies any unfinished scored attempt;
@@ -332,7 +335,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     let result:QuizResult;
     try{result=validateQuizResult(data,id);}catch(e){recordQuizDiagnostic('result-render','invalid-response');throw e;}
     if(!mounted.current)return;
-    setResults(result);setResultElapsed(elapsedQuizSeconds(startedAt));setShowQuestionReview(false);setShowUnitPerformance(false);setShowFormatPerformance(false);setResultFilter('all');setExpandedReview(null);setResultRevision(n=>n+1);
+    setResults(result);setLearningCache(null);setResultElapsed(elapsedQuizSeconds(startedAt));setShowQuestionReview(false);setShowUnitPerformance(false);setShowFormatPerformance(false);setResultFilter('all');setExpandedReview(null);setResultRevision(n=>n+1);
     setAttempt(null);setScoredBatch([]);replaceBatchAnswers({});setQuestion(null);setBatchMessage('');setPage('result');
     prefetchedBatches.current={};
     setHome(prev=>({...prev,activeAttempt:prev.activeAttempt?.attemptId===id?null:prev.activeAttempt}));
@@ -526,6 +529,17 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       else setPracticeNextMessage('All available questions loaded.');
     }catch(e){if(practiceEpoch.current===epoch)setError((e as Error).message);}
     finally{if(practiceEpoch.current===epoch)setBusy(false);}
+  };
+  const startRevision=async(ids:string[])=>{
+    if(busy||!ids.length)return;
+    const epoch=++practiceEpoch.current;preparedPractice.current=null;setBusy(true);setError('');setImageReady({});
+    try{const response=await ApiService.getQuizRevisionQuestions(ids.slice(0,50));if(!response.success||!response.data)throw new Error(response.message||'Revision unavailable.');
+      if(practiceEpoch.current!==epoch||!mounted.current)return;
+      const list=response.data.questions;if(!list.length)throw new Error('None of the selected questions are currently approved and available.');
+      setPracticeBatch(list);setPracticeBatchIndex(0);setPracticeExhausted(true);setPracticeSeen(list.map(q=>q.questionId));setQuestion(list[0]);setSelected('');setPracticeCorrect(0);setPracticeWrong(0);setPracticeSubmitted(false);setPage('practice');
+      setPracticeNextMessage(response.data.unavailable?`${response.data.unavailable} unavailable question(s) excluded. Current approved versions are used.`:'Revision uses current approved versions; historical scores are unchanged.');
+      prefetchUpcomingImages(list,0);
+    }catch(e){if(practiceEpoch.current===epoch)setError((e as Error).message);}finally{if(practiceEpoch.current===epoch)setBusy(false);}
   };
   const submitPractice=() => {
     if(!question||!validQuizResponse(question,selected)||practiceSubmitted||!isCurrentImageReady)return;
@@ -729,6 +743,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         </aside>
       </div>
     </>}
+    {page==='home'&&<LearningAnalysis cache={learningCache} setCache={setLearningCache} bookmarks={bookmarks.ids} bookmarkTitles={bookmarks.titles} onPractice={startRevision} busy={busy||!coreReady||Boolean(home.activeAttempt)} onRemoveBookmark={bookmarks.toggle}/>}
     {(page==='scored-setup'||page==='practice-setup')&&home&&<div className="mx-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-sky-50 px-3 py-3 sm:px-4">
         <div className="flex items-center gap-2"><span className="rounded-lg bg-teal-700 p-2 text-white">{page==='scored-setup'?<ClipboardCheck className="h-4 w-4"/>:<BookOpenCheck className="h-4 w-4"/>}</span><div><h2 className="text-base font-extrabold text-slate-900">{page==='scored-setup'?'Scored Quiz':'Practice Quiz'} Setup</h2><p className="text-xs text-slate-600">Tap a section to change your selection.</p></div></div>
@@ -789,6 +804,8 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         <p className="text-[11px] leading-4 text-slate-500">Filled: answered · Outline: unanswered · Submitted batches cannot be edited.</p>
       </nav>}
       <div className="rounded-lg bg-slate-50/70 px-3 py-3 sm:px-4"><h3 className="whitespace-pre-wrap break-words text-[15px] font-bold leading-[1.65] text-slate-900 sm:text-base">{question.question}</h3></div>
+      {page==='practice'&&<div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border px-3 py-2 text-xs" aria-pressed={bookmarks.ids.includes(question.questionId)} onClick={()=>bookmarks.toggle(question.questionId,question.question)}>{bookmarks.ids.includes(question.questionId)?'Remove bookmark':'Bookmark'}</button><QuestionFeedback key={question.questionId} question={question} source="PRACTICE" employeeId={user.employeeId}/></div>}
+      {page==='scored'&&attempt&&<ScoredQuestionFlag employeeId={user.employeeId} attemptId={attempt.attemptId} questionId={question.questionId}/>}
       <QuizImage question={question} attemptId={page==='scored'?attempt?.attemptId:undefined} getImage={getImage} invalidateImage={invalidateImage} onAvailabilityChange={handleImageAvailability}/>
       {!isCurrentImageReady && <p role="status" className="text-xs font-medium text-teal-800">Image question: answer options will unlock after the clinical image loads.</p>}
       <QuizResponseInput key={`${question.questionId}-${page}`} question={question} value={selected}
@@ -833,6 +850,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
           <div><h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">Scored Quiz Results</h2><p className="text-xs text-slate-600">Clinical knowledge assessment summary{resultElapsed!==null&&<span className="ml-2 whitespace-nowrap font-semibold text-teal-800" title="Elapsed wall time from attempt start to confirmed completion">· Time taken: {formatQuizElapsed(resultElapsed)}</span>}</p></div>
         </div>
         <div className="space-y-5 p-4 sm:p-6">
+          <button type="button" disabled={busy||!results.review.some(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))===false)} className="rounded-lg border border-teal-200 px-3 py-2 text-sm text-teal-800 disabled:opacity-50" onClick={()=>void startRevision(results.review.filter(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))===false).map(r=>r.question.questionId))}>Practice incorrect questions</button>
           <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
             <div className="min-w-0 rounded-xl border border-teal-100 bg-teal-50/70 px-2 py-4 text-center sm:p-4">
               <div className="text-xl font-extrabold text-teal-800 sm:text-3xl">{results.percentage.toFixed(1)}%</div>
@@ -898,6 +916,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
                 </button>
               </h4>
               {isExpanded&&<div id={`cne-scored-review-${i}`} className="space-y-3 border-t border-slate-100 px-3 pb-4 pt-3 sm:px-5 sm:pb-5">
+                <div className="flex flex-wrap gap-2"><button type="button" aria-pressed={bookmarks.ids.includes(r.question.questionId)} className="rounded-lg border px-3 py-2 text-xs" onClick={()=>bookmarks.toggle(r.question.questionId,r.question.question)}>{bookmarks.ids.includes(r.question.questionId)?'Remove bookmark':'Bookmark'}</button><QuestionFeedback question={r.question} source="SCORED" attemptId={results.attemptId} employeeId={user.employeeId}/></div>
                 <QuizFormatBadge question={r.question}/>
                 <QuizImage question={r.question} attemptId={results.attemptId} getImage={getImage} invalidateImage={invalidateImage}/>
                 <QuizResponseInput key={`review-${r.question.questionId}`} question={r.question} value={r.selectedOption} review/>

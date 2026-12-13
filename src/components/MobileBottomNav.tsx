@@ -1,3 +1,4 @@
+import { SuggestionEntry } from './learning/SuggestionEntry';
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, Archive, Award, BarChart3, BookOpen, CalendarDays, ClipboardList, ClipboardCheck,
   FileSpreadsheet, FileText, House, Images, Menu, ShieldCheck, X } from 'lucide-react';
@@ -91,6 +92,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ user, activeVi
                 <X className="h-4 w-4" />
               </button>
             </div>
+            <SuggestionEntry page={activeView}/>
             {extraGroups.map(group => (
               <div key={group.label || 'staff'} role="group" aria-label={group.label || 'Staff pages'} className="min-w-0">
                 {group.label && <div role="presentation" className="cne-mobile-more-heading mt-2 border-t px-3 py-2 text-xs font-semibold">{group.label}</div>}

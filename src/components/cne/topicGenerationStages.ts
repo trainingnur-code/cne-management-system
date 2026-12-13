@@ -8,13 +8,15 @@ export interface TopicGenerationStageResult {
   progress?: ProcessingProgress;
   questions?: CNEQuestion[];
   review?: TopicSavedReview;
+  summary?: TopicReviewSummary;
 }
 export interface TopicSavedReview {
   questions: CNEQuestion[];
   quota: CNEAiQuotaInfo;
   isLocked: boolean;
 }
-export interface TopicGenerationOutcome extends ApiResponse<CNEQuestion[]> { review?: TopicSavedReview; }
+export interface TopicReviewSummary { requested:number; accepted:number; rejected:number; corrected:number; archiveStatus?:string; issues:{slot:number;severity:string;code:string;detail:string}[]; }
+export interface TopicGenerationOutcome extends ApiResponse<CNEQuestion[]> { review?: TopicSavedReview; summary?:TopicReviewSummary; }
 
 // Six UI steps, without changing the established seven-stage server protocol.
 export const topicVisibleStage = (stage:number):number => [1,1,2,3,3,4,5,5][stage] || 1;
@@ -32,13 +34,13 @@ export function topicVisibleDetails(progress:ProcessingProgress|null, loadingMes
 export function hasConfirmedTopicBatch(questions:CNEQuestion[], expected?:CNEQuestion[]):boolean {
   const ids=new Set(questions.filter(q=>q&&String(q.id||'').startsWith('q_ai_')&&String(q.question||'').trim()).map(q=>q.id));
   // On an explicit SAVE response match the exact five IDs. Reconciliation may include historical versions.
-  return expected?expected.length===5&&new Set(expected.map(q=>q.id)).size===5&&expected.every(q=>ids.has(q.id)):ids.size>=5;
+  return expected?expected.length>=1&&expected.length<=5&&new Set(expected.map(q=>q.id)).size===expected.length&&expected.every(q=>ids.has(q.id)):ids.size>=5;
 }
 export function isConfirmedTopicReview(review:TopicSavedReview|undefined,batch:CNEQuestion[],cneId:string):review is TopicSavedReview {
   return !!review&&typeof review.isLocked==='boolean'&&Array.isArray(review.questions)&&
     review.questions.every(q=>q&&typeof q.id==='string'&&q.options&&typeof q.question==='string')&&
     hasConfirmedTopicBatch(review.questions,batch)&&review.quota?.cneId===cneId&&
-    review.quota.status==='USED'&&review.quota.attemptsUsed===1&&review.quota.remaining===0&&review.quota.canGenerate===false&&
+    ((review.quota.status==='USED'&&review.quota.attemptsUsed===1&&review.quota.remaining===0&&review.quota.canGenerate===false)||(review.quota.status==='AVAILABLE'&&review.quota.attemptsUsed===0&&review.quota.canGenerate===true&&typeof review.quota.remainingQuestions==='number'&&review.quota.remainingQuestions>0))&&
     typeof review.quota.isLocked==='boolean'&&typeof review.quota.isClosed==='boolean';
 }
 
@@ -51,7 +53,7 @@ export async function resolveTopicSavedReview(
   if(batch&&isConfirmedTopicReview(review,batch,cneId))return review;
   const [stored,quota]=await Promise.allSettled([Promise.resolve().then(readQuestions),Promise.resolve().then(readQuota)]);
   const q=stored.status==='fulfilled'?stored.value:null,a=quota.status==='fulfilled'?quota.value:null;
-  if(q?.success&&Array.isArray(q.data)&&hasConfirmedTopicBatch(q.data,batch)&&a?.success&&a.data?.cneId===cneId&&a.data.attemptsUsed>=1&&a.data.canGenerate===false&&typeof a.data.isLocked==='boolean'&&typeof a.data.isClosed==='boolean'){
+  if(q?.success&&Array.isArray(q.data)&&(hasConfirmedTopicBatch(q.data,batch)||(!batch&&q.data.some(x=>String(x.id||'').startsWith('q_ai_')&&String(x.status||'ACTIVE').toUpperCase()==='ACTIVE')))&&a?.success&&a.data?.cneId===cneId&&(a.data.attemptsUsed>=1&&a.data.canGenerate===false||a.data.status==='AVAILABLE'&&a.data.canGenerate===true)&&typeof a.data.isLocked==='boolean'&&typeof a.data.isClosed==='boolean'){
     return {questions:q.data,quota:a.data,isLocked:a.data.isLocked};
   }
   return null;
@@ -82,10 +84,10 @@ export async function runTopicGenerationStages(
       return {success:false,errorCode:'UNCONFIRMED_STAGE',message:'The server did not confirm the expected processing stage. Recheck questions and quota.'};
     }
     if (i === stages.length-1) {
-      if (!Array.isArray(data.questions) || data.questions.length !== 5 || !data.progress.terminal) {
-        return {success:false,errorCode:'UNCONFIRMED_SAVE',message:'Could not confirm all five saved drafts. Recheck questions and quota.'};
+      if (!Array.isArray(data.questions) || data.questions.length < 1 || data.questions.length > 5 || !data.progress.terminal) {
+        return {success:false,errorCode:'UNCONFIRMED_SAVE',message:'Could not confirm saved drafts. Recheck questions and quota.'};
       }
-      return {success:true,data:data.questions,review:data.review};
+      return {success:true,data:data.questions,review:data.review,summary:data.summary};
     }
   }
   return {success:false,errorCode:'UNCONFIRMED_STAGE'};

@@ -37,7 +37,7 @@ function runCnePostTestV21Checks() {
   const code=readAppsScriptSource();
   const ctx={console,Date,Math,JSON};vm.createContext(ctx);vm.runInContext(code,ctx,{timeout:20000});
   const prompt=ctx.cneTopic35Policy_();
-  for(const term of ['NCLEX-RN STYLE V2.5','single-best-answer','five','A-D','claims of external verification','clinical judgment','Educator review required','no generation rationales'])assert(prompt.toLowerCase().includes(term.toLowerCase()),term);
+  for(const term of ['CNE POST-TEST V2.6','single-best-answer','five','A-D','claims of external verification','clinical judgment','Educator review required','no generation rationales'])assert(prompt.toLowerCase().includes(term.toLowerCase()),term);
   assert(!code.includes('function cneAiSharedClinicalPolicy_('));
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip35-topic-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   console.log('NCLEX topic-only clinical and diagnostic contract smoke tests passed');
@@ -2557,7 +2557,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-workflows.js",
     mode: "module",
     expectedChecks: 76,
-    sha256: "dcd7a95159187fd57b87796906bb861fa04f14248d57de46af72fa15fa0f6c02",
+    sha256: "aef25770d8cdf8b48d0fb77ed80aa509097b6f466f82306071f4900e24a36556",
     source: `/**
  * CNE Business Workflows & Schema Verification Suite
  *
@@ -2834,7 +2834,7 @@ runTest('Participant roster, staff counts, and post-test participants are record
     'Only retrospective CNE creation must batch-write confirmed attendance; scheduled CNEs create no participant rows'
   );
   assert.ok(
-    !handleAddSection.includes("setCell('staffcount'") && handleAddSection.includes('var totalStaffCount = staffClean.length + extStaffClean.length;'),
+    !handleAddSection.includes("setCell('staffcount'") && handleAddSection.includes('var totalStaffCount = staffClean.length + extStaffClean.length + structuredExternal.length;'),
     'Staff count is derived for validation and is not stored in CNE Schedule'
   );
   assert.ok(
@@ -4309,7 +4309,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "e7ec3189d8d8ee61445f96d009d8fa409361972df24e9cabef8b2e04ac20ccb4",
+    sha256: "6b093069b089f54e7c97d5c2b4493ab9df2cccfb440bdd3165ea1916724658c9",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -5177,7 +5177,7 @@ runTest('QR Post-Test root routing, Internal/External email OTP verification, an
   assert.ok(
     requestOtpSection.includes("participantType === 'EXTERNAL'") &&
     requestOtpSection.includes('normalizeExternalEmail(') &&
-    requestOtpSection.includes('makeExternalParticipantId(externalEmail)') &&
+    requestOtpSection.includes('cneResolveExternalIdentity1_(externalEmail,externalName,cneParticipantRows_(cneId))') &&
     requestOtpSection.includes('OTP_PURPOSE_POSTTEST_EXTERNAL'),
     "External Post-Test OTP request must use Name + normalized Email and derive a stable external participant ID"
   );
@@ -5500,7 +5500,7 @@ runTest('Coordinator Desk and Quick Links use Google Sheet storage, not Script P
     "CNE_SHEET_HEADERS must define the 'Quick_Links' sheet"
   );
   assert.ok(
-    codeGs.includes('var required = Object.keys(CNE_SHEET_HEADERS);'),
+    codeGs.includes("var required = Object.keys(CNE_SHEET_HEADERS).concat(['AI_Rejected_Questions']);"),
     'setupAndVerifyCNESheets must enumerate every registered tab including Portal Content and Quick Links'
   );
   assert.ok(
@@ -8728,7 +8728,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
     expectedChecks: 28,
-    sha256: "350666e7c3a4b9f7f54992865477cd2ea01a16d1b2734fe91645953ec910fea1",
+    sha256: "a55a4a759763276f5c78f7aac86b48f561c968b2fd75361b0da1435ef629007c",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -10142,7 +10142,7 @@ runTest('Manual external attendee and verified Post-Test share one confirmed row
   // Both manual attendance and email-OTP verification derive the SAME stable
   // external participant ID from the normalized email. They never merge by name.
   const email='visitor.c@example.org';
-  const verifiedId=env.sandbox.makeExternalParticipantId(email);
+  const verifiedId=env.sandbox.makeExternalParticipantId(email,'Visitor C');
   assert.match(verifiedId,/^EXT-[A-F0-9]{24}$/);
   const added=env.sandbox.handleAddManualParticipants({
     cneId:'CNE-2026-EMPTY',participants:[{name:'Visitor C',email,designation:'External Participant',department:'Emergency'}]
@@ -10179,7 +10179,7 @@ runTest('Manual external attendee and verified Post-Test share one confirmed row
   assert.strictEqual(noEmail.success,true,noEmail.message);
   const nameOnlyRow=env.participantsSheet.getLastRow();
   assert.strictEqual(env.participantsSheet.grid.at(-1)[2],'');
-  const differentEmailId=env.sandbox.makeExternalParticipantId('another.person@example.org');
+  const differentEmailId=env.sandbox.makeExternalParticipantId('another.person@example.org','Same Name Visitor');
   const distinct=env.sandbox.saveUnifiedPostTest_('CNE-2026-EMPTY',differentEmailId,'EXTERNAL',
     'Same Name Visitor','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B'}]},
     {score:3,total:5,percentage:60,status:'PASSED'},'POST_TEST','2026-10-01T11:00:00Z','PT-D');
@@ -11037,13 +11037,13 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
   focusCheck('Approved AI generation has visible progress without redundant old badges',()=>{
     for(const phrase of ['AI: Generating','1 AI generation allowed per CNE','Need 5 valid finalized questions before QR. Ready:','Synthesize exactly 5 clinical MCQs grounded strictly'])
       assert(!ui.includes(phrase),'Redundant old text remains: '+phrase);
-    assert(ui.includes('Generating 5 Topic-Specific Questions')&&ui.includes('aria-live="polite"'),'Busy progress must remain visible');
+    assert(ui.includes('Generating topic-specific questions…')&&ui.includes('aria-live="polite"'),'Busy progress must remain visible');
     assert(!ui.includes('aria-label={materialChoice ===')&&!ui.includes("'MATERIAL_NOT_INDEXED'")&&!ui.includes('LIBRARY_CONSENT_REQUIRED'));
 
   });
   focusCheck('Generation quota and backend topic validation remain mandatory', () => {
     if(!ui.includes('isAiGenerationUsed') || !ui.includes('isAiGenerationUnavailable') || !ui.includes('quotaInfo') ||
-       !gas.includes('handleReserveAiQuota({cneId:cneId,generationSource:') || !gas.includes('cneTopic35Validate_(v.data,true,a.data)')) throw Error('Quota or topic validation safeguards lost');
+       !gas.includes('handleReserveAiQuota({cneId:cneId,generationSource:') || !gas.includes('cneTopic35Validate_(v.data,true,a.data,session.aiPromptVersion)')) throw Error('Quota or topic validation safeguards lost');
   });
   focusCheck('Manual question remains blocked during material checking and generation',()=>{
     const handler=ui.substring(ui.indexOf('const handleAddManualQuestion'),ui.indexOf('const handleUpdateQuestion'));
@@ -12614,7 +12614,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     ['My Questions contains AI actions, finalization and Save/Next, separate from Bank', () => {
       assert(modal.includes("{activeView === 'questions' && <div"));
       assert(mine.includes('Question History'));
-      assert(mine.includes('Generate 5 MCQs with AI')&&mine.includes('onClick={() => setShowManualTypePicker(open => !open)}'));
+      assert(mine.includes('Generate ${remainingAiQuestions} MCQs with AI')&&mine.includes('onClick={() => setShowManualTypePicker(open => !open)}'));
       assert(modal.includes('onClick={() => void performSaveQuestions(true)}'));
       assert(!bankPanel.includes('setShowManualTypePicker')&&!bankPanel.includes('Save &amp; Next'));
 
@@ -14161,7 +14161,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     ['Approved compact question workspace preserves creation actions and permissions', () => {
       assert(!questionsUi.includes('AI Question Synthesizer'));
       assert(questionsUi.includes('onClick={openQuestionBank}')&&questionsUi.includes('onClick={() => setShowManualTypePicker(open => !open)}'));
-      assert(questionsUi.includes('Generate 5 MCQs with AI')&&questionsUi.includes('Manual Question'));
+      assert(questionsUi.includes('Generate ${remainingAiQuestions} MCQs with AI')&&questionsUi.includes('Manual Question'));
       assert(questionsUi.includes('disabled={!canInteractWithQuestionTools || !!importingBankId}'));
       assert(questionsUi.includes('Previous AI generation requires reconciliation')&&questionsUi.includes('Finalise all complete manual drafts'));
       assert(questionsUi.includes('max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3')&&questionsUi.includes('aria-label="Close CNE Questions"'));
@@ -14673,7 +14673,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
     }],
     ['Approved responsive question cards replace obsolete tab/header arrangement', () => {
       assert(modal.includes('max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3')&&modal.includes('min-h-[54px]'));
-      assert(modal.includes('aria-label="Add post-test questions"')&&modal.includes('Generate 5 MCQs with AI')); 
+      assert(modal.includes('aria-label="Add post-test questions"')&&modal.includes('Generate ${remainingAiQuestions} MCQs with AI')); 
       assert(modal.includes('onClick={openQuestionBank}')&&modal.includes('onClick={() => setShowManualTypePicker(open => !open)}')); 
       assert(modal.includes('No Questions Added Yet')&&modal.includes('aria-label="My Post-Test Questions"'));
 
@@ -15792,7 +15792,8 @@ if (selected.some(item => item.id === 'workflows' || item.id === 'performance') 
     const env=freshSchemaEnv();
     const result=env.sandbox.setupAndVerifyCNESheets('SYSTEM',null);
     assert.equal(result.success,true,result.message);
-    assert.equal(result.createdTabs,Object.keys(env.sandbox.CNE_SHEET_HEADERS).length);
+    assert.equal(result.createdTabs,Object.keys(env.sandbox.CNE_SHEET_HEADERS).length+1);
+    assert.deepEqual(Array.from(env.sheets.AI_Rejected_Questions.rows[0]),Array.from(env.sandbox.CNE_AI_REJECTED_HEADERS_));
     for(const [name,headers] of Object.entries(env.sandbox.CNE_SHEET_HEADERS)){
       assert.deepEqual(Array.from(env.sheets[name].rows[0]),Array.from(headers),'Invalid verified header row: '+name);
     }
@@ -16023,7 +16024,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(!text.includes('getDataRange().getValues()'),'Wide questions read reintroduced');
       assert(text.includes('SpreadsheetApp.flush()'),'Durability flush lost');
     }
-    assert(commit.includes('verifiedTagCount === 5')&&commit.includes('quotaCommitSuccess'));
+    assert(commit.includes('verifiedTagCount === expectedCount')&&commit.includes('quotaCommitSuccess')&&commit.includes('confirmedQuota[8]')&&commit.includes('remaining61===0?1:0'));
     assert(commit.includes('allExistingSheetQIds[qId.toLowerCase()]')&&commit.includes('seenInBatch[qId.toLowerCase()]')&&commit.includes("errorCode: 'QUOTA_COMMIT_FAILED'"));
   });
 }
@@ -16468,13 +16469,13 @@ const approvedUiCases = [
   }],
   ['Post-Test displays progress and compact creation choices', () => {
     assert(questions.includes('{validFinalizedCount}/5')&&questions.includes('aria-valuenow={Math.min(5,validFinalizedCount)}')&&questions.includes('Single compact footer row: progress'));
-    for (const label of ['Generate 5 MCQs with AI','Question Bank','Manual Question']) assert(questions.includes(label));
+    for (const label of ['Generate ${remainingAiQuestions} MCQs with AI','Question Bank','Manual Question']) assert(questions.includes(label));
     assert(!questions.includes('Finalize at least ${5-validFinalizedCount} more complete question(s) to continue.'));
     assert(!questions.includes('Finalize 5–10 complete questions to activate the evaluation QR.'));
     assert(questions.includes('mx-auto mb-3 w-full max-w-[720px]'));
   }],
   ['Post-Test question stem uses a full-width mobile row, not a competing flex item', () => {
-    assert(questions.includes('<p className="w-full min-w-0 whitespace-normal break-words'), 'Question stem is not on its own full-width row');
+    assert(questions.includes('className="flex w-full items-start gap-2 text-left text-sm font-semibold text-slate-900"')&&questions.includes('min-w-0 flex-1 break-words'), 'Question header must span the full mobile row');
     assert(!questions.includes('flex-1 basis-full break-words'), 'Old narrow question-text flex layout is still present');
     assert(questions.includes('grid w-full grid-cols-3 gap-1.5 sm:w-auto'), 'Question action buttons must occupy a full mobile row');
   }],
@@ -16482,7 +16483,7 @@ const approvedUiCases = [
     assert(questions.includes('const [quotaLoading, setQuotaLoading] = useState(true)'));
     assert(questions.includes('(loading || quotaLoading)')&&questions.includes('Loading Post-Test questions and permissions'));
     assert(questions.includes('showAiSetup && !isGenerating')&&questions.includes('aria-live="polite"'));
-    assert(questions.includes('Generating 5 Topic-Specific Questions')&&questions.includes('animate-spin'));
+    assert(questions.includes('Generating topic-specific questions…')&&questions.includes('animate-spin'));
   }],
   ['Post-Test keeps manual/AI quota guards', () => {
     assert(questions.includes('canInteractWithQuestionTools'));
@@ -16493,8 +16494,8 @@ const approvedUiCases = [
     assert(questions.includes('searchCNEReferenceQuestions('));
     assert(questions.includes('importCNEReferenceQuestion('));
   }],
-  ['Post-Test shows options and rationale directly without removed Eye and Replace actions or My Questions search and status filters', () => {
-    assert(!questions.includes('expandedQuestionIds')&&!questions.includes('handleReplaceQuestion'));
+  ['Post-Test shows options and rationale inside individual collapsible cards without removed Eye and Replace actions or My Questions search and status filters', () => {
+    assert(questions.includes('expandedQuestionIds')&&questions.includes('aria-expanded={expanded}')&&questions.includes('{expanded&&<>')&&!questions.includes('handleReplaceQuestion'));
     assert(questions.includes('✓ Correct')&&questions.includes('Rationale:</strong>'));
     assert(!/\bquestionSearch\b/.test(questions), 'My Questions search must stay removed');
     assert(!/\bquestionFilter\b/.test(questions), 'My Questions status filter must stay removed');
@@ -17288,7 +17289,7 @@ function runGroupedNavigationChecks(){
     const React={useCallback(fn){return fn;},useState(initial){const i=index++;const value=i<states.length?states[i]:typeof initial==='function'?initial():initial;return [value,next=>updates.push([i,typeof next==='function'?next(value):next])];},useEffect(){},useRef(){return {current:null};}};
     const module={exports:{}};
     const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    vm.runInNewContext(js,{exports:module.exports,module,require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='lucide-react')return new Proxy({},{get:(_,key)=>String(key)});if(id.includes('routePrefetch'))return {prefetchRoute(){}};throw Error(id);},window:{localStorage:{getItem(){return null;},setItem(){}},innerWidth:1440}});
+    vm.runInNewContext(js,{exports:module.exports,module,require(id){if(id==='react')return React;if(id==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};if(id==='lucide-react')return new Proxy({},{get:(_,key)=>String(key)});if(id.includes('routePrefetch'))return {prefetchRoute(){}};if(id==='./learning/SuggestionEntry')return {SuggestionEntry:'SuggestionEntry'};throw Error(id);},window:{localStorage:{getItem(){return null;},setItem(){}},innerWidth:1440}});
     const tree=module.exports[name]({user:{employeeId:'E1',name:'Test',role},activeView,onSelectView(){}});
     const nodes=[];function walk(node){if(Array.isArray(node))return node.forEach(walk);if(node&&typeof node==='object'&&node.props){nodes.push(node);walk(node.props.children);}}walk(tree);return {nodes,updates};
   };
@@ -17715,6 +17716,10 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58b-final-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58c-archive-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'zip59-blueprint-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip60-acceptance-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'v1-stage1-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'v1-stage2-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'v1-stage3-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

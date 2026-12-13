@@ -30,7 +30,7 @@ export function QuestionActionConfirmation({action,onCancel,onConfirm}:{action:Q
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-center"><strong className="block text-lg text-emerald-800">{action.finalised}</strong>Finalised</div>
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-center"><strong className="block text-lg text-amber-800">{action.drafts}</strong>Drafts</div>
             </div>
-            {action.reviewCount>0 && <p>By confirming, you confirm educator review of {action.reviewCount} newly finalised AI or Question Bank question(s): each stem, option, correct answer, rationale and source. AI review is not clinical approval.</p>}
+            {action.reviewCount>0 && <p>By confirming, you confirm educator review of {action.reviewCount} newly finalised AI or Question Bank question(s): each stem, option, correct answer, rationale and source. AI review is not clinical approval. Pay particular attention to any AI-corrected answer key or review warning.</p>}
             {action.openQR && <p>Only finalised questions will be used in the Post-Test. Save the current set and continue to QR?</p>}
           </>}
         </div>

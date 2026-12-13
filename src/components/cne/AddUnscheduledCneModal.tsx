@@ -1,3 +1,4 @@
+import { CneCreationRecovery } from './CneCreationRecovery';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
 import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSelect, CneSpinner, CneStatusBadge } from '../common/CneUi';
@@ -96,8 +97,9 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   // Participants State
   const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
-  const [externalStaffList, setExternalStaffList] = useState<string[]>([]);
+  const [externalStaffList, setExternalStaffList] = useState<Array<{name:string;email:string}>>([]);
   const [externalStaffInput, setExternalStaffInput] = useState('');
+  const [externalStaffEmail,setExternalStaffEmail]=useState('');
 
   // Officers Roster
   const [internalOfficers, setInternalOfficers] = useState<Employee[]>(() => {
@@ -238,14 +240,10 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   };
 
   const handleAddExternalStaff = () => {
-    const trimmed = externalStaffInput.trim();
-    if (!trimmed) return;
-    if (externalStaffList.some((name) => name.trim().toLowerCase() === trimmed.toLowerCase())) {
-      warning('This attendee is already added.');
-      return;
-    }
-    setExternalStaffList((prev) => [...prev, trimmed]);
-    setExternalStaffInput('');
+    const name=externalStaffInput.trim().replace(/\s+/g,' '),email=externalStaffEmail.trim().toLowerCase();
+    if(name.length<2||!/^\S+@[^\s@]+\.[^\s@]+$/.test(email)){warning('Enter the external attendee name and a valid email address.');return;}
+    if(externalStaffList.some(e=>e.email===email&&e.name.toLowerCase()===name.toLowerCase())){warning('This attendee is already added.');return;}
+    setExternalStaffList(prev=>[...prev,{name,email}]);setExternalStaffInput('');setExternalStaffEmail('');
   };
 
   const handleRemoveExternalStaff = (idx: number) => {
@@ -364,7 +362,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
 
         staffEmpIds: selectedStaffIds,
         staffEmpId: selectedStaffIds.join(', '),
-        externalStaffParticipants: externalStaffList,
+        externalParticipants: externalStaffList,
         status: 'Completed',
         isUnscheduled: true
       });
@@ -786,6 +784,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                       onChange={(e) => setExternalStaffInput(e.target.value)}
                       className="flex-1 p-2 bg-white border border-slate-300 rounded-lg text-xs"
                     />
+                    <CneInput type="email" aria-label="External attendee email" placeholder="Email address" value={externalStaffEmail} onChange={e=>setExternalStaffEmail(e.target.value)} className="flex-1 min-w-0 p-2 border border-slate-300 rounded-lg text-xs"/>
                     <CneButton
                       type="button"
                       onClick={handleAddExternalStaff}
@@ -798,10 +797,10 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     <div className="flex flex-wrap gap-1 mt-1.5">
                       {externalStaffList.map((name, idx) => (
                         <span
-                          key={`unsched-ext-staff-${name}-${idx}`}
+                          key={`unsched-ext-staff-${name.email}-${idx}`}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 text-[11px]"
                         >
-                          <span>{name}</span>
+                          <span>{name.name} · {name.email}</span>
                           <button
                             type="button"
                             onClick={() => handleRemoveExternalStaff(idx)}
@@ -835,6 +834,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                 Cancel
               </CneButton>
 
+              <CneCreationRecovery retrospective={true} busy={isSubmitting} onBusy={v=>{submittingRef.current=v;setIsSubmitting(v);}} onError={error} onRecovered={id=>{success('Original CNE and attendance confirmed; no duplicate created.');onSuccess(id);onClose();}}/>
               <CneButton
                 type="submit"
                 id="btn-submit-unscheduled-cne"

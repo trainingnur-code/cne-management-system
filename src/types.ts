@@ -175,7 +175,8 @@ export interface CNERecord {
   staffEmpId?: string; // Comma-separated internal employee IDs
   staffEmpIds?: string[]; // List of internal employee IDs
   staffNames?: string[]; // Populated when authorized
-  externalStaffParticipants?: string[]; // Outside staff participants without employee ID
+  externalStaffParticipants?: string[]; // Legacy name-only external attendees
+  externalParticipants?: Array<{name:string;email:string}>;
   staffCount?: number;
   participantCount?: number; // Virtual confirmed-attendance count, not a Sheet column
   coverageAreasSnapshot?: string; // Ordered selected ward names; Area is reporting ward.
@@ -407,6 +408,7 @@ export interface CNENursingLibraryReindexJob {
 }
 
 export interface CNEAiQuotaInfo {
+  remainingQuestions?: number;
   cneId: string;
   topic?: string;
   attemptsUsed: number;
@@ -448,6 +450,7 @@ export interface CNEParticipantsSummary {
   postTestCount: number;
   manualCount: number;
   averageScore: number | null;
+  scoredPostTests?:number; missingScoreCount?:number; passedPostTests?:number; passPercentage?:number|null; attendeeCompletionPercentage?:number|null;
   participants: CNEParticipant[];
 }
 
@@ -500,9 +503,12 @@ export interface SessionUser {
   token: string;
 }
 
+export interface AttendanceCorrection { id:string; timestamp:string; name:string; identity:string; action:string; previousStatus:string; newStatus:string; reason:string; correctedBy:string; commitState:string }
+
 export interface ApiResponse<T = any> {
   success: boolean;
   partial?: boolean;
+  creationNotCommitted?:boolean;
   savedCount?: number;
   remaining?: number;
   data?: T;
@@ -681,3 +687,13 @@ export interface QuizResult {
   unitScores: Array<{unit:string;total:number;correct:number;wrong:number}>;
   formatScores?: Array<{responseFormat:string;total:number;correct:number;wrong:number}>;
 }
+
+// Stage 2 on-demand projections; no new routine question/attendance payloads.
+export interface AiOriginalSnapshot { id:string; content:string[]; createdBy:string; createdAt:string }
+export interface AiOriginalComparisonResult { original:AiOriginalSnapshot|null; current:AiOriginalSnapshot; legacy:boolean }
+export interface CneQuestionAnalysisItem { questionId:string; question?:string; correctOption:'A'|'B'|'C'|'D'; responses:number; correct:number; incorrect:number; correctPercentage:number; counts:Record<'A'|'B'|'C'|'D',number> }
+export interface CneQuestionAnalysisResult { validSubmissions:number; excludedSubmissions:number; duplicateRows:number; conflictingIdentities:number; items:CneQuestionAnalysisItem[] }
+
+export interface LearningCount {label:string;total:number;correct:number;wrong:number}
+export interface QuizLearningAnalysis {validAttempts:number;excludedAttempts:number;answered:number;correct:number;units:LearningCount[];topics:LearningCount[];questions:LearningCount[];trend:LearningCount[];truncated:boolean;scannedAttempts:number}
+export interface FeedbackList {headers:string[];rows:string[][];hasMore:boolean}
