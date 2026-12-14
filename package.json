@@ -1,7 +1,7 @@
 {
   "name": "cne-management-system",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -35,6 +35,7 @@
     "verify:stage3": "node scripts/verify-suites.cjs v1-stage3-checks",
     "verify:stage4": "node scripts/verify-suites.cjs v1-stage4-checks",
     "verify:ui101": "node scripts/verify-suites.cjs v101-ui-checks",
+    "verify:nav102": "node scripts/verify-suites.cjs v102-navigation-checks",
     "verify:build": "node scripts/verify-build.cjs",
     "verify:suites": "node scripts/verify-suites.cjs --list",
     "verify:cleanup": "node scripts/verify-suites.cjs zip51-cleanup-checks"

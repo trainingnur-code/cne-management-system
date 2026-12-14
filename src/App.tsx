@@ -1,6 +1,6 @@
 import { RenderRecoveryBoundary } from './components/common/RenderRecoveryBoundary';
 import { clearQuizDiagnostics } from './services/quizDiagnostics';
-import { WorkspaceHost, canLeaveWorkspace, hasWorkspace, requestWorkspaceBack } from './components/common/WorkspacePage';
+import { WorkspaceHost, canLeaveWorkspace, hasWorkspace, requestWorkspaceBack, handleWorkspaceHistoryBack } from './components/common/WorkspacePage';
 import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { ViewMode, SessionUser } from './types';
@@ -110,7 +110,8 @@ const AppContent: React.FC = () => {
   // Restore public route names across refresh and browser Back/Forward. QR tokens
   // remain in the query string and are not touched by route navigation.
   useEffect(() => {
-    const handleLocationChange = () => {
+    const handleLocationChange = (event: Event) => {
+      if (event.type === 'popstate' && handleWorkspaceHistoryBack()) return;
       const next = readViewFromUrl();
       if (hasWorkspace() && next === activeView) return;
       if (hasWorkspace() && (rootQrToken || !canLeaveWorkspace())) { writeViewToUrl(activeView, true); return; }
@@ -242,7 +243,7 @@ const AppContent: React.FC = () => {
   const backToCalendar = () => {
     setRequestedFullCneId(null);
     setActiveView('calendar');
-    writeViewToUrl('calendar');
+    writeViewToUrl('calendar', true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -286,7 +287,7 @@ const AppContent: React.FC = () => {
 
           {user && user.employeeId && activeView === 'cne-schedule' && (
             <CNESchedule user={user} initialCneId={requestedFullCneId}
-              onBackToCalendar={calendarReturnState ? backToCalendar : undefined} />
+              onBackToCalendar={calendarReturnState && requestedFullCneId ? backToCalendar : undefined} />
           )}
 
           {user && user.employeeId && activeView === 'learning-resources' && (

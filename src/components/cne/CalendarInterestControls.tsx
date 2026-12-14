@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Lock, UserCheck } from 'lucide-react';
 import type { CNERecord, SessionUser, CneInterestStatus } from '../../types';
 import { parseCneStartTimestamp } from '../../utils';
@@ -54,9 +54,10 @@ export const CalendarInterestControls: React.FC<CalendarInterestControlsProps> =
     return () => { active = false; };
   }, [cneId, user.employeeId, showToast]);
 
+  const interestGate=useRef(false);
   const changeInterest = async (withdraw: boolean) => {
-    if (submitting || checking || statusError || !isOpen || !user.employeeId || !cneId) return;
-    setSubmitting(true);
+    if (interestGate.current || submitting || checking || statusError || !isOpen || !user.employeeId || !cneId) return;
+    interestGate.current=true;setSubmitting(true);
     try {
       const response = withdraw
         ? await ApiService.withdrawCneInterest(cneId)
@@ -72,7 +73,7 @@ export const CalendarInterestControls: React.FC<CalendarInterestControlsProps> =
     } catch (err: any) {
       showToast(err?.message || 'Unable to update your interest.', 'error');
     } finally {
-      setSubmitting(false);
+      interestGate.current=false;setSubmitting(false);
       setClock(Date.now());
     }
   };

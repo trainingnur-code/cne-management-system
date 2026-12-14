@@ -22,6 +22,8 @@ export interface CalendarViewState {
   year: number;
   month: number; // 0-based month (same as JavaScript Date)
   viewMode: CalendarViewMode;
+  selectedDay?: number|null;
+  scrollY?: number;
 }
 
 interface CNECalendarProps {
@@ -72,11 +74,15 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date(initialViewState?.year ?? indiaToday.year, initialViewState?.month ?? (indiaToday.month - 1), 1));
   // Month is the only calendar view. Full history remains on the CNE Schedule page.
   const viewMode: CalendarViewMode = 'month';
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [selectedDay, setSelectedDay] = useState<number | null>(initialViewState?.selectedDay??null);
+  const calendarMonthRef=useRef(`${currentDate.getFullYear()}:${currentDate.getMonth()}`);
+  const changedWhileOpen=useRef(false),calendarScroll=useRef(0);
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const [cneRecords, setCneRecords] = useState<CNERecord[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const restoreScrollRef=useRef(initialViewState?.scrollY);
+  useEffect(()=>{if(!hasLoaded||restoreScrollRef.current===undefined)return;const y=restoreScrollRef.current;restoreScrollRef.current=undefined;window.requestAnimationFrame(()=>window.scrollTo({top:y,behavior:'instant'}));},[hasLoaded]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<any | null>(null);
@@ -122,6 +128,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   }, [user.employeeId, user.token, loadEvents]);
 
   useEffect(() => {
+    const key=`${year}:${month}`;if(calendarMonthRef.current===key)return;calendarMonthRef.current=key;
     setSelectedEvent(null);
     setSelectedDay(null);
   }, [year, month]);
@@ -149,7 +156,7 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
   const handleViewFullDetails = () => {
     if (!selectedEvent?.raw?.cneId) return;
     // Preserve the parent dataset while the detail workspace is open.
-    requestGeneration.current += 1;
+    changedWhileOpen.current=false;calendarScroll.current=window.scrollY;
     setFullDetailsCne(selectedEvent.raw as CNERecord);
     setSelectedEvent(null);
   };
@@ -189,21 +196,17 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
     return map;
   }, [allEvents, year, month, daysInMonth]);
 
-  // Full CNE Details is a separate view within Calendar; the full month dataset
-  // is gone until the user returns, when it is fetched from Google Sheets again.
-  if (fullDetailsCne) {
-    return (
+  const detailsWorkspace=fullDetailsCne&&(
       <Suspense fallback={<div role="status" className="flex min-h-[180px] items-center justify-center text-teal-800">Loading CNE details…</div>}>
         <CalendarFullCneDetails
           initialCne={fullDetailsCne}
           user={user}
-          onClose={() => { setFullDetailsCne(null); void loadEvents(); }}
-          onManageInSchedule={() => onViewFullCneDetails(fullDetailsCne.cneId, { year, month, viewMode })}
-          onCneUpdated={() => { /* Fetch once when returning to the month view. */ }}
+          onClose={() => {setFullDetailsCne(null);if(changedWhileOpen.current)void loadEvents();}}
+          onManageInSchedule={() => onViewFullCneDetails(fullDetailsCne.cneId, { year, month, viewMode, selectedDay, scrollY:calendarScroll.current })}
+          onCneUpdated={() => {changedWhileOpen.current=true;}}
         />
       </Suspense>
-    );
-  }
+  );
 
   // Header and legend render immediately, independently of the initial data request.
   const calendarHeader = (
@@ -517,17 +520,13 @@ export const CNECalendar: React.FC<CNECalendarProps> = ({ user, initialViewState
               >
                 <ExternalLink className="w-4 h-4" /> View Full CNE Details
               </CneButton>
-              <CneButton
-                onClick={() => setSelectedEvent(null)}
-                className="px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold hover:bg-slate-800 transition-colors shadow-xs"
-              >
-                Close
-              </CneButton>
+
             </div>
           </div>
         </div>
       )}
 
+      {detailsWorkspace}
     </div>
   );
 };

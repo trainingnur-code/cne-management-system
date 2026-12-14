@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
@@ -925,7 +925,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               </div>
               {isLocked && <CNEQuestionHeaderStatusTag tone="locked"><Lock className="h-3 w-3"/> Locked</CNEQuestionHeaderStatusTag>}
             </div>
-            <button type="button" onClick={requestWorkspaceBack} aria-label="Close CNE Questions" disabled={isSaving || isGenerating || !!importingBankId || !!uploadingImageId} className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-40"><X className="h-5 w-5" /></button>
+            
           </div>
         </header>
 

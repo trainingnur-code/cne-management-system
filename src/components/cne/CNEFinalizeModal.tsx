@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import { CneButton, CneCard, CneModalShell, CneSpinner, CneToolbar } from '../common/CneUi';
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle, Loader2, X } from 'lucide-react';
@@ -30,6 +30,9 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
   const [summary, setSummary] = useState<CNEParticipantsSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [remarks, setRemarks] = useState('');
+  const [retryNumber,setRetryNumber]=useState(0);
+  const retryGate=useRef(false);
+  useEffect(()=>setRemarks(''),[cneId]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const submittingRef = useRef(false);
@@ -46,7 +49,6 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
 
     setSummary(null);
     setLoadError(null);
-    setRemarks('');
     setLoading(true);
 
     if (!requestedCneId) {
@@ -85,14 +87,14 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
         const isCurrent = !disposed
           && requestId === summaryRequestRef.current
           && requestedCneId === activeCneIdRef.current;
-        if (isCurrent) setLoading(false);
+        if (isCurrent) {retryGate.current=false;setLoading(false);}
       });
 
     return () => {
       disposed = true;
       summaryRequestRef.current += 1;
     };
-  }, [cneId]);
+  }, [cneId,retryNumber]);
 
   const totalParticipants = summary?.totalParticipants || 0;
   const postTestCount = summary?.postTestCount || 0;
@@ -173,15 +175,7 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={requestWorkspaceBack}
-            disabled={isSubmitting}
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 disabled:opacity-40 cursor-pointer transition-colors"
-            aria-label="Close finalization"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          
         </div>
 
         {loading ? (
@@ -243,7 +237,7 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
               {loadError && (
                 <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 text-rose-900 text-xs flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{loadError}</span>
+                  <div className="flex-1"><span>{loadError}</span><button type="button" disabled={loading||!cneId} className="mt-2 block rounded-lg border border-rose-300 bg-white px-3 py-2 font-semibold" onClick={()=>{if(retryGate.current)return;retryGate.current=true;setLoading(true);setRetryNumber(n=>n+1);}}>Retry Attendance Retrieval</button></div>
                 </div>
               )}
 
@@ -299,14 +293,7 @@ export const CNEFinalizeModal: React.FC<CNEFinalizeModalProps> = ({
         {!loading && (
           <div className="cne-workspace-actions shrink-0 border-t border-slate-200 bg-white px-3 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               <CneToolbar className="flex flex-wrap items-center justify-end gap-2.5">
-                <CneButton
-                  type="button"
-                  onClick={requestWorkspaceBack}
-                  disabled={isSubmitting}
-                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-medium cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  Back
-                </CneButton>
+                
                 <CneButton
                   type="button"
                   onClick={handleFinalize}

@@ -151,6 +151,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
   const [practiceCorrect,setPracticeCorrect] = useState(0);
   const [practiceWrong,setPracticeWrong] = useState(0);
   const [practiceSubmitted,setPracticeSubmitted] = useState(false);
+  const practiceGate=useRef(false),practiceAnswerGate=useRef(false),practiceAdvanceGate=useRef(false);
   const [practiceSeen,setPracticeSeen] = useState<string[]>([]);
   const [lastPracticeImageAt,setLastPracticeImageAt] = useState(0);
   const [practiceBatch,setPracticeBatch] = useState<QuizQuestion[]>([]);
@@ -509,7 +510,8 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     });
   },[getImage,loadPracticeGroup,prefetchUpcomingImages]);
   const beginPractice=async() => {
-    if(busy)return;
+    if(busy||practiceGate.current)return;
+    practiceGate.current=true;practiceAnswerGate.current=false;
     const epoch=++practiceEpoch.current;
     practiceFormatCounts.current={};
     setImageReady({});
@@ -528,21 +530,23 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       if(!group.exhausted)prefetchPracticeGroup(ids,ids.length,group.lastImageAt,epoch,{...group.unitCounts});
       else setPracticeNextMessage('All available questions loaded.');
     }catch(e){if(practiceEpoch.current===epoch)setError((e as Error).message);}
-    finally{if(practiceEpoch.current===epoch)setBusy(false);}
+    finally{practiceGate.current=false;if(practiceEpoch.current===epoch)setBusy(false);}
   };
   const startRevision=async(ids:string[])=>{
-    if(busy||!ids.length)return;
+    if(busy||practiceGate.current||!ids.length)return {success:false,message:'Questions are already being loaded or no questions selected.'};
+    practiceGate.current=true;practiceAnswerGate.current=false;
     const epoch=++practiceEpoch.current;preparedPractice.current=null;setBusy(true);setError('');setImageReady({});
     try{const response=await ApiService.getQuizRevisionQuestions(ids.slice(0,50));if(!response.success||!response.data)throw new Error(response.message||'Revision unavailable.');
-      if(practiceEpoch.current!==epoch||!mounted.current)return;
+      if(practiceEpoch.current!==epoch||!mounted.current)return {success:false,message:'Retrieval was cancelled.'};
       const list=response.data.questions;if(!list.length)throw new Error('None of the selected questions are currently approved and available.');
       setPracticeBatch(list);setPracticeBatchIndex(0);setPracticeExhausted(true);setPracticeSeen(list.map(q=>q.questionId));setQuestion(list[0]);setSelected('');setPracticeCorrect(0);setPracticeWrong(0);setPracticeSubmitted(false);setPage('practice');
       setPracticeNextMessage(response.data.unavailable?`${response.data.unavailable} unavailable question(s) excluded. Current approved versions are used.`:'Revision uses current approved versions; historical scores are unchanged.');
-      prefetchUpcomingImages(list,0);
-    }catch(e){if(practiceEpoch.current===epoch)setError((e as Error).message);}finally{if(practiceEpoch.current===epoch)setBusy(false);}
+      prefetchUpcomingImages(list,0);return {success:true,message:''};
+    }catch(e){const message=(e as Error).message;if(practiceEpoch.current===epoch)setError(message);return {success:false,message};}finally{practiceGate.current=false;if(practiceEpoch.current===epoch)setBusy(false);}
   };
   const submitPractice=() => {
-    if(!question||!validQuizResponse(question,selected)||practiceSubmitted||!isCurrentImageReady)return;
+    if(!question||!validQuizResponse(question,selected)||practiceSubmitted||practiceAnswerGate.current||!isCurrentImageReady)return;
+    practiceAnswerGate.current=true;
     const correct=isCorrectResponse(question,selected);
     if(correct)setPracticeCorrect(n=>n+1);else setPracticeWrong(n=>n+1);
     setPracticeSubmitted(true);
@@ -555,7 +559,8 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     setNotice('Practice finished. No practice answers or scores were saved.');
   };
   const advancePractice=async() => {
-    if(!question||!practiceSubmitted||busy)return;
+    if(!question||!practiceSubmitted||busy||practiceAdvanceGate.current||!practiceAnswerGate.current)return;
+    practiceAdvanceGate.current=true;
     const nextIndex=practiceBatchIndex+1;
     // Local movement: zero Google Apps Script requests between prefetched questions.
     if(nextIndex<practiceBatch.length){
@@ -564,7 +569,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       const upcoming=practiceBatch[nextIndex];
       if(upcoming.questionType==='IMAGE')void getImage(upcoming).catch(()=>{});
       prefetchUpcomingImages(practiceBatch,nextIndex);
-      setSelected('');setPracticeSubmitted(false);
+      setSelected('');setPracticeSubmitted(false);practiceAnswerGate.current=false;practiceAdvanceGate.current=false;
       return;
     }
     const epoch=practiceEpoch.current;
@@ -578,7 +583,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
       practiceUnitCounts.current=group.unitCounts;practiceFormatCounts.current=group.formatCounts||{};
       setPracticeBatch(group.questions);setPracticeBatchIndex(0);setPracticeExhausted(group.exhausted);
       setImageReady(previous=>({...previous,[group.questions[0].questionId]:false}));
-      setQuestion(group.questions[0]);setSelected('');setPracticeSubmitted(false);
+      setQuestion(group.questions[0]);setSelected('');setPracticeSubmitted(false);practiceAnswerGate.current=false;
       if(group.questions[0].questionType==='IMAGE')void getImage(group.questions[0]).catch(()=>{});
       prefetchUpcomingImages(group.questions,0);
       setPracticeSeen(ids);setLastPracticeImageAt(group.lastImageAt);
@@ -590,7 +595,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         preparedPractice.current=null;
         setPracticeNextMessage((e as Error).message||'Could not load the next group. Retry.');
       }
-    }finally{if(practiceEpoch.current===epoch)setBusy(false);}
+    }finally{practiceAdvanceGate.current=false;if(practiceEpoch.current===epoch)setBusy(false);}
   };
 
   const fetchHistory = async (offset: number) => {
@@ -844,14 +849,14 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     {page==='result'&&results&&<RenderRecoveryBoundary key={`${results.attemptId}:${resultRevision}`} scope="result-render" fallback={()=> <div role="alert" className="space-y-3 rounded-xl border border-amber-200 bg-white p-4">
       <h2 className="font-bold">Your Quiz has been completed</h2><p className="text-sm">Your result was confirmed by the server, but the detailed display could not be opened. Do not submit again.</p>
       <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void openCompletedResult(results.attemptId)} className="min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Retry Result</button><span className="self-center text-xs text-slate-600">Use the header’s Back button to return to the dashboard.</span></div>
-    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="1.0.1" className="space-y-5">
+    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="1.0.2" className="space-y-5">
       <div className="overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-cyan-50 px-3 py-2.5 sm:px-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white"><Award className="h-6 w-6" aria-hidden="true"/></span>
           <div><h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">Scored Quiz Results</h2><p className="text-xs text-slate-600">Clinical knowledge assessment summary{resultElapsed!==null&&<span className="ml-2 whitespace-nowrap font-semibold text-teal-800" title="Elapsed wall time from attempt start to confirmed completion">· Time taken: {formatQuizElapsed(resultElapsed)}</span>}</p></div>
         </div>
         <div className="space-y-5 p-4 sm:p-6">
-          <button type="button" disabled={busy||!results.review.some(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))===false)} className="rounded-lg border border-teal-200 px-3 py-2 text-sm text-teal-800 disabled:opacity-50" onClick={()=>void startRevision(results.review.filter(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))===false).map(r=>r.question.questionId))}>Practice incorrect questions</button>
+          <button type="button" disabled={busy||!results.review.some(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))===false)} className="rounded-lg border border-teal-200 px-3 py-2 text-sm text-teal-800 disabled:opacity-50" onClick={()=>void startRevision(results.review.filter(r=>(r.correct??isCorrectResponse(r.question,r.selectedOption))===false).map(r=>r.question.questionId))}>{busy?'Loading Questions…':'Practice incorrect questions'}</button>
           <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
             <div className="min-w-0 rounded-xl border border-teal-100 bg-teal-50/70 px-2 py-4 text-center sm:p-4">
               <div className="text-xl font-extrabold text-teal-800 sm:text-3xl">{results.percentage.toFixed(1)}%</div>

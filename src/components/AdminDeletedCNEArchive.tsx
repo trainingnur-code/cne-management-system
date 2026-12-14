@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from './common/WorkspacePage';
+import { WorkspacePage } from './common/WorkspacePage';
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneInput, CneTableShell, CneToolbar } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
@@ -269,7 +269,7 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0"><h2 id="archived-cne-detail-title" className="truncate text-base font-bold text-slate-900">Archived CNE details</h2>
             <p className="truncate text-xs text-slate-500">{detailId} · Read-only</p></div>
-          <button ref={detailCloseRef} type="button" onClick={requestWorkspaceBack} aria-label="Close archived CNE details" className="flex h-10 w-10 items-center justify-center rounded-lg hover:bg-slate-100"><X className="h-5 w-5" /></button>
+          
         </div>
         <div className="cne-workspace-body cne-scroll-panel min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
           {detailBusy ? <p role="status" className="flex items-center gap-2 text-sm text-slate-600"><LoaderCircle className="h-5 w-5 animate-spin" /> Loading archived details…</p>
@@ -331,7 +331,7 @@ export const AdminDeletedCNEArchive: React.FC<{ user: SessionUser }> = ({ user }
               </>}
         </div>
         <div className="flex shrink-0 justify-between border-t border-slate-200 p-3"><div className="flex items-center gap-1.5 text-xs text-slate-500"><ShieldCheck className="h-4 w-4" /> Admin-only archival view</div>
-          <CneButton type="button" onClick={requestWorkspaceBack} className="min-h-10 rounded-lg border border-slate-200 px-4 text-xs font-semibold">Close</CneButton></div>
+          </div>
       </section>
     </div>
     </WorkspacePage>}

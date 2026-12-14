@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   QrCode, X, Copy, Check, Loader2, AlertCircle, PlayCircle, Lock,
@@ -45,6 +45,8 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [postTestUrl, setPostTestUrl] = useState('');
   const [finalizedCount, setFinalizedCount] = useState(0);
+  const [statusKnown,setStatusKnown]=useState(false);
+  const retryGate=useRef(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [presentationOpen, setPresentationOpen] = useState(false);
@@ -79,14 +81,14 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
     setQrToken('');
     setQrDataUrl('');
     setPostTestUrl('');
-    setFinalizedCount(0);
+    setFinalizedCount(0);setStatusKnown(false);
     setStatusMessage('');
     setPresentationOpen(false);
     setCopied(false);
 
     if (!cneId) {
       setLoading(false);
-      setStatusMessage('CNE ID is missing. The evaluation QR cannot be loaded.');
+      retryGate.current=false;setStatusMessage('CNE ID is missing. The evaluation QR cannot be loaded.');
       return () => { requestRef.current += 1; };
     }
 
@@ -101,7 +103,7 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
         }
 
         const count = Number(checked.data.finalizedCount || 0);
-        setFinalizedCount(count);
+        setFinalizedCount(count);setStatusKnown(true);
 
         // A QR may already exist for a closed session; we do NOT display its link.
         if (closed) {
@@ -137,7 +139,7 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
         if (requestId === requestRef.current) setStatusMessage(e?.message || 'QR status could not be checked.');
       } finally {
         if (requestId === requestRef.current) {
-          setLoading(false);
+          retryGate.current=false;setLoading(false);
           setIsGenerating(false);
         }
       }
@@ -191,7 +193,7 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
   };
 
   const showQR = hasQR && Boolean(qrDataUrl) && !closed;
-  const notReady = finalizedCount < 5;
+  const notReady = statusKnown && finalizedCount < 5;
   const canRetry = !loading && !showQR && canManageQr && !notReady;
 
   return (
@@ -203,7 +205,7 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15"><QrCode className="h-5 w-5" /></div>
             <div className="min-w-0"><h2 id="cne-qr-title" className="text-sm font-bold sm:text-lg">Evaluation QR Code</h2><p className="text-[11px] text-purple-100">Participant Post-Test Access</p></div>
           </div>
-          <button type="button" onClick={requestWorkspaceBack} className="rounded-lg p-2 text-white/80 hover:bg-white/10" aria-label="Close QR modal"><X className="h-5 w-5"/></button>
+          
         </header>
 
         <div className="cne-workspace-body min-h-0 flex-1 overflow-y-auto bg-white px-4 py-4 sm:px-6 sm:py-5">
@@ -212,7 +214,7 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
               <div className="min-w-0"><div className="flex items-start gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-700"><BookOpen className="h-5 w-5"/></div><div className="min-w-0"><h3 className="break-words text-base font-bold text-slate-900 sm:text-lg">{cne.topic || 'CNE Session'}</h3><div className="mt-1.5 space-y-1 text-xs text-slate-600"><p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 shrink-0 text-purple-700"/>{cne.area || 'Area not specified'}</p><p className="flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5 shrink-0 text-purple-700"/>{formatCneDateTimeDisplay(cne.date, cne.toDate)}</p></div></div></div></div>
               <div className={`flex items-center gap-1.5 self-start rounded-full border px-3 py-1.5 text-xs font-bold sm:self-center ${closed?'border-slate-300 bg-slate-100 text-slate-700':showQR?'border-emerald-200 bg-emerald-100 text-emerald-800':'border-amber-200 bg-amber-50 text-amber-900'}`}>
                 {showQR?<Check className="h-4 w-4"/>:closed?<Lock className="h-4 w-4"/>:<AlertCircle className="h-4 w-4"/>}
-                {closed?'Post-Test Closed':showQR?`${finalizedCount} Finalized · QR Active`:`${finalizedCount}/5 Finalized · QR Pending`}
+                {closed?'Post-Test Closed':showQR?`${finalizedCount} Finalized · QR Active`:statusKnown?`${finalizedCount}/5 Finalized · QR Pending`:'QR status unavailable'}
               </div>
             </div>
 
@@ -234,18 +236,18 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
               <h3 className="mt-3 text-sm font-bold text-slate-900">{closed?'Post-Test Access Closed':notReady?'QR Not Ready':'QR Code Unavailable'}</h3>
               <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-slate-700">{statusMessage || (notReady?'Finalize at least five valid Post-Test questions first.':'Check QR status or retry.')}</p>
               {!closed && notReady && <div role="progressbar" aria-label="Finalized questions" aria-valuenow={Math.min(5, finalizedCount)} aria-valuemin={0} aria-valuemax={5} className="mx-auto mt-4 h-2 max-w-xs overflow-hidden rounded-full bg-amber-100"><div className="h-full rounded-full bg-purple-700" style={{width:`${Math.min(100,finalizedCount*20)}%`}}/></div>}
-              {canRetry && <button type="button" onClick={() => setRetryNumber(n=>n+1)} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-purple-700 px-4 py-2 text-xs font-bold text-white"><RefreshCw className="h-4 w-4"/>Retry QR Status</button>}
+              {canRetry && <button type="button" disabled={loading||isGenerating} onClick={() => {if(retryGate.current)return;retryGate.current=true;setLoading(true);setRetryNumber(n=>n+1);}} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-purple-700 px-4 py-2 text-xs font-bold text-white"><RefreshCw className="h-4 w-4"/>Retry QR Status</button>}
             </div>}
 
             <details className="rounded-xl border border-purple-100 bg-purple-50/60 px-4 py-3 text-xs">
               <summary className="cursor-pointer font-bold text-purple-900">CNE Session Details</summary>
-              <dl className="mt-3 grid gap-2 text-slate-700 sm:grid-cols-2"><div><dt className="text-slate-500">Topic</dt><dd className="font-semibold">{cne.topic || '—'}</dd></div><div><dt className="text-slate-500">Area/Ward</dt><dd className="font-semibold">{cne.area || '—'}</dd></div><div><dt className="text-slate-500">Date and time</dt><dd className="font-semibold">{formatCneDateTimeDisplay(cne.date, cne.toDate)}</dd></div><div><dt className="text-slate-500">Finalized Post-Test questions</dt><dd className="font-semibold">{finalizedCount}</dd></div></dl>
+              <dl className="mt-3 grid gap-2 text-slate-700 sm:grid-cols-2"><div><dt className="text-slate-500">Topic</dt><dd className="font-semibold">{cne.topic || '—'}</dd></div><div><dt className="text-slate-500">Area/Ward</dt><dd className="font-semibold">{cne.area || '—'}</dd></div><div><dt className="text-slate-500">Date and time</dt><dd className="font-semibold">{formatCneDateTimeDisplay(cne.date, cne.toDate)}</dd></div><div><dt className="text-slate-500">Finalized Post-Test questions</dt><dd className="font-semibold">{statusKnown?finalizedCount:'Not recorded'}</dd></div></dl>
             </details>
           </div>}
         </div>
 
         <footer className="grid shrink-0 grid-cols-2 gap-2 border-t border-slate-200 bg-white px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-          <button type="button" onClick={requestWorkspaceBack} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700">Close</button>
+          
           <button type="button" onClick={handleOpenPostTest} disabled={!showQR || !canManageQr || !onOpenPostTest} className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-purple-700 px-3 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"><PlayCircle className="h-4 w-4"/>Open Post-Test <ArrowRight className="h-4 w-4"/></button>
         </footer>
       </div>

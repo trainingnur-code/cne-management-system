@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack, WorkspaceActivityLoading } from '../common/WorkspacePage';
+import { WorkspacePage, WorkspaceActivityLoading } from '../common/WorkspacePage';
 import { WorkspaceActivityBoundary } from '../common/WorkspaceActivityBoundary';
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CNEActivityProgress, CNERecord, SessionUser, Employee } from '../../types';
@@ -55,6 +55,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
   const [progressError, setProgressError] = useState<string | null>(null);
   const [progressLoading, setProgressLoading] = useState(true);
   const [activeActivity, setActiveActivity] = useState<Activity | null>(null);
+  const [nestedPostTest,setNestedPostTest]=useState(false);
   const [qrPostTestToken, setQrPostTestToken] = useState<string | undefined>();
   const detailsGeneration = useRef(0);
   const progressGeneration = useRef(0);
@@ -170,15 +171,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
       aria-describedby="calendar-cne-loading-message"
     >
       <section className="cne-workspace-frame relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white px-6 py-8 text-center shadow-xl sm:px-8">
-        <button
-          type="button"
-          onClick={requestWorkspaceBack}
-          aria-label="Close CNE details"
-          title="Close"
-          className="absolute right-3 top-3 inline-flex h-10 w-10 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
+        
         {detailsError ? (
           <div role="alert" className="space-y-4 pt-8">
             <h2 id="calendar-cne-loading-title" className="text-lg font-bold text-slate-900">CNE details unavailable</h2>
@@ -246,7 +239,7 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
         onSaveSuccess={() => { setActiveActivity(null); refreshCurrentCne(false,false); }}
         onOpenPostTest={(token) => {
           if (!canOperateNow) return;
-          launchNext('postTest', token);
+          setQrPostTestToken(token);setNestedPostTest(true);
         }}
       />}
       {activeActivity === 'participants' && <CNEParticipantsModal
@@ -259,10 +252,10 @@ export const CalendarFullCneDetails: React.FC<Props> = ({ initialCne, user, onCl
         onClose={() => setActiveActivity(null)}
         onCompleted={() => { setActiveActivity(null); refreshCurrentCne(true,true,true); }}
       />}
-      {activeActivity === 'postTest' && <CNEPostTestModal
-        cneId={cneId} qrToken={qrPostTestToken} user={user}
-        onClose={() => setActiveActivity(null)} onSubmitted={refreshCurrentCne}
-      />}
     </Suspense></WorkspaceActivityBoundary>
+    {(activeActivity === 'postTest'||nestedPostTest) && <WorkspaceActivityBoundary key="calendar-posttest" title="Post-Test Evaluation" onCancel={()=>{setNestedPostTest(false);if(!nestedPostTest)setActiveActivity(null);}}><Suspense fallback={<WorkspaceActivityLoading title="Post-Test Evaluation" onCancel={()=>{setNestedPostTest(false);if(!nestedPostTest)setActiveActivity(null);}}/>}><CNEPostTestModal
+        cneId={cneId} qrToken={qrPostTestToken} user={user}
+        onClose={() => {setNestedPostTest(false);if(!nestedPostTest)setActiveActivity(null);}} onSubmitted={refreshCurrentCne}
+      /></Suspense></WorkspaceActivityBoundary>}
   </>;
 };

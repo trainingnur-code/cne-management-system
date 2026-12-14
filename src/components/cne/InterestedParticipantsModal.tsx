@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import { getIndiaTodayIsoDate } from '../../utils';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
@@ -196,15 +196,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
 
           <div className="flex items-center gap-2 shrink-0">
             
-            <button
-              type="button"
-              onClick={requestWorkspaceBack}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-              title="Close modal"
-              aria-label="Close modal"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            
           </div>
         </div>
 
@@ -404,13 +396,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
           <div className="text-[11px] text-slate-500">
             Total registrations: {rawParticipants.length} • Active: {activeCount} • Withdrawn: {withdrawnCount}
           </div>
-          <CneButton
-            type="button"
-            onClick={requestWorkspaceBack}
-            className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-          >
-            Close
-          </CneButton>
+          
         </div>
       </div>
     </div>

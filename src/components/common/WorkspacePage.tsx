@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import './workspace-page.css';
 
 // A transient, in-memory presentation stack. No IDs, records, or protected state
-// are stored in the URL, history state, localStorage or sessionStorage.
+// are stored in the URL, history state, localStorage or sessionStorage. A history marker only records that a workspace is open.
 type Section = {label:string; pageTitle:string; disabled:boolean; open:()=>void};
 type Entry = { sections: () => Section[] | undefined; url:string; id: symbol; title: () => string; busy: () => boolean; dirty: () => boolean; close: () => void; scroll: number; opener: HTMLElement | null };
 const entries: Entry[] = [];
@@ -19,6 +19,35 @@ const navigationParent = () => entries.slice().reverse().find(item => item.secti
 let lastOrigin: { owner:symbol|undefined; scroll:number; opener:HTMLElement|null } | undefined;
 const rememberOrigin = () => { lastOrigin = {owner:top()?.id,scroll:window.scrollY,opener:document.activeElement instanceof HTMLElement ? document.activeElement : null}; };
 export const hasWorkspace = () => entries.length > 0;
+const historyMarker = 'cneWorkspaceOpen';
+let historyUrl = '';
+let historyClosing = false;
+function armWorkspaceHistory() {
+  if (!window.history?.pushState) return;
+  historyUrl=window.location.href;
+  if(window.history.state?.[historyMarker])return;
+  window.history.pushState({...window.history.state,[historyMarker]:true}, '', historyUrl);
+}
+// Popstate is routed here by App before changing the main view. Re-arm the
+// same-route sentinel even when Back is blocked by a pending/dirty operation.
+export function handleWorkspaceHistoryBack(): boolean {
+  if (historyClosing) { historyClosing=false; return true; }
+  if (!entries.length || !historyUrl) {
+    if(window.history?.state?.[historyMarker]){const state={...window.history.state};delete state[historyMarker];window.history.replaceState(state,'',window.location.href);}
+    return false;
+  }
+  if (window.location.href!==historyUrl) {
+    window.history.pushState({...window.history.state,[historyMarker]:true}, '', historyUrl);
+  } else armWorkspaceHistory();
+  requestWorkspaceBack();
+  return true;
+}
+function releaseWorkspaceHistory() {
+  if (entries.length || !historyUrl) return;
+  const same=window.location.href===historyUrl && window.history?.state?.[historyMarker];
+  historyUrl='';
+  if (same) { historyClosing=true; window.history.back(); }
+}
 function allowExit(items: Entry[]): boolean {
   if (items.some(item => item.busy())) return false;
   return !items.some(item => item.dirty()) || window.confirm('Leave this screen and discard any unsaved changes?');
@@ -34,12 +63,13 @@ function openSection(title: string) {
   if (!current || !parent || current.title()===title || parent.busy()) return;
   const action=parent.sections()?.find(s=>s.pageTitle===title);
   if (title!==parent.title() && (!action || action.disabled)) return;
-  if (!allowExit(current===parent ? [parent] : [current])) return;
-  if (current!==parent) {
-    lastOrigin={owner:parent.id,scroll:current.scroll,opener:current.opener};
-    current.close();
-  }
-  if (title!==parent.title()) action?.open();
+  const parentIndex=entries.indexOf(parent);
+  const existingIndex=entries.findIndex((entry,index)=>index>=parentIndex&&entry.title()===title);
+  const remainingIndex=existingIndex>=0?existingIndex:parentIndex;
+  const leaving=entries.slice(remainingIndex+1);
+  if (!allowExit(leaving.length?leaving:[parent])) return;
+  if(leaving.length){lastOrigin={owner:entries[remainingIndex].id,scroll:leaving[0].scroll,opener:leaving[0].opener};leaving.slice().reverse().forEach(entry=>entry.close());}
+  if(existingIndex<0)action?.open();
 }
 
 export function WorkspaceHost({ children }: { children: React.ReactNode }) {
@@ -74,7 +104,7 @@ export function WorkspacePage(props: Props) {
     const item: Entry = { id: id.current, title: () => latest.current.title, sections:()=>latest.current.sections, url:window.location.href,
       busy: () => Boolean(latest.current.busy), dirty: () => Boolean(latest.current.dirty), close: () => latest.current.onBack(),
       scroll: origin?.scroll ?? window.scrollY, opener: origin?.opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null) };
-    entries.push(item); notify();
+    entries.push(item); if(entries.length===1) armWorkspaceHistory(); notify();
     return () => {
       const wasTop = top() === item;
       const index = entries.indexOf(item);
@@ -82,6 +112,7 @@ export function WorkspacePage(props: Props) {
       notify();
       const expected = top();
       if (wasTop) window.requestAnimationFrame(() => {
+        if(!entries.length) releaseWorkspaceHistory();
         if (top() !== expected || item.url !== window.location.href || host?.querySelector?.('.cne-workspace-loading')) return;
         window.scrollTo({ top: item.scroll, behavior: 'instant' });
         if (item.opener?.isConnected && item.opener.getClientRects().length) item.opener.focus({ preventScroll: true });
@@ -108,7 +139,7 @@ export function WorkspacePage(props: Props) {
     </div>}
     {active && navigation && sections && <div className="cne-workspace-nav-row"><nav aria-label="CNE activities" className="cne-workspace-tabs">
       {[{label:"Overview",pageTitle:navigation.title(),disabled:false},...sections].map(section=><button key={section.pageTitle} type="button" aria-current={props.title===section.pageTitle?"page":undefined} disabled={props.busy||navigation.busy()||section.disabled} onClick={()=>openSection(section.pageTitle)}>{section.label}</button>)}
-    </nav>{compact&&<button type="button" onClick={requestWorkspaceBack} disabled={props.busy} className="cne-workspace-back cne-workspace-back-right" aria-label={props.title===navigation.title()?"Back to previous screen":"Back to Overview"}><ArrowLeft size={16} aria-hidden="true"/> Back</button>}</div>}
+    </nav>{compact&&<button type="button" onClick={requestWorkspaceBack} disabled={props.busy} className="cne-workspace-back cne-workspace-back-right" aria-label="Back to previous screen"><ArrowLeft size={16} aria-hidden="true"/> Back</button>}</div>}
     {compact&&props.busy&&<span role="status" className="sr-only">Operation in progress</span>}
     {props.children}
   </section>, target);

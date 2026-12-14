@@ -4,7 +4,7 @@ import { AttendanceCorrectionHistory } from './AttendanceCorrectionHistory';
 import { DropdownRetry } from './DropdownRetry';
 import './attendance-responsive.css';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -361,14 +361,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                 <span className="sm:hidden">Read-only: {normalizedStatus === 'completed' ? 'Finalized' : 'Canceled'}</span>
               </span>
             )}
-            <button
-              type="button"
-              onClick={requestWorkspaceBack}
-              aria-label="Close Attendance and Completion"
-              className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 cursor-pointer transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            
           </div>
         </div>
 
@@ -772,13 +765,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
               <span className="text-xs text-slate-500">
                 Showing {filteredParticipants.length} attendee records
               </span>
-              <CneButton
-                type="button"
-                onClick={requestWorkspaceBack}
-                className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs cursor-pointer shadow-xs transition-colors"
-              >
-                Done
-              </CneButton>
+              
             </>
           )}
         </CneToolbar>

@@ -31,6 +31,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
   const [newDescription, setNewDescription] = useState('');
   const [newDate, setNewDate] = useState(getIndiaTodayIsoDate());
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [readingImage,setReadingImage]=useState(false);const imageReadGate=useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
@@ -80,24 +81,28 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if(imageReadGate.current||isSubmitting)return;
+    const input=e.currentTarget;
     const file = e.target.files?.[0];
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      error('Image size must be less than 5MB.');
+      input.value='';setPreviewImage(null);error('Image size must be less than 5MB.');
       return;
     }
 
+    imageReadGate.current=true;setReadingImage(true);setPreviewImage(null);
     const reader = new FileReader();
-    reader.onload = () => {
-      setPreviewImage(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    const finish=()=>{imageReadGate.current=false;setReadingImage(false);};
+    const fail=()=>{input.value='';setPreviewImage(null);error('Unable to read the selected image. Please select it again.');finish();};
+    reader.onload=()=>{if(typeof reader.result!=='string'){fail();return;}setPreviewImage(reader.result);finish();};
+    reader.onerror=reader.onabort=fail;
+    try{reader.readAsDataURL(file);}catch{fail();}
   };
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingRef.current || isSubmitting) return;
+    if (submittingRef.current || isSubmitting || imageReadGate.current) return;
 
     if (!previewImage || !newTitle.trim()) {
       error('Please select an image and enter a title.');
@@ -270,7 +275,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
             <button
               onClick={() => setIsUploadOpen(false)}
-              disabled={isSubmitting}
+              disabled={isSubmitting||readingImage}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 disabled:opacity-40 cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -297,12 +302,12 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
                   type="file"
                   accept="image/*"
                   required
-                  onChange={handleFileSelect}
+                  disabled={readingImage||isSubmitting} onChange={handleFileSelect}
                   className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800 cursor-pointer"
                 />
               </div>
 
-              {previewImage && (
+              {readingImage&&<p role="status" className="text-xs text-slate-500">Reading image…</p>}{previewImage && (
                 <div className="h-36 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
                     src={previewImage}
@@ -356,7 +361,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               <CneToolbar className="shrink-0 bg-white flex flex-wrap items-center justify-end gap-2 pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200">
                 <CneButton
                   type="submit"
-                  disabled={isSubmitting || !previewImage}
+                  disabled={isSubmitting || readingImage || !previewImage}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {isSubmitting ? (

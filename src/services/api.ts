@@ -740,11 +740,10 @@ export class ApiService {
           signal: controller.signal
         });
 
-        if (timeoutId) clearTimeout(timeoutId);
-        timeoutId = undefined;
-
         if (response.ok) {
           const result = await response.json();
+          if (timeoutId) clearTimeout(timeoutId);
+          timeoutId = undefined;
 
           if (result?.errorCode === 'SERVER_BUSY' && busyAttempt < maxServerBusyRetries) {
             const isPostTest = action === 'submitPostTest';
@@ -903,6 +902,8 @@ export class ApiService {
             ? 'Backend connection timed out. Please check your internet connection or Google Apps Script performance.'
             : 'Backend connection is unavailable. Please check your network and Google Apps Script configuration.'
         };
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
       }
     }
 

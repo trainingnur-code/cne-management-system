@@ -223,8 +223,10 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
   };
 
   // Download Handler (works for both CNE and Nursing Reference)
+  const downloadGate=useRef(false),removeGate=useRef(false);
   const handleDownload = async (item: UnifiedResourceItem) => {
-    if (downloadingId) return;
+    if (downloadingId||downloadGate.current) return;
+    downloadGate.current=true;
     setDownloadingId(item.id);
 
     try {
@@ -273,13 +275,14 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
     } catch (e: any) {
       error(e?.message || 'Error downloading file.');
     } finally {
-      setDownloadingId(null);
+      downloadGate.current=false;setDownloadingId(null);
     }
   };
 
   // Admin: Delete confirmation and execution
   const handleDeleteConfirm = async () => {
-    if (!isAdmin || !itemToDelete) return;
+    if (!isAdmin || !itemToDelete || removeGate.current || isDeleting) return;
+    removeGate.current=true;
     setIsDeleting(true);
 
     try {
@@ -307,7 +310,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
     } catch (e: any) {
       error(e?.message || 'Error deleting resource.');
     } finally {
-      setIsDeleting(false);
+      removeGate.current=false;setIsDeleting(false);
     }
   };
 

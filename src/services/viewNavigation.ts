@@ -27,6 +27,8 @@ export function writeViewToUrl(view: ViewMode, replace = false): void {
   const nextHash = normalized === 'dashboard' ? '' : `#/${normalized}`;
   if (window.location.hash === nextHash) return;
   const next = window.location.pathname + window.location.search + nextHash;
-  if (replace) window.history.replaceState(window.history.state, '', next);
-  else window.history.pushState(window.history.state, '', next);
+  const state = {...window.history.state};
+  delete state.cneWorkspaceOpen;
+  if (replace || window.history.state?.cneWorkspaceOpen) window.history.replaceState(state, '', next);
+  else window.history.pushState(state, '', next);
 }

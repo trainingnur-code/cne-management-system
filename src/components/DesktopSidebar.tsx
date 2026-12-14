@@ -171,7 +171,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           </span>
           {!collapsed && <div className="min-w-0 flex-1">
             <div className="cne-sidebar-profile-name truncate text-xs font-semibold" title={user.name}>{user.name}</div>
-            <div className="cne-sidebar-profile-meta truncate text-[11px]">{user.designation} · {user.role}</div><div className="cne-sidebar-profile-meta text-[10px]">Version 1.0.1</div>
+            <div className="cne-sidebar-profile-meta truncate text-[11px]">{user.designation} · {user.role}</div><div className="cne-sidebar-profile-meta text-[10px]">Version 1.0.2</div>
           </div>}
         </div>
       </div>

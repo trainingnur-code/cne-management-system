@@ -40,6 +40,7 @@ export interface CneDetailsModalProps {
   isActivityLoading: boolean;
   activityError: string | null;
   isDownloadingReport: boolean;
+  actionBusy?: boolean;
   canOperate: boolean;
   canLifecycle: boolean;
   canManagePostTest: boolean;
@@ -68,6 +69,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
   isActivityLoading,
   activityError,
   isDownloadingReport,
+  actionBusy,
   canOperate,
   canLifecycle,
   canManagePostTest,
@@ -168,7 +170,9 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
   }, [cne.cneId, user?.employeeId, user?.token, isInterestOpen]);
 
   // Handle Register Interest
+  const interestGate=useRef(false);
   const handleRegisterInterest = useCallback(async () => {
+    if(interestGate.current)return;
     if (!user) {
       showToast('Please sign in with your employee account to express interest.', 'warning');
       return;
@@ -178,7 +182,7 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
       return;
     }
 
-    setIsSubmittingInterest(true);
+    interestGate.current=true;setIsSubmittingInterest(true);
     try {
       const res = await ApiService.registerCneInterest(cne.cneId);
       if (res.success) {
@@ -190,19 +194,20 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
     } catch (err: any) {
       showToast(err?.message || 'Server error recording interest.', 'error');
     } finally {
-      setIsSubmittingInterest(false);
+      interestGate.current=false;setIsSubmittingInterest(false);
     }
   }, [cne.cneId, user, isInterestOpen, showToast]);
 
   // Handle Withdraw Interest
   const handleWithdrawInterest = useCallback(async () => {
+    if(interestGate.current)return;
     if (!user) return;
     if (!isInterestOpen) {
       showToast('Interest cannot be withdrawn after the CNE begins or concludes.', 'warning');
       return;
     }
 
-    setIsSubmittingInterest(true);
+    interestGate.current=true;setIsSubmittingInterest(true);
     try {
       const res = await ApiService.withdrawCneInterest(cne.cneId);
       if (res.success) {
@@ -214,14 +219,14 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
     } catch (err: any) {
       showToast(err?.message || 'Server error withdrawing interest.', 'error');
     } finally {
-      setIsSubmittingInterest(false);
+      interestGate.current=false;setIsSubmittingInterest(false);
     }
   }, [cne.cneId, user, isInterestOpen, showToast]);
 
   const workspaceSections = buildCneProgressState({cne,user,activityProgress,isActivityLoading,activityError,canOperate,canLifecycle,canManagePostTest,disabled,onRetryProgress,onOpenMaterial,onOpenQuestions,onOpenQR,onOpenPostTest,onOpenParticipants,onOpenFinalize}).cards.map(card => ({ label:card.label, pageTitle: ({Material:"Learning Material",Questions:"Question Management","QR Code":"QR Code Management","Post-Test":"Post-Test Evaluation",Attendance:"Attendance & Participants","Finalize CNE":"Attendance & Completion"} as Record<string,string>)[card.label], disabled:card.disabled, open:card.onClick }));
   return (
     <>
-      <WorkspacePage title={'CNE Details'} sections={workspaceSections} onBack={onClose} busy={isDownloadingReport || isSubmittingInterest} dirty={false}>
+      <WorkspacePage title={'CNE Details'} sections={workspaceSections} onBack={onClose} busy={isDownloadingReport || isSubmittingInterest || actionBusy} dirty={false}>
     <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
         <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1120px] sm:w-[94vw] max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-0 flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden animate-in fade-in zoom-in-95 duration-150">
           {/* Compact Header: CNE ID • CNE TYPE • STATUS */}
@@ -253,12 +258,6 @@ export const CneDetailsModal: React.FC<CneDetailsModalProps> = ({
             </CneToolbar>
 
             <CneToolbar className="w-full sm:w-auto overflow-visible flex flex-wrap items-center gap-2 justify-start sm:justify-end">
-              {onBackToCalendar && (
-                <CneButton type="button" onClick={onBackToCalendar}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-50">
-                  <ArrowLeft className="w-3.5 h-3.5" /> Back to Calendar
-                </CneButton>
-              )}
               {/* Organizer View: Interested Staff */}
               {canOperate && (
                 <CneButton

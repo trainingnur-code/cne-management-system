@@ -30,7 +30,7 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
   const filtered=useMemo(() => items.filter(m=>`${m.name} ${m.id}`.toLowerCase().includes(query.trim().toLowerCase())),[items,query]);
 
   const add = async (e:React.FormEvent) => {
-    e.preventDefault();if(busy.current||!newName.trim())return;
+    e.preventDefault();if(busy.current||editor||!newName.trim())return;
     busy.current=true;setSaving(true);
     try {
       const res=await ApiService.addKayakalpModule(newName.trim());
@@ -64,10 +64,10 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
       </CneToolbar>
       <form onSubmit={add} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3">
         <label htmlFor="new-kayakalp-module" className="sr-only">New Kayakalp module name</label>
-        <CneInput id="new-kayakalp-module" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs" value={newName}
+        <CneInput id="new-kayakalp-module" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs" disabled={saving} value={newName}
           onChange={e=>setNewName(e.target.value)} placeholder="New Kayakalp module name" maxLength={120}/>
-        <CneButton type="submit" disabled={saving||!newName.trim()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-purple-700 px-3 py-2 text-xs font-bold text-white hover:bg-purple-800 disabled:opacity-50">
-          <PlusCircle className="h-4 w-4"/> Add Module
+        <CneButton type="submit" disabled={saving||!!editor||!newName.trim()} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-purple-700 px-3 py-2 text-xs font-bold text-white hover:bg-purple-800 disabled:opacity-50">
+          <CneSpinner className={`h-4 w-4 ${saving&&!editor?'animate-spin':'hidden'}`}/>{(!saving||editor)&&<PlusCircle className="h-4 w-4"/>} {saving&&!editor?'Adding…':'Add Module'}
         </CneButton>
       </form>
       <CneCard className="rounded-xl border border-slate-200 bg-white p-3">
@@ -85,7 +85,7 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
               <td className="px-3 py-2 font-medium text-slate-900">{m.name}</td>
               <td className="px-3 py-2 text-slate-600">{m.displayOrder}</td>
               <td className="px-3 py-2"><span className={m.status==='ACTIVE'?'text-emerald-700':'text-slate-500'}>{m.status}</span></td>
-              <td className="px-3 py-2"><CneButton type="button" onClick={()=>beginEdit(m)} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-teal-800 hover:bg-teal-50"><Edit2 className="h-3.5 w-3.5"/> Edit</CneButton></td>
+              <td className="px-3 py-2"><CneButton type="button" disabled={saving} onClick={()=>{if(!busy.current)beginEdit(m);}} className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-teal-800 hover:bg-teal-50"><Edit2 className="h-3.5 w-3.5"/> Edit</CneButton></td>
             </tr>)}</tbody>
           </table></CneTableShell>
           {!filtered.length && <p className="p-5 text-center text-sm text-slate-500">No matching modules.</p>}
@@ -93,14 +93,14 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
       )}
       {editor && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4" role="presentation">
         <form onSubmit={save} role="dialog" aria-modal="true" aria-label="Edit Kayakalp module" className="w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
-          <div className="flex items-center justify-between"><h3 className="font-bold text-slate-900">Edit Kayakalp Module</h3><button type="button" onClick={()=>setEditor(null)} aria-label="Close"><X className="h-4 w-4"/></button></div>
-          <div className="space-y-1"><label htmlFor="edit-kayakalp-name" className="text-xs font-semibold">Name</label><CneInput id="edit-kayakalp-name" required maxLength={120} disabled={editor.id === 'KAYA_011'} value={draft.name} onChange={e=>setDraft(p=>({...p,name:e.target.value}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"/></div>
+          <div className="flex items-center justify-between"><h3 className="font-bold text-slate-900">Edit Kayakalp Module</h3><button type="button" disabled={saving} onClick={()=>{if(!busy.current)setEditor(null);}} aria-label="Close"><X className="h-4 w-4"/></button></div>
+          <div className="space-y-1"><label htmlFor="edit-kayakalp-name" className="text-xs font-semibold">Name</label><CneInput id="edit-kayakalp-name" required maxLength={120} disabled={saving || editor.id === 'KAYA_011'} value={draft.name} onChange={e=>setDraft(p=>({...p,name:e.target.value}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"/></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1"><label htmlFor="edit-kayakalp-status" className="text-xs font-semibold">Status</label><CneSelect id="edit-kayakalp-status" value={draft.status} onChange={e=>setDraft(p=>({...p,status:e.target.value as 'ACTIVE'|'INACTIVE'}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></CneSelect></div>
-            <div className="space-y-1"><label htmlFor="edit-kayakalp-order" className="text-xs font-semibold">Display order</label><CneInput id="edit-kayakalp-order" type="number" min="1" max="100000" value={draft.displayOrder} onChange={e=>setDraft(p=>({...p,displayOrder:Number(e.target.value)}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"/></div>
+            <div className="space-y-1"><label htmlFor="edit-kayakalp-status" className="text-xs font-semibold">Status</label><CneSelect id="edit-kayakalp-status" disabled={saving} value={draft.status} onChange={e=>setDraft(p=>({...p,status:e.target.value as 'ACTIVE'|'INACTIVE'}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></CneSelect></div>
+            <div className="space-y-1"><label htmlFor="edit-kayakalp-order" className="text-xs font-semibold">Display order</label><CneInput id="edit-kayakalp-order" type="number" min="1" max="100000" disabled={saving} value={draft.displayOrder} onChange={e=>setDraft(p=>({...p,displayOrder:Number(e.target.value)}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"/></div>
           </div>
           <p className="text-[11px] text-slate-500">Module ID {editor.id} stays unchanged. Previously saved CNE module names are preserved. {editor.id === 'KAYA_011' ? 'The reserved Others option cannot be renamed.' : ''}</p>
-          <div className="flex justify-end gap-2"><CneButton type="button" onClick={()=>setEditor(null)} className="rounded-lg border px-3 py-2 text-xs">Cancel</CneButton><CneButton type="submit" disabled={saving} className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"><Check className="h-4 w-4"/> Save</CneButton></div>
+          <div className="flex justify-end gap-2"><CneButton type="button" disabled={saving} onClick={()=>{if(!busy.current)setEditor(null);}} className="rounded-lg border px-3 py-2 text-xs">Cancel</CneButton><CneButton type="submit" disabled={saving} className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"><span>{saving?<CneSpinner className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>}</span> {saving?'Saving…':'Save'}</CneButton></div>
         </form>
       </div>}
     </div>

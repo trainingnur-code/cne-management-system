@@ -1,6 +1,6 @@
 import { CneCreationRecovery } from './CneCreationRecovery';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './VirtualEmployeeList';
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import { CneButton, CneInput, CneModalShell, CneSelect, CneSpinner, CneStatusBadge } from '../common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -100,6 +100,8 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   const [externalStaffList, setExternalStaffList] = useState<Array<{name:string;email:string}>>([]);
   const [externalStaffInput, setExternalStaffInput] = useState('');
   const [externalStaffEmail,setExternalStaffEmail]=useState('');
+  const formValue=JSON.stringify([cneType,topic,area,selectedWards,fromDate,fromTime,toDate,toTime,duration,modeOfTeaching,kayakalpModule,description,selectedRpEmpIds,externalRpList,externalRpInput,selectedStaffIds,externalStaffList,externalStaffInput,externalStaffEmail]);
+  const formBaseline=useRef(formValue);
 
   // Officers Roster
   const [internalOfficers, setInternalOfficers] = useState<Employee[]>(() => {
@@ -389,7 +391,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
   };
 
   return (
-    <WorkspacePage title={'Record Unscheduled CNE'} onBack={onClose} busy={isSubmitting} dirty={true}>
+    <WorkspacePage title={'Record Unscheduled CNE'} onBack={onClose} busy={isSubmitting} dirty={formValue!==formBaseline.current}>
     <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
       <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
         {/* Header */}
@@ -413,14 +415,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={requestWorkspaceBack}
-            disabled={isSubmitting}
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-40 cursor-pointer transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          
         </div>
 
         {/* Form Body */}
@@ -826,14 +821,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
             </div>
 
             <div className="flex items-center gap-3">
-              <CneButton
-                type="button"
-                onClick={requestWorkspaceBack}
-                disabled={isSubmitting}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
-              >
-                Cancel
-              </CneButton>
+              
 
 
               <CneButton

@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   BookOpen,
@@ -120,8 +120,10 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
     }
   };
 
+  const deleteResourceGate=useRef(false);
   const handleDeleteResource = async () => {
-    if (isDeleting || isSaving || !canModify) return;
+    if (deleteResourceGate.current || isDeleting || isSaving || !canModify) return;
+    deleteResourceGate.current=true;
     setIsDeleting(true);
     try {
       const res = await ApiService.deleteLearningResource(cneId);
@@ -138,7 +140,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
     } catch (e: any) {
       error(e?.message || 'Error occurred while deleting learning resource.');
     } finally {
-      setIsDeleting(false);
+      deleteResourceGate.current=false;setIsDeleting(false);
     }
   };
 
@@ -381,15 +383,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
                 <p className="mt-0.5 break-words text-xs font-medium text-slate-600 sm:text-[13px]">{cne.topic}</p>
               </div>
             </div>
-            <button
-              type="button"
-              aria-label="Close learning material"
-              onClick={requestWorkspaceBack}
-              disabled={isSaving || isDeleting}
-              className="shrink-0 rounded-xl p-2 text-slate-500 hover:bg-white/80 disabled:opacity-40"
-            >
-              <X className="h-6 w-6" />
-            </button>
+            
           </div>
         </header>
 
@@ -607,7 +601,7 @@ export const CNEReferenceModal: React.FC<CNEReferenceModalProps> = ({
         </div>
 
         <footer className="cne-workspace-actions flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 bg-white px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-5">
-          <button type="button" onClick={requestWorkspaceBack} disabled={isSaving || isDeleting} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40">Close</button>
+          
           {canModify && (
             <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
               <button

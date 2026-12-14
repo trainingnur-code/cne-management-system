@@ -1,12 +1,23 @@
-// Assemble the two authoritative Apps Script files for the generated mirror and tests.
+// Assemble the four core modules plus Reports.gs for the generated mirror and tests.
 // Markers are comments in GAS; they preserve original source order for tooling.
 const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const SECTION_NAMES = ['ward-outcomes', 'analytics-attendance', 'deleted-archive'];
 
+const CORE_FILES = Object.freeze(['Code.gs', 'CneOperations.gs', 'CneQuestions.gs', 'CneAssessments.gs']);
+const APPS_SCRIPT_FILES = Object.freeze([...CORE_FILES, 'Reports.gs']);
+
+function readCoreAppsScriptSource(root = ROOT) {
+  return CORE_FILES.map(name => {
+    const text = fs.readFileSync(path.join(root, name), 'utf8');
+    if (!text.trim() || !text.endsWith('\n')) throw new Error('Missing, empty or incomplete Apps Script module: ' + name);
+    return text;
+  }).join('');
+}
+
 function readAppsScriptSource(root = ROOT) {
-  const core = fs.readFileSync(path.join(root, 'Code.gs'), 'utf8');
+  const core = readCoreAppsScriptSource(root);
   const reports = fs.readFileSync(path.join(root, 'Reports.gs'), 'utf8');
   const sectionPattern = /^\/\/ @cne-report-section ([a-z-]+)\r?\n/gm;
   const insertPattern = /^\/\/ @cne-report-insert ([a-z-]+)\r?\n/gm;
@@ -23,4 +34,4 @@ function readAppsScriptSource(root = ROOT) {
   return core.replace(insertPattern, (_, name) => bodies.get(name));
 }
 
-module.exports = { readAppsScriptSource };
+module.exports = { CORE_FILES, APPS_SCRIPT_FILES, readCoreAppsScriptSource, readAppsScriptSource };

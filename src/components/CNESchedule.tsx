@@ -1,7 +1,7 @@
 import { CneCreationRecovery } from './cne/CneCreationRecovery';
 import { useDropdownMaster } from './cne/useDropdownMaster';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './cne/VirtualEmployeeList';
-import { WorkspacePage, WorkspaceOverlay, requestWorkspaceBack, WorkspaceActivityLoading } from './common/WorkspacePage';
+import { WorkspacePage, WorkspaceOverlay, WorkspaceActivityLoading } from './common/WorkspacePage';
 import { WorkspaceActivityBoundary } from './common/WorkspaceActivityBoundary';
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneEmptyState, CneInput, CneModalShell, CnePagination, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
@@ -1005,8 +1005,14 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     setToDateFilter('');
   };
 
+  const centralFormValue=isAddClassOpen?JSON.stringify([newTopic,newArea,newWards,scheduleFromDate,scheduleFromTime,scheduleToDate,scheduleToTime,newDuration,selectedRpEmpIds,newExternalRpList,newExternalRpInput,newMode,newKayakalpName,newDescription]):'';
+  const editFormValue=editingCne?JSON.stringify([editTopic,editArea,editWards,editCneType,editDate,editToDate,editDuration,editSelectedRpEmpIds,editExternalRpList,editExternalRpInput,editMode,editKayakalpName,editDescription,editAdminRemarks]):'';
+  const centralBaseline=useRef<string|null>(null),editBaseline=useRef<string|null>(null);
+  if(!isAddClassOpen)centralBaseline.current=null;else if(centralBaseline.current===null)centralBaseline.current=centralFormValue;
+  if(!editingCne)editBaseline.current=null;else if(editBaseline.current===null)editBaseline.current=editFormValue;
+  const cancelGate=useRef(false),deleteGate=useRef(false),reportGate=useRef(false);
   const handleCancelCne = async () => {
-    if (!cancelTargetCne || isCancellingCne) return;
+    if (!cancelTargetCne || isCancellingCne || cancelGate.current || deleteGate.current) return;
     if (!canManageLifecycle(cancelTargetCne) || isCneClosed(cancelTargetCne)) {
       error('You are not authorized to cancel this CNE.');
       return;
@@ -1016,7 +1022,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       return;
     }
 
-    setIsCancellingCne(true);
+    cancelGate.current=true;setIsCancellingCne(true);
     try {
       const targetId = cancelTargetCne.cneId || '';
       const res = await ApiService.cancelCNE(targetId, cancelReason.trim());
@@ -1031,7 +1037,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       } catch (e: any) {
       error(e?.message || 'Failed to cancel CNE.');
     } finally {
-      setIsCancellingCne(false);
+      cancelGate.current=false;setIsCancellingCne(false);
     }
   };
 
@@ -1042,7 +1048,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       error('Only administrators are authorized to delete CNEs.');
       return;
     }
-    if (!deleteTargetCne || isDeletingCne) return;
+    if (!deleteTargetCne || isDeletingCne || deleteGate.current || cancelGate.current) return;
     const targetId = deleteTargetCne.cneId || '';
     if (deleteConfirmId !== targetId) {
       error('Confirmation CNE ID does not match.');
@@ -1053,7 +1059,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       return;
     }
 
-    setIsDeletingCne(true);
+    deleteGate.current=true;setIsDeletingCne(true);
     try {
       const res = await ApiService.deleteCNE(targetId, deleteReason.trim(), deleteConfirmId);
       if (!res.success) {
@@ -1072,13 +1078,13 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       } catch (e: any) {
       error(e?.message || 'Failed to delete CNE.');
     } finally {
-      setIsDeletingCne(false);
+      deleteGate.current=false;setIsDeletingCne(false);
     }
   };
 
   const handleDownloadSessionReport = async (cne: CNERecord) => {
-    if (isDownloadingReport || !isCneCompleted(cne) || !canOperateCne(cne)) return;
-    setIsDownloadingReport(true);
+    if (reportGate.current || isDownloadingReport || !isCneCompleted(cne) || !canOperateCne(cne)) return;
+    reportGate.current=true;setIsDownloadingReport(true);
     try {
       const cneId = cne.cneId || '';
       const res = await ApiService.getCNEParticipants(cneId);
@@ -1092,7 +1098,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
     } catch (e: any) {
       error(e?.message || 'Failed to generate CNE session report.');
     } finally {
-      setIsDownloadingReport(false);
+      reportGate.current=false;setIsDownloadingReport(false);
     }
   };
 
@@ -1427,7 +1433,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
       {/* Modal: Admin Schedule Class */}
       {isAddClassOpen && (
-        <WorkspacePage title={'Schedule CNE'} onBack={() => setIsAddClassOpen(false)} busy={isSubmitting} dirty={true}>
+        <WorkspacePage title={'Schedule CNE'} onBack={() => setIsAddClassOpen(false)} busy={isSubmitting} dirty={centralBaseline.current!==centralFormValue}>
     <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
             {/* Header */}
@@ -1446,13 +1452,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 </div>
               </div>
 
-              <button
-                onClick={requestWorkspaceBack}
-                disabled={isSubmitting}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              
             </div>
 
             <form onSubmit={handleCreateCNE} className="flex flex-col flex-1 overflow-hidden">
@@ -1751,12 +1751,13 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           isActivityLoading={isActivityLoading}
           activityError={activityError}
           isDownloadingReport={isDownloadingReport}
+          actionBusy={isCancellingCne || isDeletingCne || !!cancelTargetCne || !!deleteTargetCne}
           canOperate={canOperateCne(selectedDetailCne)}
           canLifecycle={canManageLifecycle(selectedDetailCne)}
           canManagePostTest={canManageCneActions(user, selectedDetailCne)}
           canDeleteCne={canDeleteCne}
           disabled={!canManageCneActions(user, selectedDetailCne)}
-          onClose={() => setSelectedDetailCne(null)}
+          onClose={() => {setSelectedDetailCne(null);onBackToCalendar?.();}}
           onBackToCalendar={onBackToCalendar}
           onDownloadSessionReport={handleDownloadSessionReport}
           onEdit={handleOpenEditModal}
@@ -1785,7 +1786,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
       {/* Modal: Edit CNE (Wide Horizontal Layout) */}
       {editingCne && (
-        <WorkspacePage title={'Edit CNE'} onBack={() => setEditingCne(null)} busy={isEditSubmitting} dirty={true}>
+        <WorkspacePage title={'Edit CNE'} onBack={() => setEditingCne(null)} busy={isEditSubmitting} dirty={editBaseline.current!==editFormValue}>
     <div className="cne-workspace-surface fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <CneModalShell className="cne-workspace-frame cne-modal-frame bg-white rounded-2xl w-[calc(100vw-1rem)] max-w-[1160px] max-h-[calc(100dvh-1rem)] sm:w-[94vw] sm:max-h-[88dvh] flex flex-col shadow-2xl border border-slate-200 relative overflow-hidden">
             {/* Header */}
@@ -1812,13 +1813,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 </div>
               </div>
 
-              <button
-                onClick={requestWorkspaceBack}
-                disabled={isEditSubmitting}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-40 cursor-pointer transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              
             </div>
 
             <form onSubmit={handleUpdateClassSubmit} className="flex flex-col flex-1 overflow-hidden">
@@ -2175,7 +2170,6 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
           onOpenPostTest={(tok) => {
             if (!canOperateCne(activeQRCne) || isCneClosed(activeQRCne)) return;
             const targetId = activeQRCne.cneId;
-            setActiveQRCne(null);
             setActivePostTest({ cneId: targetId, qrToken: tok });
           }}
         />
@@ -2205,17 +2199,14 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
         />
       )}
 
-      {activePostTest && (
-        <CNEPostTestModal
+      </Suspense></WorkspaceActivityBoundary>
+      {activePostTest && <WorkspaceActivityBoundary key="posttest-nested" title="Post-Test Evaluation" onCancel={()=>setActivePostTest(null)}><Suspense fallback={<WorkspaceActivityLoading title="Post-Test Evaluation" onCancel={()=>setActivePostTest(null)}/>}><CNEPostTestModal
           cneId={activePostTest.cneId}
           qrToken={activePostTest.qrToken}
           user={user}
           onClose={() => setActivePostTest(null)}
           onSubmitted={() => handleChildModalUpdated(activePostTest.cneId)}
-        />
-      )}
-
-      </Suspense></WorkspaceActivityBoundary>
+        /></Suspense></WorkspaceActivityBoundary>}
       <Suspense fallback={null}>
       {cancelTargetCne && (
         <WorkspaceOverlay>
@@ -2387,6 +2378,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 id="btn-choice-central-cne"
                 onClick={() => {
                   setIsScheduleChoiceOpen(false);
+                  setNewTopic('');setNewDescription('');setScheduleFromDate('');setScheduleFromTime('09:00');setScheduleToDate('');setScheduleToTime('10:30');setNewDate('');setNewToDate('');setSelectedRpEmpIds([]);setRpSearchQuery('');setNewExternalRpList([]);setNewExternalRpInput('');setNewKayakalpName('');
                   setNewDuration('00:00:00');
                   setNewArea('');
                   setNewWards([]);

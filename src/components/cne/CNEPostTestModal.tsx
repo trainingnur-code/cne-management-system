@@ -1,4 +1,4 @@
-import { WorkspacePage, requestWorkspaceBack } from '../common/WorkspacePage';
+import { WorkspacePage } from '../common/WorkspacePage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -80,6 +80,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
   const submittingRef = useRef(false);
   const flowRequestRef = useRef(0);
+  const otpGate=useRef(false);
   const flowKeyRef = useRef('');
   const contentRef = useRef<HTMLDivElement | null>(null);
 
@@ -255,7 +256,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
   const handleRequestOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!qrToken || verificationLoading || loading || resendRemaining > 0) return;
+    if (!qrToken || otpGate.current || verificationLoading || loading || resendRemaining > 0) return;
 
     const employeeId = normalizeEmployeeId(internalEmployeeId);
     const name = externalName.trim();
@@ -276,7 +277,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
     setVerificationError('');
     setFlowError('');
-    setVerificationLoading(true);
+    otpGate.current=true;setVerificationLoading(true);
     setOtpCode('');
     resetQuestionState();
 
@@ -315,13 +316,13 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
       setVerificationError(message);
       error(message, 'Connection Error');
     } finally {
-      if (isCurrent()) setVerificationLoading(false);
+      otpGate.current=false;if (isCurrent()) setVerificationLoading(false);
     }
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!qrToken || verificationLoading || loading || !otpChallengeId) return;
+    if (!qrToken || otpGate.current || verificationLoading || loading || !otpChallengeId) return;
 
     const employeeId = normalizeEmployeeId(internalEmployeeId);
     const name = externalName.trim();
@@ -339,7 +340,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
     setVerificationError('');
     setFlowError('');
-    setVerificationLoading(true);
+    otpGate.current=true;setVerificationLoading(true);
     resetQuestionState();
 
     try {
@@ -404,7 +405,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
       setVerificationError(message);
       error(message, 'Connection Error');
     } finally {
-      if (isCurrent()) setVerificationLoading(false);
+      otpGate.current=false;if (isCurrent()) setVerificationLoading(false);
     }
   };
 
@@ -588,15 +589,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={requestWorkspaceBack}
-            disabled={isSubmitting || checkingSavedSubmission}
-            aria-label="Close Post-Test"
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 cursor-pointer disabled:opacity-40 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          
         </div>
 
         {/* Content Body */}

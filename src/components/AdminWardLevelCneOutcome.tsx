@@ -1,7 +1,7 @@
 import { responseRetrievedAt } from '../services/memoryCache';
 import { CneButton, CneCard, CneStatusBadge, CneTableShell } from './common/CneUi';
 import { CacheRefresh } from './common/CacheRefresh';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Printer,
   RotateCcw,
@@ -118,7 +118,13 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
     return `Up to ${formatCneDateDisplay(toDate)}`;
   }, [period]);
 
-  const handlePrint = () => { if (canShowData) window.print(); };
+  const printGate=useRef(false),[printBusy,setPrintBusy]=useState(false);
+  const handlePrint = () => {
+    if(!canShowData||printGate.current)return;
+    printGate.current=true;setPrintBusy(true);
+    const release=()=>{printGate.current=false;setPrintBusy(false);};
+    try{window.print();}finally{release();}
+  };
 
   if (user?.role !== 'ADMIN') {
     return <div className="max-w-7xl mx-auto px-4 py-12">
@@ -203,9 +209,9 @@ export const AdminWardLevelCneOutcome: React.FC<AdminWardLevelCneOutcomeProps> =
               title="Show all loaded historical outcome records" className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50">
               <XCircle className="h-3.5 w-3.5" /> All Dates
             </CneButton>
-            <CneButton type="button" onClick={handlePrint} disabled={!canShowData}
+            <CneButton type="button" onClick={handlePrint} disabled={!canShowData||printBusy}
               className="sm:ml-auto inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 text-xs font-bold text-white disabled:opacity-50">
-              <Printer className="w-3.5 h-3.5" /> Print
+              <Printer className="w-3.5 h-3.5" /> {printBusy?'Preparing Print…':'Print'}
             </CneButton>
           </div>
         </FilterBarShell>

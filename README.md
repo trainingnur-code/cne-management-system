@@ -1,15 +1,27 @@
-# CNE Management System — Version 1.0.1
+# CNE Management System — Version 1.0.2
 
-Version 1.0.1 is a frontend UI consistency release. Attendance tools use a More menu; AI versions open in a comparison dialog; My Progress includes learning tools; question controls are compact header icons; Feedback & Suggestions is a navigation item; Admin Content contains a Feedback tab; saved reports and data quality use existing report controls. No backend, Sheet schema, API, dependency or scoring changes.
+Version 1.0.2 improves navigation, action feedback and retry handling; Version 1.0.1 was a frontend UI consistency release. Attendance tools use a More menu; AI versions open in a comparison dialog; My Progress includes learning tools; question controls are compact header icons; Feedback & Suggestions is a navigation item; Admin Content contains a Feedback tab; saved reports and data quality use existing report controls. No Apps Script business-logic, Sheet schema, dependency or scoring changes. Maintenance split: the former Code.gs is now four physical source modules with an exactly reproducible combined body. The frontend API transport retains the same timeouts and retry policy, extending the abort timer through response-body parsing.
 
 Clinical Nursing Education and Clinical Learning portal. Version 1.0 is the first consolidated production release. Future application releases use semantic versioning (1.0.1 for fixes, 1.1.0 for compatible features). Internal protocol, prompt, cache, audit and test identifiers are not application release versions and must not be mechanically renamed.
 
 ## Architecture and authoritative source
 
 - Static React/Vite SPA on Cloudflare Pages; publish `dist/`. `public/_redirects` provides SPA routing and `public/_headers` provides existing cache-control policy. No additional Cloudflare backend is required.
-- Google Apps Script is the authoritative API: `Code.gs` and `Reports.gs` belong to the same project. Google Sheets stores application records; Google Drive stores linked files; Gemini is used for clinical MCQ generation/verification.
-- `src/backend/googleAppsScript.ts` is a generated combined source export, not a third Apps Script file. Keep the matching report section/insertion markers in the two authoritative GAS files. Run `npm run sync:gas` after any backend edit.
+- Google Apps Script is the authoritative API: `Code.gs`, `CneOperations.gs`, `CneQuestions.gs`, `CneAssessments.gs` and `Reports.gs` belong to the same project. Google Sheets stores application records; Google Drive stores linked files; Gemini is used for clinical MCQ generation/verification.
+- `src/backend/googleAppsScript.ts` is a generated combined source export, not an additional Apps Script file. Keep the report section/insertion markers in the authoritative GAS modules. Run `npm run sync:gas` after any backend edit.
 - `server.ts` is the local development server, not a replacement for Apps Script. `src/services/api.ts` handles backend transport, session and caching. Report and learning calculations use existing records and on-demand paths.
+
+## Apps Script maintenance map
+
+| Source | Main responsibilities |
+| --- | --- |
+| `Code.gs` | API entrypoints/router, shared access/session/authentication, OTP password flow, roster/cache helpers |
+| `CneOperations.gs` | Areas, roles, CNE scheduling and recovery, home/admin content, schema setup, system health |
+| `CneQuestions.gs` | CNE record/material helpers, AI generation and verification, quota, question storage and comparison, shared participant helpers |
+| `CneAssessments.gs` | External identity, QR/post-test, attendance and finalization, delete/interest, Quiz, feedback, rejected-question archive |
+| `Reports.gs` | Existing reporting, analytics and deleted archive reporting |
+
+All files share the Apps Script global scope. Functions and globals are not duplicated; do not add imports, exports or another copy of the old Code.gs. The split follows existing complete declaration boundaries, so some shared helpers remain alongside their original neighbours. `scripts/apps-script-source.cjs` is the sole assembly order for development and tests. `npm run sync:gas` regenerates the mirror after an edit. No change to the live application release number, API, cache policy, schema or deployment URL is required for this maintenance-only split. No need to run Verify Sheets again if Version 1.0 is already initialized. Keep a backup of the original complete backend for rollback; to roll back, remove the three newly added modules and restore the original monolith before redeploying.
 
 ## Configuration and dependencies
 
@@ -74,7 +86,7 @@ Use `npm run verify:suites` to list consolidated named checks, `node scripts/ver
 ## Final production deployment checklist
 
 1. Confirm the exact final installer manifest and all AI Studio lint, build and regression checks. Keep a copy of the currently deployed backend/frontend, the accepted project archive and an administrator-controlled database backup before migration. This is a manual precaution; Version 1.0 does not introduce an automated backup feature. Preserve existing Script Properties separately and linked Drive assets where needed.
-2. In the existing Apps Script project replace `Code.gs` with the final verified source; `Reports.gs` is unchanged from the original baseline, verify it remains present. Do not paste the generated combined mirror as an additional file. Deploy a new version of the existing web-app deployment (preserve the endpoint and execution/access settings).
+2. In the existing Apps Script project replace the old monolithic `Code.gs` with the new smaller `Code.gs`; create `CneOperations.gs`, `CneQuestions.gs` and `CneAssessments.gs` and paste their corresponding complete contents. Retain unchanged `Reports.gs`. Save all five together before deploying; never deploy an incomplete set or leave a duplicate copy of the old monolith. Do not paste the generated combined mirror as an additional file. Deploy a new version of the existing web-app deployment (preserve the endpoint and execution/access settings).
 3. Use the compatible Version 1.0 frontend with the same Apps Script endpoint. Before reopening ordinary use, sign in as admin and run Admin Content → Verify Sheets once. Inspect the schema report; it should create the four new tabs if absent and retain existing rows and extra columns. Do not manually delete or reorder data. Stop if schema verification reports an error. `AI_Rejected_Questions` is an existing supported tab, not one of the four new tabs.
 4. Smoke-test login/logout, Central and Ward-Level CNE creation, retrospective recovery, external OTP/identity, attendance correction history, CNE post-test, individual question cards, original comparison, Quiz scored submission/recovery, practice, learning analysis, feedback and suggestions, report presets, report retrieval/exports, Quick Check and Full Diagnostics. Use an isolated test record and test account where feasible. Test desktop and mobile. Verify cache behavior and cold/warm timings without increasing routine requests.
 5. Publish the verified frontend `dist/` on Cloudflare Pages in coordination with the backend update; if using a preview deployment for migration/testing, move to the normal production URL after acceptance. Avoid intermediate mixed-version usage. Retain previous source/deployment for rollback; if rollback is necessary, coordinate the frontend and backend. New schema tabs and records must not be deleted automatically. A source rollback is not a data rollback.

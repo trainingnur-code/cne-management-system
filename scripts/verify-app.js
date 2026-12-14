@@ -26,7 +26,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { readAppsScriptSource } from './apps-script-source.cjs';
+import { readAppsScriptSource, readCoreAppsScriptSource, CORE_FILES, APPS_SCRIPT_FILES } from './apps-script-source.cjs';
 import { readUiStyleSource } from './ui-style-source.cjs';
 import verificationSuites from './verify-suites.cjs';
 const {loadSuite} = verificationSuites;
@@ -4311,7 +4311,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "6b093069b089f54e7c97d5c2b4493ab9df2cccfb440bdd3165ea1916724658c9",
+    sha256: "4a783167a5d66b7d3564f35b95b4320ccd1f681e80ad8ff5882c9b9aad37f4ff",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -4465,8 +4465,8 @@ runTest('Code.gs synchronized with TypeScript mirror', () => {
 
   const expectedMirrorContent = \`/**
  * Google Apps Script Source Export
- * Authoritative sources: Code.gs + Reports.gs
- * This file is automatically synchronized from Code.gs + Reports.gs
+ * Authoritative sources: Code.gs + CneOperations.gs + CneQuestions.gs + CneAssessments.gs + Reports.gs
+ * This file is automatically synchronized from Code.gs + CneOperations.gs + CneQuestions.gs + CneAssessments.gs + Reports.gs
  */
 export const APPS_SCRIPT_SOURCE_CODE = \\\`\${escaped}\\\`;
 
@@ -4878,6 +4878,9 @@ runTest('Critical file existence (canonical repository paths)', () => {
     'src/components/cne/ConfirmDatePicker.tsx',
     'src/services/api.ts',
     'Code.gs',
+    'CneOperations.gs',
+    'CneQuestions.gs',
+    'CneAssessments.gs',
     'Reports.gs',
     'scripts/apps-script-source.cjs',
     'src/backend/googleAppsScript.ts'
@@ -11345,9 +11348,8 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       !recoveryApi.includes("'getPostTestSubmissionResult',")) throw Error('Protected recovery endpoint not fully wired');
   });
   focusCheck('Post-Test close controls delegate to guarded workspace navigation',()=>{
-    if((recoveryUI.match(/onClick=\{requestWorkspaceBack\}/g)||[]).length!==1||
+    if((recoveryUI.match(/onClick=\{requestWorkspaceBack\}/g)||[]).length!==0||
       recoveryUI.includes('Close Window')||
-      !recoveryUI.includes('disabled={isSubmitting || checkingSavedSubmission}')||
       !recoveryUI.includes('busy={isSubmitting || checkingSavedSubmission || verificationLoading}')) throw Error('Redundant close controls or unsafe active close');
   });
   console.log('\n>>> Post-Test automatic result recovery regression');
@@ -11599,7 +11601,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       if (!reports.includes(token)) throw Error('Report filter control missing: '+token);
     }
     const printSource=readFileSync(join(ROOT_DIR,'src/services/reportExports.ts'),'utf8');
-    if (!reports.includes('onClick={printOverview}') || !reports.includes('onClick={print}>Print') || !printSource.includes('openReportPrint') || !printSource.includes('popup!.print()') || !printSource.includes('await fallback()'))
+    if (!reports.includes('onClick={printOverview}') || !reports.includes('onClick={print} disabled={printingNow||exporting}') || !printSource.includes('openReportPrint') || !printSource.includes('popup!.print()') || !printSource.includes('await fallback()'))
       throw Error('Dedicated report print action or PDF fallback missing');
   });
   check('Reports: manual date validation and automatic analytics load still operate', () => {
@@ -12669,7 +12671,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(!section('const requestAiGeneration = async', '  const handleGenerateAi = async').includes('void searchBank('));
     }],
     ['Close and entering Question Bank remain guarded during import/generation', () => {
-      assert(modal.includes('disabled={isSaving || isGenerating || !!importingBankId || !!uploadingImageId}'));
+      assert(modal.includes('busy={isSaving || isGenerating || !!importingBankId || !!uploadingImageId || generatingRef.current || savingRef.current}') && !modal.includes('onClick={requestWorkspaceBack}'));
       assert(modal.includes('if (!canModify || !isPageReady || isGenerating || isSaving || importingBankId) return;'));
       assert(modal.includes('disabled={!canInteractWithQuestionTools || !!importingBankId}'));
 
@@ -12740,7 +12742,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     const segment=scheduleSource.slice(scheduleSource.indexOf('const handleChildModalUpdated'),scheduleSource.indexOf('const handleAddExternalRp'));
     assert(segment.includes('ApiService.getCNEScheduleById(cneId,true)'));
     assert(!segment.includes('loadData('));
-    assert(scheduleSource.includes('onClose={() => setSelectedDetailCne(null)}'));
+    assert(scheduleSource.includes('onClose={() => {setSelectedDetailCne(null);onBackToCalendar?.();}}'));
     assert(!scheduleSource.includes('invalidateCNECalendarCache(user)'));
   });
   verifySchedule('Page-level retry is shown below an error and uses the fresh authenticated API', () => {
@@ -12803,7 +12805,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     }],
     ['Session report appears only when completed and cannot run while downloading', () => {
       assert(modal.includes('{canOperate && isCompleted && (') && modal.includes('disabled={isDownloadingReport}'));
-      assert(schedule.includes('if (isDownloadingReport || !isCneCompleted(cne) || !canOperateCne(cne)) return;'));
+      assert(schedule.includes('if (reportGate.current || isDownloadingReport || !isCneCompleted(cne) || !canOperateCne(cne)) return;'));
     }],
     ['EOI lookup is skipped for started, completed or canceled CNEs', () => {
       const useEffectCode = modal.slice(modal.indexOf('// Load employee\'s current interest status on open'), modal.indexOf('// Handle Register Interest'));
@@ -14166,7 +14168,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(questionsUi.includes('Generate ${remainingAiQuestions} MCQs with AI')&&questionsUi.includes('Manual Question'));
       assert(questionsUi.includes('disabled={!canInteractWithQuestionTools || !!importingBankId}'));
       assert(questionsUi.includes('Previous AI generation requires reconciliation')&&questionsUi.includes('Finalise all complete manual drafts'));
-      assert(questionsUi.includes('max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3')&&questionsUi.includes('aria-label="Close CNE Questions"'));
+      assert(questionsUi.includes('max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3')&&!questionsUi.includes('aria-label="Close CNE Questions"'));
 
     }],
     ['Learning Resources removes only PDF preview and retains secure download', () => {
@@ -14427,7 +14429,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(!calendar.includes("setViewMode('agenda')"));
       assert(calendar.includes('setSelectedDay(dayNum)') && calendar.includes('eventsByDay[selectedDay]'));
       assert(calendar.includes('setSelectedEvent(ev)') && calendar.includes('handleViewFullDetails'));
-      assert(calendar.includes('onViewFullCneDetails(fullDetailsCne.cneId, { year, month, viewMode })'));
+      assert(calendar.includes('onViewFullCneDetails(fullDetailsCne.cneId, { year, month, viewMode, selectedDay, scrollY:calendarScroll.current })'));
     }],
     ['Clinical teal filter header is shared by all three pages without changing filter handlers', () => {
       const shell=readFileSync(join(ROOT_DIR,'src/components/common/FilterBarShell.tsx'),'utf8');
@@ -14443,7 +14445,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
     }],
     ['Mobile question popup scrolls safely and keeps actions above the safe area', () => {
       assert(questions.includes('h-[100dvh]')&&questions.includes('min-h-0'));
-      assert(questions.includes('aria-label="Close CNE Questions"'));
+      assert(!questions.includes('aria-label="Close CNE Questions"'));
       assert(questions.includes('No Questions Added Yet')&&questions.includes('max-w-[684px] grid-cols-1 gap-2 sm:grid-cols-3')&&questions.includes('mx-auto'));
       assert(questions.includes('safe-area-inset-bottom')&&questions.includes('Save &amp; Next'));
       assert(questions.includes('Question Bank')&&questions.includes('Manual Question'));
@@ -14468,7 +14470,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(!calendar.includes('calendarRecordsForSession') && !calendar.includes('CALENDAR_CACHE_TTL_MS'));
       assert(calendar.includes('return () => { requestGeneration.current += 1; };'));
       assert(!calendar.slice(calendar.indexOf('const handleViewFullDetails'),calendar.indexOf('// Month navigation')).includes('setCneRecords([])'));
-      assert(calendar.includes('onClose={() => { setFullDetailsCne(null); void loadEvents(); }}'));
+      assert(calendar.includes('onClose={() => {setFullDetailsCne(null);if(changedWhileOpen.current)void loadEvents();}}'));
       const prevMonth = calendar.slice(calendar.indexOf('const prevMonth ='),calendar.indexOf('const monthNames ='));
       assert(!prevMonth.includes('ApiService.') && !prevMonth.includes('loadEvents('));
     }],
@@ -17098,7 +17100,7 @@ function runKayakalpModuleFeatureChecks() {
         assert(body.includes('logAuditAction('),fn+' lacks audit');
       }
       assert(backend.includes("if(id.toUpperCase()==='KAYA_011' && name!=='Others')"));
-      assert(admin.includes("disabled={editor.id === 'KAYA_011'}"));
+      assert(admin.includes("disabled={saving || editor.id === 'KAYA_011'}"));
       assert(!/function handleDeleteKayakalpModule\(/.test(backend),'Master rows should be deactivated, not removed');
     }],
     ['Kayakalp: save name only, restrict Ward-Level scheduling and allow completed Admin correction', () => {
@@ -17387,8 +17389,8 @@ async function runReportSnapshotChecks(){
         return {snapshot,register,reads,afterSnapshot};
       };
       const expected=execute([readAppsScriptSource()]);
-      const core=read('Code.gs'),reports=read('Reports.gs');
-      eq(execute([core,reports]),expected);eq(execute([reports,core]),expected);
+      const modules=APPS_SCRIPT_FILES.map(read);
+      eq(execute(modules),expected);eq(execute([...modules].reverse()),expected);
     }],
     ['Report snapshot: local filtered KPIs, monthly values, grouped results and teaching credit match GAS',()=>{
       assert(local.isReportSnapshot(base));assert.equal(base.snapshotRevision.length,64);assert(local.sameReportRevision(base,register));assert(!local.sameReportRevision(base,{...register,snapshotRevision:'different'}));assert.throws(()=>local.selectReportRegister({...register,snapshotRevision:'different'},base),/Report data changed/);assert.equal(base.kpis.uniqueParticipants,3);assert.equal(base.kpis.attendanceVisits,7);assert.equal(base.kpis.resourceHours,132);assert.equal(base.kpis.postTestCount,3);assert.equal(base.kpis.scoredPostTests,2);assert.equal(base.kpis.weightedPostTestPercent,60);assert.equal(base.kpis.postTestEligibleAttendance,6);assert.equal(base.kpis.applicableCompletions,3);assert(base.sessions.every(s=>s.internalKeys.every(id=>Number.isInteger(id))));
@@ -17601,17 +17603,28 @@ async function runReportSnapshotChecks(){
 }
 await runReportSnapshotChecks();
 
-// Modular GAS source: exercise the actual two-file execution, not just the assembled mirror.
+// Modular GAS source: exercise actual separate-file execution, not just the assembled mirror.
 function runAppsScriptModularizationChecks() {
-  const core = readFileSync(join(ROOT_DIR, 'Code.gs'), 'utf8');
+  const core = readCoreAppsScriptSource(ROOT_DIR);
+  const moduleSources = APPS_SCRIPT_FILES.map(name => readFileSync(join(ROOT_DIR, name), 'utf8'));
   const reports = readFileSync(join(ROOT_DIR, 'Reports.gs'), 'utf8');
   const combined = readAppsScriptSource();
   const ts = createRequire(import.meta.url)('typescript');
   const declarations = text => ts.createSourceFile('backend.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS).statements;
   const names = text => declarations(text).filter(ts.isFunctionDeclaration).map(node => node.name?.text);
   const cases = [
+    ['GAS modularization: four core files reproduce the verified Version 1.0.2 backend exactly', () => {
+      assert.equal(CORE_FILES.length,4);
+      assert.equal(createHash('sha256').update(core).digest('hex'),'c6aa7436634210f52d8819c41d7948b04b024f3ef29538caf1c5a692aee394f5');
+      assert.equal(createHash('sha256').update(reports).digest('hex'),'519ac3816661b0bf8e04b5210da0d9473f19cd2ceefbaf99f818ad62b4911f54');
+    }],
     ['GAS modularization: reporting declarations are isolated without duplicates or missing functions', () => {
       const coreNames = names(core), reportNames = names(reports), combinedNames = names(combined);
+      for (const [i, text] of moduleSources.entries()) {
+        const sf = ts.createSourceFile(APPS_SCRIPT_FILES[i], text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+        assert.equal(sf.parseDiagnostics.length, 0, APPS_SCRIPT_FILES[i]);
+      }
+      assert.deepEqual(moduleSources.flatMap(names), [...coreNames, ...reportNames]);
       const all = [...coreNames, ...reportNames];
       assert.equal(new Set(all).size, all.length, 'Duplicate top-level Apps Script function');
       assert.deepEqual([...all].sort(), [...combinedNames].sort());
@@ -17624,7 +17637,7 @@ function runAppsScriptModularizationChecks() {
         for (const d of node.declarationList.declarations) assert(d.initializer && (ts.isNumericLiteral(d.initializer) || ts.isStringLiteral(d.initializer) || d.initializer.kind === ts.SyntaxKind.TrueKeyword || d.initializer.kind === ts.SyntaxKind.FalseKeyword || d.initializer.kind === ts.SyntaxKind.NullKeyword), 'Report global initializer must be independent of file order');
       }
     }],
-    ['GAS modularization: either actual file order preserves declarations and admin denial without Sheet access', () => {
+    ['GAS modularization: all five-file orders preserve declarations and admin denial without Sheet access', () => {
       const execute = sources => {
         let reads = 0;
         const ctx = vm.createContext({console, SpreadsheetApp:{openById(){reads++;throw Error('Unexpected Sheet read');},getActiveSpreadsheet(){reads++;throw Error('Unexpected Sheet read');}}});
@@ -17639,13 +17652,19 @@ function runAppsScriptModularizationChecks() {
         return JSON.stringify({functions,constants,results,reads});
       };
       const expected=execute([combined]);
-      assert.equal(execute([core,reports]),expected);
-      assert.equal(execute([reports,core]),expected);
+      function* permutations(items) {
+        if (!items.length) { yield []; return; }
+        for (let i=0;i<items.length;i++) for (const rest of permutations(items.filter((_, j)=>i!==j))) yield [items[i],...rest];
+      }
+      let checked=0;
+      for (const order of permutations(moduleSources)) { assert.equal(execute(order),expected); checked++; }
+      assert.equal(checked,120);
+      console.log('GAS_MODULE_ORDER '+JSON.stringify({files:5,orders:checked}));
     }],
     ['GAS modularization: generated mirror contains the exact assembled script', () => {
       const escaped=combined.replace(/\\/g,'\\\\').replace(/`/g,'\\`').replace(/\$\{/g,'\\${');
       const mirror=readFileSync(join(ROOT_DIR,'src/backend/googleAppsScript.ts'),'utf8');
-      assert(mirror.includes('Authoritative sources: Code.gs + Reports.gs'));
+      assert(mirror.includes('Authoritative sources: Code.gs + CneOperations.gs + CneQuestions.gs + CneAssessments.gs + Reports.gs'));
       assert(mirror.includes('export const APPS_SCRIPT_SOURCE_CODE = `'+escaped+'`;'));
     }]
   ];
@@ -17724,6 +17743,7 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage3-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage4-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v101-ui-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v102-navigation-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 

@@ -1,5 +1,5 @@
 import { FeedbackAdminEntry } from './learning/SuggestionEntry';
-import { WorkspacePage, requestWorkspaceBack } from './common/WorkspacePage';
+import { WorkspacePage } from './common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneTableShell, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { FileText as PageContentIcon } from 'lucide-react';
@@ -136,6 +136,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
   const [photoSubmitting, setPhotoSubmitting] = useState(false);
   const photoSubmittingRef = useRef(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [readingImage,setReadingImage]=useState(false);const imageReadGate=useRef(false);
   const [photoForm, setPhotoForm] = useState<{
     title: string;
     description: string;
@@ -238,6 +239,9 @@ export const AdminContent: React.FC<AdminContentProps> = ({
     setIsAddNewsOpen(true);
   };
 
+  const newsValue=JSON.stringify(newsForm);
+  const newsBaseline=useRef<string|null>(null);
+  if(!isAddNewsOpen)newsBaseline.current=null;else if(newsBaseline.current===null)newsBaseline.current=newsValue;
   const openEditNews = (news: NewsEventItem) => {
     setEditingNews(news);
     setNewsForm({
@@ -427,17 +431,21 @@ export const AdminContent: React.FC<AdminContentProps> = ({
   // Tab 4: Moments / Gallery Handlers
   // -------------------------------------------------------------
   const handlePhotoFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if(imageReadGate.current||photoSubmitting)return;
+    const input=e.currentTarget;
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) {
-      error('Image size must be less than 5MB.');
+      input.value='';setPreviewImage(null);error('Image size must be less than 5MB.');
       return;
     }
+    imageReadGate.current=true;setReadingImage(true);setPreviewImage(null);
     const reader = new FileReader();
-    reader.onload = () => {
-      setPreviewImage(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    const finish=()=>{imageReadGate.current=false;setReadingImage(false);};
+    const fail=()=>{input.value='';setPreviewImage(null);error('Unable to read the selected image. Please select it again.');finish();};
+    reader.onload=()=>{if(typeof reader.result!=='string'){fail();return;}setPreviewImage(reader.result);finish();};
+    reader.onerror=reader.onabort=fail;
+    try{reader.readAsDataURL(file);}catch{fail();}
   };
 
   const openUploadPhoto = () => {
@@ -464,7 +472,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
   const handleSavePhoto = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!photoForm.title.trim() || photoSubmittingRef.current || photoSubmitting) return;
+    if (!photoForm.title.trim() || photoSubmittingRef.current || photoSubmitting || imageReadGate.current) return;
 
     photoSubmittingRef.current = true;
     setPhotoSubmitting(true);
@@ -1022,17 +1030,10 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
       {/* 1. Add / Edit News Modal */}
       {isAddNewsOpen && (
-        <WorkspacePage title={editingNews ? 'Edit News & Circular' : 'Publish News & Circular'} onBack={() => setIsAddNewsOpen(false)} busy={newsSubmitting} dirty={true}>
+        <WorkspacePage title={editingNews ? 'Edit News & Circular' : 'Publish News & Circular'} onBack={() => setIsAddNewsOpen(false)} busy={newsSubmitting} dirty={newsValue!==newsBaseline.current}>
     <div className="cne-workspace-surface fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="cne-workspace-frame bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
-            <button
-              type="button"
-              onClick={requestWorkspaceBack}
-              disabled={newsSubmitting}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 disabled:opacity-40 cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            
 
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
@@ -1401,8 +1402,8 @@ export const AdminContent: React.FC<AdminContentProps> = ({
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
             <button
               type="button"
-              onClick={() => setIsUploadOpen(false)}
-              disabled={photoSubmitting}
+              onClick={() => {if(!imageReadGate.current)setIsUploadOpen(false);}}
+              disabled={photoSubmitting||readingImage}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 disabled:opacity-40 cursor-pointer"
             >
               <X className="w-5 h-5" />
@@ -1431,13 +1432,13 @@ export const AdminContent: React.FC<AdminContentProps> = ({
                     type="file"
                     accept="image/*"
                     required
-                    onChange={handlePhotoFileSelect}
+                    disabled={readingImage||photoSubmitting} onChange={handlePhotoFileSelect}
                     className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800 cursor-pointer"
                   />
                 </div>
               )}
 
-              {previewImage && (
+              {readingImage&&<p role="status" className="text-xs text-slate-500">Reading image…</p>}{previewImage && (
                 <div className="h-36 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                   <img
                     src={previewImage}
@@ -1492,7 +1493,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               <CneToolbar className="shrink-0 flex flex-wrap items-center justify-end py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-slate-200 bg-white">
                 <CneButton
                   type="submit"
-                  disabled={photoSubmitting || (!editingPhoto && !previewImage)}
+                  disabled={photoSubmitting || readingImage || (!editingPhoto && !previewImage)}
                   className="flex items-center gap-1.5 px-5 py-2 bg-slate-900 text-white rounded-lg font-bold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
                   {photoSubmitting ? (
