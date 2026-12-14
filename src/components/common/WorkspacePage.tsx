@@ -54,6 +54,7 @@ function allowExit(items: Entry[]): boolean {
 }
 export const canLeaveWorkspace = () => allowExit(entries);
 export function requestWorkspaceBack(): void {
+  if (typeof CustomEvent !== 'undefined' && !document.dispatchEvent(new CustomEvent('cne:popup-back',{cancelable:true}))) return;
   const item = top();
   if (item && allowExit([item])) item.close();
 }

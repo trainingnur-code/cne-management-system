@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton, CneCard, CneInput, CnePagination, CneSpinner, CneTableShell } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { ShieldCheck as PageRoleIcon } from 'lucide-react';
@@ -763,7 +764,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
 
       {/* Admin Require Password Reset Confirmation Modal */}
       {confirmResetOfficer && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Require password reset" onRequestClose={()=>setConfirmResetOfficer(null)} canClose={resettingId === null} className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 mx-auto flex items-center justify-center">
               <KeyRound className="w-6 h-6" />
@@ -800,7 +801,7 @@ export const AdminRoles: React.FC<AdminRolesProps> = ({ user }) => {
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import './components/common/popup-reliability.css';
+import { handlePopupHistoryBack, requestPopupBack } from './components/common/useAccessibleDialog';
 import { RenderRecoveryBoundary } from './components/common/RenderRecoveryBoundary';
 import { clearQuizDiagnostics } from './services/quizDiagnostics';
 import { WorkspaceHost, canLeaveWorkspace, hasWorkspace, requestWorkspaceBack, handleWorkspaceHistoryBack } from './components/common/WorkspacePage';
@@ -111,7 +113,7 @@ const AppContent: React.FC = () => {
   // remain in the query string and are not touched by route navigation.
   useEffect(() => {
     const handleLocationChange = (event: Event) => {
-      if (event.type === 'popstate' && handleWorkspaceHistoryBack()) return;
+      if (event.type === 'popstate' && (handlePopupHistoryBack() || handleWorkspaceHistoryBack())) return;
       const next = readViewFromUrl();
       if (hasWorkspace() && next === activeView) return;
       if (hasWorkspace() && (rootQrToken || !canLeaveWorkspace())) { writeViewToUrl(activeView, true); return; }
@@ -206,6 +208,7 @@ const AppContent: React.FC = () => {
   const handleNavigate = (view: ViewMode) => {
     const destination = view === 'home' ? 'dashboard' : view;
     if (hasWorkspace() && rootQrToken) { info('Return from the Post-Test before navigating.', 'Post-Test'); return; }
+    if (requestPopupBack()) return;
     if (hasWorkspace() && destination === activeView) { requestWorkspaceBack(); return; }
     if (hasWorkspace() && !canLeaveWorkspace()) { info('Finish the current operation or save your changes before navigating.', 'Workspace'); return; }
     if (!user?.employeeId && destination !== 'dashboard') {

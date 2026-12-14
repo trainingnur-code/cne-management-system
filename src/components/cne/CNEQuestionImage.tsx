@@ -1,3 +1,4 @@
+import {LegacyPopup} from '../common/LegacyPopup';
 import React, { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { ApiService } from '../../services/api';
@@ -60,9 +61,9 @@ export const CNEQuestionImage: React.FC<{
       <img src={src} alt="Clinical image for this MCQ" onLoad={() => {setImageRendered(true);onAvailabilityChange?.(true);}} onError={() => {setError('Clinical image could not be displayed.');setImageRendered(false);onAvailabilityChange?.(false);}} className={`${compact ? 'max-h-24 max-w-40' : 'max-h-72 max-w-full'} w-auto object-contain rounded-md`} />
       <span className="block pt-1 text-[11px] font-medium text-indigo-700">Tap to enlarge image</span>
     </button>}
-    {expanded && imageRendered && <div role="dialog" aria-modal="true" aria-label="Enlarged clinical image" className="fixed inset-0 z-[120] bg-slate-950/90 flex flex-col items-center justify-center p-4" onClick={() => setExpanded(false)}>
-      <button type="button" className="absolute right-5 top-5 text-white rounded border border-white/50 px-3 py-2" onClick={() => setExpanded(false)}>Close ✕</button>
+    {expanded && imageRendered && <LegacyPopup label="Enlarged clinical image" onRequestClose={()=>setExpanded(false)} canClose={true} className="fixed inset-0 z-[120] bg-slate-950/90 flex flex-col items-center justify-center p-4" onClick={() => setExpanded(false)}>
+      <button data-cne-popup-close type="button" className="absolute right-5 top-5 text-white rounded border border-white/50 px-3 py-2" onClick={() => setExpanded(false)}>Close ✕</button>
       <img src={src} alt={'Enlarged clinical question image'} className="max-h-[85vh] max-w-[95vw] object-contain" onClick={e => e.stopPropagation()} />
-    </div>}
+    </LegacyPopup>}
   </>;
 };

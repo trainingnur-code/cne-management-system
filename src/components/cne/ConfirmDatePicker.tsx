@@ -1,3 +1,4 @@
+import { useAccessibleDialog } from '../common/useAccessibleDialog';
 import { getIndiaTodayIsoDate } from '../../utils';
 import React, { useState, useEffect, useRef } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -45,7 +46,8 @@ export const ConfirmDatePicker: React.FC<ConfirmDatePickerProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [stagedDate, setStagedDate] = useState(value);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useAccessibleDialog({isOpen,onRequestClose:()=>{setStagedDate(value);setIsOpen(false);},backdrop:()=>backdropRef.current});
   const dateButtonsRef = useRef<{ [key: string]: HTMLButtonElement | null }>({});
   const [popoverStyle, setPopoverStyle] = useState<React.CSSProperties>({});
 
@@ -344,6 +346,7 @@ export const ConfirmDatePicker: React.FC<ConfirmDatePickerProps> = ({
         <>
           {/* Backdrop for outside click cancellation */}
           <div
+            ref={backdropRef}
             className="fixed inset-0 z-[60] cursor-default"
             onClick={handleCancel}
           />

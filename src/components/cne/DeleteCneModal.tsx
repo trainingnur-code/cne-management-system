@@ -1,3 +1,4 @@
+import {LegacyPopup} from '../common/LegacyPopup';
 import React from 'react';
 import { Trash2, AlertTriangle, X, Loader2, ShieldAlert } from 'lucide-react';
 import { CNERecord, SessionUser } from '../../types';
@@ -44,7 +45,7 @@ export const DeleteCneModal: React.FC<DeleteCneModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/65 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+    <LegacyPopup label="Delete CNE" onRequestClose={onClose} canClose={!isDeleting} className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/65 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
       <div className="w-full max-w-lg max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] min-h-0 flex flex-col bg-white rounded-2xl border border-red-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-4 sm:px-5 py-3 sm:py-4 shrink-0 border-b border-red-100 bg-red-50/80 flex items-center justify-between gap-3">
@@ -57,7 +58,7 @@ export const DeleteCneModal: React.FC<DeleteCneModalProps> = ({
               <p className="text-xs text-red-700 font-medium">Administrator Deletion Confirmation</p>
             </div>
           </div>
-          <button
+          <button data-cne-popup-close
             type="button"
             onClick={onClose}
             disabled={isDeleting}
@@ -175,6 +176,6 @@ export const DeleteCneModal: React.FC<DeleteCneModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </LegacyPopup>
   );
 };

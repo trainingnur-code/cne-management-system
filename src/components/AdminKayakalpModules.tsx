@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Edit2, Loader2, PlusCircle, Search, X } from 'lucide-react';
@@ -91,9 +92,9 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
           {!filtered.length && <p className="p-5 text-center text-sm text-slate-500">No matching modules.</p>}
         </CneCard>
       )}
-      {editor && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4" role="presentation">
-        <form onSubmit={save} role="dialog" aria-modal="true" aria-label="Edit Kayakalp module" className="w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
-          <div className="flex items-center justify-between"><h3 className="font-bold text-slate-900">Edit Kayakalp Module</h3><button type="button" disabled={saving} onClick={()=>{if(!busy.current)setEditor(null);}} aria-label="Close"><X className="h-4 w-4"/></button></div>
+      {editor && <LegacyPopup label="Edit Kayakalp module" onRequestClose={()=>{if(!busy.current)setEditor(null);}} canClose={!saving} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4">
+        <form onSubmit={save} className="w-full max-w-md space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+          <div className="flex items-center justify-between"><h3 className="font-bold text-slate-900">Edit Kayakalp Module</h3><button data-cne-popup-close type="button" disabled={saving} onClick={()=>{if(!busy.current)setEditor(null);}} aria-label="Close"><X className="h-4 w-4"/></button></div>
           <div className="space-y-1"><label htmlFor="edit-kayakalp-name" className="text-xs font-semibold">Name</label><CneInput id="edit-kayakalp-name" required maxLength={120} disabled={saving || editor.id === 'KAYA_011'} value={draft.name} onChange={e=>setDraft(p=>({...p,name:e.target.value}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"/></div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1"><label htmlFor="edit-kayakalp-status" className="text-xs font-semibold">Status</label><CneSelect id="edit-kayakalp-status" disabled={saving} value={draft.status} onChange={e=>setDraft(p=>({...p,status:e.target.value as 'ACTIVE'|'INACTIVE'}))} className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></CneSelect></div>
@@ -102,7 +103,7 @@ export const AdminKayakalpModules: React.FC<{user: SessionUser}> = ({user}) => {
           <p className="text-[11px] text-slate-500">Module ID {editor.id} stays unchanged. Previously saved CNE module names are preserved. {editor.id === 'KAYA_011' ? 'The reserved Others option cannot be renamed.' : ''}</p>
           <div className="flex justify-end gap-2"><CneButton type="button" disabled={saving} onClick={()=>{if(!busy.current)setEditor(null);}} className="rounded-lg border px-3 py-2 text-xs">Cancel</CneButton><CneButton type="submit" disabled={saving} className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"><span>{saving?<CneSpinner className="h-4 w-4 animate-spin"/>:<Check className="h-4 w-4"/>}</span> {saving?'Saving…':'Save'}</CneButton></div>
         </form>
-      </div>}
+      </LegacyPopup>}
     </div>
   );
 };

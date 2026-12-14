@@ -1,5 +1,6 @@
+import {LegacyPopup} from '../common/LegacyPopup';
 import { CneSection, CneToolbar } from '../common/CneUi';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ArrowRight, Images, Maximize2, X } from 'lucide-react';
 import { GalleryItem } from '../../types';
 import { parseToIsoDateString, formatCneDateDisplay } from '../../utils';
@@ -34,14 +35,7 @@ export const ClassMomentsWidget: React.FC<ClassMomentsWidgetProps> = ({
   const [selected, setSelected] = useState<GalleryItem | null>(null);
   const latest = useMemo(() => latestClassMoments(items), [items]);
 
-  useEffect(() => {
-    if (!selected) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelected(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selected]);
+
 
   return (
     <CneSection className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="cne-moments-title">
@@ -110,19 +104,15 @@ export const ClassMomentsWidget: React.FC<ClassMomentsWidgetProps> = ({
       )}
 
       {selected && (
-        <div
-          role="presentation"
+        <LegacyPopup label={`Photo: ${selected.title}`} onRequestClose={()=>setSelected(null)} canClose={true}
           className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/90 p-4"
           onClick={() => setSelected(null)}
         >
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Photo: ${selected.title}`}
             className="relative w-full max-w-4xl overflow-hidden rounded-2xl bg-slate-900 text-white shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <button
+            <button data-cne-popup-close
               type="button"
               onClick={() => setSelected(null)}
               aria-label="Close photo"
@@ -138,7 +128,7 @@ export const ClassMomentsWidget: React.FC<ClassMomentsWidgetProps> = ({
               <p className="mt-1 text-xs text-slate-300">{formatCneDateDisplay(selected.date)}{selected.description ? ` · ${selected.description}` : ''}</p>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </CneSection>
   );

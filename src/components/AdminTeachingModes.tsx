@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton, CneCard, CneInput, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from './common/CneUi';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -362,9 +363,9 @@ export const AdminTeachingModes: React.FC<AdminTeachingModesProps> = () => {
       </CneCard>
 
       {deactivatingMode && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Deactivate teaching mode" onRequestClose={()=>setDeactivatingMode(null)} canClose={!togglingName} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close"
               type="button"
               onClick={() => setDeactivatingMode(null)}
               disabled={Boolean(togglingName)}
@@ -401,13 +402,13 @@ export const AdminTeachingModes: React.FC<AdminTeachingModesProps> = () => {
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Add teaching mode" onRequestClose={()=>setIsAddOpen(false)} canClose={!isSubmitting} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close"
               type="button"
               onClick={() => setIsAddOpen(false)}
               disabled={isSubmitting}
@@ -448,7 +449,7 @@ export const AdminTeachingModes: React.FC<AdminTeachingModesProps> = () => {
               </div>
             </form>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

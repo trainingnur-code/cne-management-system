@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton } from './common/CneUi';
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
@@ -283,7 +284,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
 
       {/* 1. News / Circular Modal */}
       {selectedNews && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-none sm:backdrop-blur-xs">
+        <LegacyPopup label="News or circular" onRequestClose={()=>setSelectedNews(null)} canClose={true} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-none sm:backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-2xl border border-slate-200 space-y-3 animate-in fade-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -293,7 +294,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
                 <span className="text-xs text-slate-400 ml-2">{formatCneDateDisplay(selectedNews.date)}</span>
                 <h3 className="text-base font-bold text-slate-900 mt-1.5">{selectedNews.title}</h3>
               </div>
-              <button
+              <button data-cne-popup-close aria-label="Close"
                 type="button"
                 onClick={() => setSelectedNews(null)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
@@ -317,7 +318,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
             </div>
 
             <div className="pt-2 flex justify-end">
-              <CneButton
+              <CneButton data-cne-popup-close
                 type="button"
                 onClick={() => setSelectedNews(null)}
                 className="px-4 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
@@ -326,12 +327,12 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* 2. Quick Link Modal */}
       {selectedQuickLink && selectedQuickLink.modalContent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-none sm:backdrop-blur-xs">
+        <LegacyPopup label="Quick link details" onRequestClose={()=>setSelectedQuickLink(null)} canClose={true} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-none sm:backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-2xl border border-slate-200 space-y-3 animate-in fade-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -342,7 +343,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
                   {selectedQuickLink.modalContent.title}
                 </h3>
               </div>
-              <button
+              <button data-cne-popup-close aria-label="Close"
                 type="button"
                 onClick={() => setSelectedQuickLink(null)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
@@ -369,12 +370,12 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* 3. Class Details & Apply Modal */}
       {selectedClass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-none sm:backdrop-blur-xs">
+        <LegacyPopup label="Class details" onRequestClose={()=>setSelectedClass(null)} canClose={true} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-none sm:backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-2xl border border-slate-200 space-y-3 animate-in fade-in zoom-in-95">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -386,7 +387,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
                 </div>
                 <h3 className="text-base font-bold text-slate-900">{selectedClass.topic}</h3>
               </div>
-              <button
+              <button data-cne-popup-close aria-label="Close"
                 type="button"
                 onClick={() => setSelectedClass(null)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100"
@@ -423,7 +424,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
             </div>
 
             <div className="pt-3 flex items-center justify-end shrink-0 border-t border-slate-100">
-              <CneButton
+              <CneButton data-cne-popup-close
                 type="button"
                 onClick={() => setSelectedClass(null)}
                 className="px-5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-lg shadow-sm transition-all cursor-pointer"
@@ -432,7 +433,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

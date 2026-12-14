@@ -256,7 +256,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
             onClick={handleClose}
             disabled={loading}
             className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 rounded-lg disabled:opacity-50 cursor-pointer"
-            aria-label="Close Create or Reset Password"
+            data-cne-popup-close aria-label="Close Create or Reset Password"
           >
             <X className="w-5 h-5" />
           </button>

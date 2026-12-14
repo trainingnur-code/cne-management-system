@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneCreationRecovery } from './cne/CneCreationRecovery';
 import { useDropdownMaster } from './cne/useDropdownMaster';
 import { VirtualEmployeeList, EmployeeLabel, employeeKey } from './cne/VirtualEmployeeList';
@@ -2210,14 +2211,14 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
       <Suspense fallback={null}>
       {cancelTargetCne && (
         <WorkspaceOverlay>
-        <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/65 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+        <LegacyPopup label="Cancel CNE" onRequestClose={()=>{setCancelTargetCne(null);setCancelReason('');}} canClose={!isCancellingCne} className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/65 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
           <div className="w-full max-w-xl max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] min-h-0 flex flex-col bg-white rounded-2xl border border-rose-200 shadow-2xl overflow-hidden">
             <div className="px-4 sm:px-5 py-3 sm:py-4 shrink-0 border-b border-slate-200 bg-rose-50/70 flex items-center justify-between gap-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700">Cancel CNE</div>
                 <div className="text-sm font-bold text-slate-900 mt-0.5">{cancelTargetCne.topic}</div>
               </div>
-              <button
+              <button data-cne-popup-close aria-label="Close"
                 type="button"
                 onClick={() => { setCancelTargetCne(null); setCancelReason(''); }}
                 disabled={isCancellingCne}
@@ -2261,7 +2262,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                 </CneButton>
               </CneToolbar>
           </div>
-        </div>
+        </LegacyPopup>
         </WorkspaceOverlay>
       )}
 
@@ -2326,7 +2327,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
 
       {/* Schedule CNE Choice Modal (Admin Only) */}
       {isAdmin && isScheduleChoiceOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150">
+        <LegacyPopup label="Schedule CNE choice" onRequestClose={()=>setIsScheduleChoiceOpen(false)} canClose={true} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 sm:p-6 overflow-hidden">
             <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -2338,7 +2339,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                   <p className="text-xs text-slate-500">Select CNE program classification</p>
                 </div>
               </div>
-              <button
+              <button data-cne-popup-close aria-label="Close"
                 type="button"
                 onClick={() => setIsScheduleChoiceOpen(false)}
                 className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
@@ -2426,7 +2427,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

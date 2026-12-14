@@ -1,3 +1,4 @@
+import {LegacyPopup} from '../common/LegacyPopup';
 import { responseRetrievedAt } from '../../services/memoryCache';
 import { CneButton, CneCard, CneInput, CneSpinner, CneStatusBadge, CneTableShell, CneToolbar } from '../common/CneUi';
 import { CacheRefresh } from '../common/CacheRefresh';
@@ -647,7 +648,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
 
       {/* Delete Confirmation Modal */}
       {itemToDelete && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/80 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Delete learning resource" onRequestClose={()=>setItemToDelete(null)} canClose={!isDeleting} className="fixed inset-0 z-[80] bg-slate-900/80 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center gap-3 text-rose-600">
               <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center shrink-0">
@@ -705,7 +706,7 @@ export const LearningResourcesPage: React.FC<LearningResourcesPageProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

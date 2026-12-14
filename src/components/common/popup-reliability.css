@@ -1,0 +1,7 @@
+/* Keep the shared 44px target even inside older compact themes. */
+[data-cne-popup-close], [data-quiz-image-close], [data-quiz-insight-close] { min-width:44px !important; min-height:44px !important; flex-shrink:0; cursor:pointer; }
+[data-cne-popup-close]:disabled { cursor:not-allowed; }
+[data-cne-popup-close]:focus-visible { outline:2px solid #0d9488; outline-offset:2px; }
+/* A registered popup owns interaction. Keep notifications alive but behind it. */
+body[data-cne-popup-open] [data-cne-toast-layer] { z-index:20!important; pointer-events:none!important; }
+body[data-cne-popup-open] [data-cne-toast-layer] * { pointer-events:none!important; }

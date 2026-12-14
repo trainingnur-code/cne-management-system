@@ -525,7 +525,7 @@ export const MyCNERecords: React.FC<MyCNERecordsProps> = ({ user }) => {
           <div ref={detailsDialogRef} role="dialog" aria-modal="true" aria-labelledby="my-cne-record-details-title" tabIndex={-1} className="bg-white rounded-2xl max-w-lg w-full max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:p-6 shadow-xl border border-slate-200 relative">
             <button
               onClick={() => setSelectedRecord(null)}
-              aria-label="Close CNE record details"
+              data-cne-popup-close aria-label="Close CNE record details"
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
             >
               <X className="w-5 h-5" />

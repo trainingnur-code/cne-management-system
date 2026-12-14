@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import React, { useState, useRef } from 'react';
 import {
   ShieldCheck,
@@ -93,7 +94,7 @@ export const VerifySheetsButton: React.FC<VerifySheetsButtonProps> = ({
 
       {/* Verify / Initialize CNE Sheets Modal (Admin Only) */}
       {isVerifyModalOpen && user.role === 'ADMIN' && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Verify or initialize CNE Sheets" onRequestClose={()=>{if(!verifyingRef.current){setIsVerifyModalOpen(false);setVerifyReport(null);setVerifyError(null);}}} canClose={!isVerifying} className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           {isVerifying ? (
             <div className="bg-white rounded-2xl max-w-md w-full p-8 shadow-xl border border-slate-200 text-center space-y-4">
               <div className="w-12 h-12 rounded-full bg-indigo-50 text-indigo-600 mx-auto flex items-center justify-center">
@@ -120,7 +121,7 @@ export const VerifySheetsButton: React.FC<VerifySheetsButtonProps> = ({
                     Required CNE tab headers were checked and any safe missing columns added. Extra tabs and headers are listed below for review; no existing records or columns were deleted.
                   </p>
                 </div>
-                <button
+                <button data-cne-popup-close aria-label="Close"
                   type="button"
                   onClick={() => {
                     setIsVerifyModalOpen(false);
@@ -185,7 +186,7 @@ export const VerifySheetsButton: React.FC<VerifySheetsButtonProps> = ({
                 <span className="text-xs text-slate-400">
                   {verifyReport.length} tab{verifyReport.length === 1 ? '' : 's'} reported
                 </span>
-                <button
+                <button data-cne-popup-close
                   type="button"
                   onClick={() => {
                     setIsVerifyModalOpen(false);
@@ -212,7 +213,7 @@ export const VerifySheetsButton: React.FC<VerifySheetsButtonProps> = ({
                 {verifyError}
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
-                <button
+                <button data-cne-popup-close
                   type="button"
                   onClick={() => {
                     setIsVerifyModalOpen(false);
@@ -269,7 +270,7 @@ export const VerifySheetsButton: React.FC<VerifySheetsButtonProps> = ({
               </div>
             </div>
           )}
-        </div>
+        </LegacyPopup>
       )}
     </>
   );

@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton, CneEmptyState, CneInput, CneSpinner, CneToolbar } from './common/CneUi';
 import { PageHeader } from './common/PageHeader';
 import { Images as PageImagesIcon } from 'lucide-react';
@@ -230,7 +231,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
 
       {/* Lightbox Modal */}
       {activeLightbox && (
-        <div
+        <LegacyPopup label="Photo preview" onRequestClose={()=>setActiveLightbox(null)} canClose={true}
           className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setActiveLightbox(null)}
         >
@@ -238,7 +239,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
             className="bg-slate-900 text-white rounded-2xl max-w-3xl w-full overflow-hidden border border-slate-800 relative shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
+            <button data-cne-popup-close aria-label="Close" type="button"
               onClick={() => setActiveLightbox(null)}
               className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg z-10 bg-slate-900/60"
             >
@@ -266,14 +267,14 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               )}
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* Admin Upload Modal */}
       {isUploadOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Upload photo" onRequestClose={()=>setIsUploadOpen(false)} canClose={!isSubmitting&&!readingImage} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close" type="button"
               onClick={() => setIsUploadOpen(false)}
               disabled={isSubmitting||readingImage}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 disabled:opacity-40 cursor-pointer"
@@ -376,12 +377,12 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               </CneToolbar>
             </form>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* Delete Confirmation Modal */}
       {deletingPhotoId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Delete photo" onRequestClose={()=>setDeletingPhotoId(null)} canClose={!isDeleting} className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 mx-auto flex items-center justify-center">
               <AlertCircle className="w-6 h-6" />
@@ -418,7 +419,7 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

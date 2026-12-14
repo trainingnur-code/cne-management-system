@@ -1,3 +1,4 @@
+import {LegacyPopup} from '../common/LegacyPopup';
 import { WorkspacePage } from '../common/WorkspacePage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -252,14 +253,14 @@ export const CNEQRModal: React.FC<CNEQRModalProps> = ({
         </footer>
       </div>
 
-      {presentationOpen && showQR && <div role="dialog" aria-modal="true" aria-label="Post-Test QR presentation" className="fixed inset-0 z-[80] flex flex-col items-center justify-center overflow-y-auto bg-white p-4 text-center sm:p-8">
-        <button type="button" onClick={() => setPresentationOpen(false)} aria-label="Exit full-screen QR presentation" className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm"><X className="h-6 w-6"/></button>
+      {presentationOpen && showQR && <LegacyPopup label="Post-Test QR presentation" onRequestClose={()=>setPresentationOpen(false)} canClose={true} className="fixed inset-0 z-[80] flex flex-col items-center justify-center overflow-y-auto bg-white p-4 text-center sm:p-8">
+        <button data-cne-popup-close type="button" onClick={() => setPresentationOpen(false)} aria-label="Exit full-screen QR presentation" className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm"><X className="h-6 w-6"/></button>
         <h2 className="mt-8 max-w-3xl text-lg font-extrabold text-purple-950 sm:text-3xl">{cne.topic}</h2>
         <p className="mt-1 text-sm font-semibold text-purple-800">Scan to open the CNE Post-Test</p>
         <img src={qrDataUrl} alt="Full-screen participant Post-Test QR code" className="my-4 aspect-square w-full max-w-[min(72vh,680px)] rounded-2xl border-[12px] border-white bg-white object-contain shadow-xl"/>
         <p className="max-w-3xl break-all text-xs text-slate-500 sm:text-sm">{postTestUrl}</p>
-        <button type="button" onClick={() => setPresentationOpen(false)} className="mt-4 min-h-11 rounded-lg bg-purple-700 px-6 text-sm font-bold text-white">Exit Presentation</button>
-      </div>}
+        <button data-cne-popup-close type="button" onClick={() => setPresentationOpen(false)} className="mt-4 min-h-11 rounded-lg bg-purple-700 px-6 text-sm font-bold text-white">Exit Presentation</button>
+      </LegacyPopup>}
     </div>
     </WorkspacePage>
   );

@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton, CneCard, CneInput, CneSpinner, CneStatusBadge, CneTableShell } from './common/CneUi';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -379,9 +380,9 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
 
       {/* Deactivation Confirmation Modal */}
       {deactivatingArea && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Deactivate area" onRequestClose={()=>setDeactivatingArea(null)} canClose={!togglingId} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close"
               type="button"
               onClick={() => setDeactivatingArea(null)}
               disabled={Boolean(togglingId)}
@@ -425,14 +426,14 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* Add Modal */}
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Add area" onRequestClose={()=>setIsAddOpen(false)} canClose={!isSubmitting} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close" type="button"
               onClick={() => setIsAddOpen(false)}
               disabled={isSubmitting}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1 disabled:opacity-40 cursor-pointer"
@@ -483,7 +484,7 @@ export const AdminAreas: React.FC<AdminAreasProps> = () => {
               </div>
             </form>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

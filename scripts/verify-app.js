@@ -4311,7 +4311,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-system-integration.js",
     mode: "module",
     expectedChecks: 27,
-    sha256: "4a783167a5d66b7d3564f35b95b4320ccd1f681e80ad8ff5882c9b9aad37f4ff",
+    sha256: "e52bca7149bc98681f15a8e83040812ae4571ca3c16a481140dfa01fad685e39",
     source: `/**
  * Permanent System Integration Verification Suite
  * scripts/verify-system-integration.js
@@ -5795,7 +5795,10 @@ runTest('Homepage previews real published class photos with public image lightbo
   assert.ok(home.includes("onNavigate('gallery')") && home.includes('user?.employeeId'));
   assert.ok(moments.includes('latestClassMoments(') && moments.includes('parseToIsoDateString('));
   assert.ok(moments.includes('item.isActive !== false') && moments.includes('item.imageUrl'));
-  assert.ok(moments.includes('aria-modal="true"') && moments.includes("event.key === 'Escape'"));
+  assert.ok(moments.includes('<LegacyPopup') && moments.includes('onRequestClose={()=>setSelected(null)}'));
+  const popup = fs.readFileSync('src/components/common/LegacyPopup.tsx', 'utf8');
+  const dialog = fs.readFileSync('src/components/common/useAccessibleDialog.ts', 'utf8');
+  assert.ok(popup.includes('aria-modal="true"') && dialog.includes("event.key === 'Escape'"));
   assert.ok(sidebar.includes("id: 'gallery'") && sidebar.includes("label: 'Class Photos'"));
   assert.ok(gallery.includes('ApiService.getGallery()') && gallery.includes('Upload Activity Photo'));
 });
@@ -11675,6 +11678,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       let calendarReturnState = null;
       const notices = [];
       const hasWorkspace=()=>false, canLeaveWorkspace=()=>true, requestWorkspaceBack=()=>{};
+      const requestPopupBack=()=>false; // These scenarios contain no mounted popup.
       const rootQrToken=null;
       const clearQuizDiagnostics=()=>{};
       const window = {scrollTo: () => {}};

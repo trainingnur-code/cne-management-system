@@ -1,3 +1,4 @@
+import {LegacyPopup} from './common/LegacyPopup';
 import { FeedbackAdminEntry } from './learning/SuggestionEntry';
 import { WorkspacePage } from './common/WorkspacePage';
 import { CneButton, CneCard, CneInput, CneSelect, CneSpinner, CneTableShell, CneToolbar } from './common/CneUi';
@@ -1188,7 +1189,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
 
       {/* Delete News Confirmation */}
       {deletingNewsId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Delete news" onRequestClose={()=>setDeletingNewsId(null)} canClose={!newsSubmitting} className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 mx-auto flex items-center justify-center">
               <AlertCircle className="w-6 h-6" />
@@ -1225,14 +1226,14 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* 2. Add / Edit Quick Link Modal */}
       {isAddLinkOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Add or edit quick link" onRequestClose={()=>setIsAddLinkOpen(false)} canClose={!linkSubmitting} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close"
               type="button"
               onClick={() => setIsAddLinkOpen(false)}
               disabled={linkSubmitting}
@@ -1351,12 +1352,12 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </CneToolbar>
             </form>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* Delete Quick Link Confirmation */}
       {deletingLinkId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Delete quick link" onRequestClose={()=>setDeletingLinkId(null)} canClose={!linkSubmitting} className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 mx-auto flex items-center justify-center">
               <AlertCircle className="w-6 h-6" />
@@ -1393,14 +1394,14 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* 3. Upload / Edit Photo Modal */}
       {isUploadOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Upload or edit photo" onRequestClose={()=>{if(!imageReadGate.current)setIsUploadOpen(false);}} canClose={!photoSubmitting&&!readingImage} className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[calc(100dvh-2rem)] min-h-0 flex flex-col p-3 sm:p-6 shadow-xl border border-slate-200 relative">
-            <button
+            <button data-cne-popup-close aria-label="Close"
               type="button"
               onClick={() => {if(!imageReadGate.current)setIsUploadOpen(false);}}
               disabled={photoSubmitting||readingImage}
@@ -1508,12 +1509,12 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </CneToolbar>
             </form>
           </div>
-        </div>
+        </LegacyPopup>
       )}
 
       {/* Delete Photo Confirmation */}
       {deletingPhotoId && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
+        <LegacyPopup label="Delete photo" onRequestClose={()=>setDeletingPhotoId(null)} canClose={!photoSubmitting} className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-none sm:backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 mx-auto flex items-center justify-center">
               <AlertCircle className="w-6 h-6" />
@@ -1550,7 +1551,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
               </CneButton>
             </div>
           </div>
-        </div>
+        </LegacyPopup>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import {LegacyPopup} from '../common/LegacyPopup';
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, FileText, Loader2, Upload, User, X } from 'lucide-react';
 import { CNERecord } from '../../types';
@@ -87,11 +88,11 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({ isOpen, onCl
   if (!isOpen) return null;
   const selected = classes.find(record => record.cneId === selectedCneId);
   return (
-    <div role="dialog" aria-modal="true" aria-label="Upload CNE learning material" className="fixed inset-0 z-50 bg-slate-900/80 flex items-stretch sm:items-center justify-center p-0 sm:p-5">
+    <LegacyPopup label="Upload CNE learning material" onRequestClose={onClose} canClose={!submitting} className="fixed inset-0 z-50 bg-slate-900/80 flex items-stretch sm:items-center justify-center p-0 sm:p-5">
       <div className="w-full max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-white rounded-none sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-2 bg-slate-900 text-white px-4 sm:px-6 py-4 shrink-0">
           <div className="flex items-center gap-2"><BookOpen className="w-5 h-5"/><h2 className="font-bold">Upload CNE Learning Material</h2></div>
-          <button type="button" disabled={submitting} aria-label="Close" onClick={onClose} className="rounded-lg p-1 hover:bg-slate-700"><X className="w-5 h-5"/></button>
+          <button data-cne-popup-close type="button" disabled={submitting} aria-label="Close" onClick={onClose} className="rounded-lg p-1 hover:bg-slate-700"><X className="w-5 h-5"/></button>
         </div>
         <form onSubmit={upload} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto space-y-4 px-4 sm:px-6 py-5 text-xs">
@@ -132,6 +133,6 @@ export const AddResourceModal: React.FC<AddResourceModalProps> = ({ isOpen, onCl
           </div>
         </form>
       </div>
-    </div>
+    </LegacyPopup>
   );
 };

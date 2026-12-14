@@ -29,6 +29,7 @@ export function writeViewToUrl(view: ViewMode, replace = false): void {
   const next = window.location.pathname + window.location.search + nextHash;
   const state = {...window.history.state};
   delete state.cneWorkspaceOpen;
-  if (replace || window.history.state?.cneWorkspaceOpen) window.history.replaceState(state, '', next);
+  delete state.cnePopupOpen;
+  if (replace || window.history.state?.cneWorkspaceOpen || window.history.state?.cnePopupOpen) window.history.replaceState(state, '', next);
   else window.history.pushState(state, '', next);
 }

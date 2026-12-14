@@ -98,7 +98,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             onClick={onClose}
             disabled={loading}
             className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-            aria-label="Close"
+            data-cne-popup-close aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
