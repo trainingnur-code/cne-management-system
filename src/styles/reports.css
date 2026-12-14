@@ -147,3 +147,8 @@
 @media screen and (min-width:641px) and (max-width:1100px){.cne-reports-v2 .cne-group-popup {position:relative;top:auto;left:auto;width:min(340px,100%);}}
 @media screen and (max-width:640px){.cne-reports-v2 .cne-report-toolbar .cne-report-view select {min-height:40px;}.cne-reports-v2 .cne-report-group-picker>button{min-height:40px;}}
 @media print{.cne-reports-v2 [data-layout="table"] .cne-report-data-table:not([data-matrix="true"]) {min-width:0;}}
+
+/* Stage 4: keep report multi-select actions outside its scrolling options. */
+.cne-report-select-popup.cne-report-multi-popup {display:flex;flex-direction:column;overflow:hidden;}
+.cne-report-multi-popup > :not(.overscroll-contain) {flex-shrink:0;}
+@media(max-width:640px){.cne-report-multi-popup input:not([type="checkbox"]) {font-size:16px;}}

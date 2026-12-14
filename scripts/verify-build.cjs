@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
-const RELEASE = 'ZIP58';
-const QUIZ_RELEASE = 'ZIP57B';
+const RELEASE = '1.0.1';
+const QUIZ_RELEASE = '1.0.1';
 const OLD_QUIZ = 'QuizPage-BNKr9auS.js';
 const obsolete = /(?:\.format|\[['"]format['"]\])\s*\.replace\s*\(/;
 function verifyProductionBuild(outDir) {
@@ -17,8 +17,10 @@ function verifyProductionBuild(outDir) {
     return fs.readFileSync(file);
   };
   assert(!fs.existsSync(path.join(root,'assets/CNE_ZIP55B_bun_lock.txt')), 'Remove temporary lockfile transfer TXT before deployment');
+  const attachments = path.join(root, 'assets', 'aistudio');
+  if (fs.existsSync(attachments)) assert(!fs.readdirSync(attachments).some(n => require('./exclude-installers.cjs').isInstallerFilename(n)), 'Installer attachment in production output');
   const html = read('index.html').toString();
-  assert(/<meta\s+name="cne-release"\s+content="ZIP58"\s*\/?\s*>/.test(html), 'Wrong release HTML');
+  assert(/<meta\s+name="cne-release"\s+content="1\.0\.1"\s*\/?\s*>/.test(html), 'Wrong release HTML');
   const manifest = JSON.parse(read('.vite/manifest.json').toString());
   const entry = manifest['index.html'];
   assert(entry?.isEntry, 'Missing HTML entry in Vite manifest');
@@ -48,6 +50,6 @@ function verifyProductionBuild(outDir) {
 }
 module.exports = {verifyProductionBuild};
 if (require.main === module) {
-  try { console.log('ZIP58_PRODUCTION ' + JSON.stringify(verifyProductionBuild(process.argv[2] || path.join(__dirname, '..', 'dist')))); }
-  catch (error) { console.error('ZIP58_PRODUCTION_FAILED: ' + error.message); process.exitCode = 1; }
+  try { console.log('CNE_PRODUCTION ' + JSON.stringify(verifyProductionBuild(process.argv[2] || path.join(__dirname, '..', 'dist')))); }
+  catch (error) { console.error('CNE_PRODUCTION_FAILED: ' + error.message); process.exitCode = 1; }
 }

@@ -315,7 +315,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
   useEffect(() => {
     calendarRequestHandledRef.current = null;
     setClasses([]);setRetrievedAt(null);
-    setStatusFilter('Scheduled');
+    setStatusFilter('Scheduled');setSearchTerm('');setFromDateFilter('');setToDateFilter('');setShowAdvancedFilters(false);
     setAreasList([]);
     setWardStaffCounts({});
     setWardMasterError('');
@@ -1643,7 +1643,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         ) : filteredRpOfficers.length === 0 ? (
                           <div className="p-2 text-center text-xs text-slate-400">No officers found</div>
                         ) : (
-                          <VirtualEmployeeList items={filteredRpOfficers} query={rpSearchQuery} renderRow={(officer, idx) => {
+                          <VirtualEmployeeList selectedCount={selectedRpEmpIds.length} items={filteredRpOfficers} query={rpSearchQuery} renderRow={(officer, idx) => {
                             const isSelected = selectedRpEmpIds.some(id=>employeeKey(id)===employeeKey(officer.employeeId));
                             return (
                               <label
@@ -2031,7 +2031,7 @@ export const CNESchedule: React.FC<CNEScheduleProps> = ({
                         ) : filteredEditRpOfficers.length === 0 ? (
                           <div className="p-2 text-center text-xs text-slate-400">No officers found</div>
                         ) : (
-                          <VirtualEmployeeList items={filteredEditRpOfficers} query={editRpSearchQuery} renderRow={(o, idx) => {
+                          <VirtualEmployeeList selectedCount={editSelectedRpEmpIds.length} items={filteredEditRpOfficers} query={editRpSearchQuery} renderRow={(o, idx) => {
                             const isSelected = editSelectedRpEmpIds.some(id => id.toUpperCase() === String(o.employeeId || '').trim().toUpperCase());
                             return (
                               <label

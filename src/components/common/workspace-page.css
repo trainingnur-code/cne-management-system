@@ -57,3 +57,9 @@
 .cne-workspace-host:has(>.cne-workspace-loading)>.cne-workspace-page,.cne-workspace-base:has(+.cne-workspace-host>.cne-workspace-loading){display:none!important;}
 @media(max-width:767px){.cne-workspace-back-right{min-height:44px;padding:.3rem .55rem;}}
 @media print{.cne-workspace-nav-row{display:none!important;}}
+
+/* Keep Back on the right for ordinary as well as compact workspace headers. */
+.cne-workspace-heading h1 {flex:1 1 12rem;min-width:0;}
+.cne-workspace-heading > .cne-workspace-back {order:3;margin-left:auto;}
+.cne-workspace-heading .cne-workspace-busy {order:2;}
+@media(max-width:767px){.cne-workspace-page .cne-workspace-frame .cne-workspace-actions {padding-bottom:max(.5rem,env(safe-area-inset-bottom,0px));} .cne-workspace-heading h1 {flex-basis:8rem;}}

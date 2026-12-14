@@ -633,7 +633,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                     ) : filteredRpOfficers.length === 0 ? (
                       <div className="p-3 text-center text-slate-400">No staff found</div>
                     ) : (
-                      <VirtualEmployeeList items={filteredRpOfficers} query={rpSearchQuery} renderRow={(o, idx) => {
+                      <VirtualEmployeeList selectedCount={selectedRpEmpIds.length} items={filteredRpOfficers} query={rpSearchQuery} renderRow={(o, idx) => {
                         const isSelected = selectedRpEmpIds.some(id=>employeeKey(id)===employeeKey(o.employeeId));
                         return (
                           <label
@@ -752,7 +752,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   ) : filteredStaffOfficers.length === 0 ? (
                     <div className="p-3 text-center text-slate-400">No staff found</div>
                   ) : (
-                    <VirtualEmployeeList items={filteredStaffOfficers} query={staffSearchQuery} renderRow={(o, idx) => {
+                    <VirtualEmployeeList selectedCount={selectedStaffIds.length} items={filteredStaffOfficers} query={staffSearchQuery} renderRow={(o, idx) => {
                       const isSelected = selectedStaffIds.some(id=>employeeKey(id)===employeeKey(o.employeeId));
                       return (
                         <button
@@ -776,7 +776,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     External / Visiting Attendees
                   </label>
-                  <div className="flex gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                     <CneInput
                       type="text"
                       placeholder="External attendee name..."
@@ -800,7 +800,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                           key={`unsched-ext-staff-${name.email}-${idx}`}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 text-[11px]"
                         >
-                          <span>{name.name} · {name.email}</span>
+                          <span className="min-w-0"><span className="block break-words font-semibold">{name.name}</span><span className="block break-all text-[10px] font-normal text-slate-600">{name.email}</span></span>
                           <button
                             type="button"
                             onClick={() => handleRemoveExternalStaff(idx)}
@@ -818,7 +818,8 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
           </div>
 
           {/* Footer Actions */}
-          <div className="cne-workspace-actions px-6 py-4 border-t border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/80">
+          <div className="cne-workspace-actions px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-between shrink-0 bg-slate-50/80">
+            <CneCreationRecovery retrospective={true} busy={isSubmitting} onBusy={v=>{submittingRef.current=v;setIsSubmitting(v);}} onError={error} onRecovered={id=>{success('Original CNE and attendance confirmed; no duplicate created.');onSuccess(id);onClose();}}/>
             <div className="text-xs text-slate-500 flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               <span>Will be published to CNE Schedule with status <strong>Completed</strong></span>
@@ -834,7 +835,7 @@ export const AddUnscheduledCneModal: React.FC<AddUnscheduledCneModalProps> = ({
                 Cancel
               </CneButton>
 
-              <CneCreationRecovery retrospective={true} busy={isSubmitting} onBusy={v=>{submittingRef.current=v;setIsSubmitting(v);}} onError={error} onRecovered={id=>{success('Original CNE and attendance confirmed; no duplicate created.');onSuccess(id);onClose();}}/>
+
               <CneButton
                 type="submit"
                 id="btn-submit-unscheduled-cne"

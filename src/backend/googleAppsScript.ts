@@ -8402,6 +8402,35 @@ function handleAi39Admin_(action,params,session){
   return err('INVALID_ACTION','Unknown AI administration action.');
 }
 
+// Version 1.0 Stage 4: manual, read-only integrity checks. No routine request invokes this helper.
+function cneExtendedDiagnostics4_(ss,check) {
+  var limit=25000, cache=Object.create(null);
+  function cols(sheet,names){
+    var sh=ss.getSheetByName(sheet);if(!sh)throw Error('Missing tab');
+    var n=sh.getLastRow()-1;if(n>limit)throw Error('Scan limit');
+    var meta=cache[sheet]||(cache[sheet]={map:buildHeaderMapFromRow_(cneHeaderLayout_(sh,CNE_SHEET_HEADERS[sheet]).headerRow),values:Object.create(null)});
+    names.forEach(function(name){if(!Object.prototype.hasOwnProperty.call(meta.values,name)){var idx=cneRequireMappedColumn_(meta.map,name,sheet);meta.values[name]=n>0?sh.getRange(2,idx+1,n,1).getValues().map(function(r){return r[0];}):[];}});
+    return names.length?meta.values[names[0]].map(function(_,i){return names.map(function(name){return meta.values[name][i];});}):[];
+  }
+  function text(v){return String(v==null?'':v).trim();}
+  function key(v){return text(v).toUpperCase();}
+  function set(rows){var x=Object.create(null);rows.forEach(function(r){if(key(r[0]))x[key(r[0])]=true;});return x;}
+  function parents(){var a=set(cols('CNE_Schedule',['CNE_ID'])),b=set(cols('Deleted_Archive',['CNE_ID']));return Object.assign(Object.create(null),a,b);}
+  function run(name,fn){try{var issues=fn(), ids=issues.filter(Boolean).slice(0,20);check(name,issues.length?'WARNING':'OK',issues.length+' finding(s)'+(ids.length?'; IDs / rows: '+ids.join(', '):'')+(issues.length>20?' (first 20 shown)':'')+'. Review only; no records changed.');}catch(e){check(name,'NOT_CHECKED','Missing or invalid data/header, or '+limit.toLocaleString()+'-row scan limit. No changes made.');}}
+  run('Duplicate confirmed participant identity',function(){var seen=Object.create(null),out=[];cols('CNE_Participants',['CNE_ID','Participant_ID','Employee_ID','Participant_Name','Participant_Type','Attendance_Status','Attendance_Source']).forEach(function(r){if(key(r[5])!=='ATTENDED'||['MANUAL','QR','POST_TEST','RETROSPECTIVE'].indexOf(key(r[6]))<0)return;var id=cneParticipantIdentity_(r[4],r[2],r[3]);if(!key(r[0])||!id||id==='N:')return;var k=JSON.stringify([key(r[0]),id]);if(seen[k])out.push(text(r[1])||key(r[0]));seen[k]=true;});return out;});
+  run('Orphan post-test questions',function(){var p=parents();return cols('Post_Test_Questions',['CNE_ID','Question_ID']).filter(function(r){return !p[key(r[0])];}).map(function(r){return text(r[1])||'(missing question ID)';});});
+  run('Orphan QR tokens',function(){var p=parents();return cols('QR_Tokens',['CNE_ID']).map(function(r,i){return p[key(r[0])]?null:'row '+(i+2)+' / '+(text(r[0])||'missing CNE');}).filter(Boolean);});
+  run('Missing or invalid completed post-test scores',function(){return cols('CNE_Participants',['Participant_ID','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage']).filter(function(r){if(key(r[1])!=='COMPLETED')return false;var row=[];row[11]=r[2];row[12]=r[3];row[13]=r[4];return cneValidPostTestPercentage1_(row)===null;}).map(function(r){return text(r[0])||'(missing participant ID)';});});
+  run('Completed CNE without confirmed attendance',function(){var attended=Object.create(null);cols('CNE_Participants',['CNE_ID','Attendance_Status','Attendance_Source']).forEach(function(r){if(key(r[1])==='ATTENDED'&&['MANUAL','QR','POST_TEST','RETROSPECTIVE'].indexOf(key(r[2]))>=0)attended[key(r[0])]=true;});return cols('CNE_Schedule',['CNE_ID','Status']).filter(function(r){return key(r[1])==='COMPLETED'&&!attended[key(r[0])];}).map(function(r){return text(r[0])||'(missing CNE ID)';});});
+  run('Completed CNE with active QR',function(){var completed=set(cols('CNE_Schedule',['CNE_ID','Status']).filter(function(r){return key(r[1])==='COMPLETED';}));return cols('QR_Tokens',['CNE_ID','Status']).filter(function(r){return completed[key(r[0])]&&(!key(r[1])||key(r[1])==='ACTIVE');}).map(function(r){return text(r[0]);});});
+  run('Invalid active post-test answer keys',function(){return cols('Post_Test_Questions',['Question_ID','Correct_Option','Option_A','Option_B','Option_C','Option_D','Status']).filter(function(r){if(['INACTIVE','REPLACED','INCOMPLETE'].indexOf(key(r[6]))>=0)return false;var i=['A','B','C','D'].indexOf(key(r[1]));return i<0||!text(r[i+2]);}).map(function(r){return text(r[0])||'(missing question ID)';});});
+  run('Incomplete single-CNE creation receipts',function(){return cols('CNE_Schedule',['CNE_ID','Ward_Level_Submission_ID','Ward_Level_Submission_Count']).filter(function(r){return key(r[1]).indexOf('CREATE:')===0&&text(r[2])!=='1';}).map(function(r){return text(r[0]);});});
+  run('Audit_Log action consistency',function(){var sh=ss.getSheetByName('Audit_Log');if(!sh)throw Error('Missing audit');cneHeaderLayout_(sh,CNE_SHEET_HEADERS.Audit_Log);return cols('Audit_Log',['Action','Details']).map(function(r,i){return !text(r[0])&&/^AI39\\s/.test(text(r[1]))?'row '+(i+2):null;}).filter(Boolean);});
+  run('Duplicate question feedback IDs',function(){var seen=Object.create(null),out=[];cols('Question_Feedback',['Feedback_ID']).forEach(function(r,i){var k=key(r[0]);if(!k||seen[k])out.push(k||'row '+(i+2));if(k)seen[k]=true;});return out;});
+  run('External identity conflicts (review)',function(){var names=Object.create(null),out=[];cols('CNE_Participants',['Participant_ID','Employee_ID','Participant_Name','Participant_Type','CNE_ID']).forEach(function(r){if(key(r[3])!=='EXTERNAL')return;var id=key(r[1]),name=cneExternalName1_(r[2]);if(!id||!name){out.push(text(r[0])||text(r[4]));return;}if(names[id]&&names[id]!==name)out.push(text(r[0])||text(r[4]));names[id]=name;});return out;});
+  run('Incomplete attendance correction history',function(){return cols('Attendance_Corrections',['Correction_ID','CNE_ID','Participant_ID','Action','Reason','Corrected_By','Commit_State']).filter(function(r){return !text(r[0])||!text(r[1])||!text(r[2])||['ADD','REMOVE'].indexOf(key(r[3]))<0||!text(r[4])||!text(r[5])||key(r[6])!=='COMMITTED';}).map(function(r){return text(r[0])||text(r[1])||'(missing correction ID)';});});
+}
+
 function handleGetSystemHealth_(params,session) {
   var denied=requireAdmin(session); if(denied)return denied;
   var full=!!(params&&params.full===true), checks=[];
@@ -8432,6 +8461,7 @@ function handleGetSystemHealth_(params,session) {
       check('Attendance references',duplicates||overlap||orphans||participantDup?'WARNING':'OK','Duplicate CNE IDs: '+duplicates+'; active/archive overlap: '+overlap+'; orphan participants: '+orphans+'; duplicate participant IDs: '+participantDup);
       check('Material processing','OK','Learning resource storage only.');
     }catch(e){check('Attendance integrity','NOT_CHECKED','Unavailable, invalid headers or 25,000-row scan limit reached');}
+    cneExtendedDiagnostics4_(ss,check);
   }
   try{check('Email quota','OK',String(MailApp.getRemainingDailyQuota())+' recipients remaining today (Apps Script account)');}catch(e){check('Email quota','NOT_CHECKED','Quota unavailable');}
   try{var configured=cneAi58KeysReady_(PropertiesService.getScriptProperties());check('Gemini configuration',configured?'OK':'WARNING',configured?'Distinct generation and verification keys configured; provider usage not checked':'Configure distinct GEMINI_GENERATION_API_KEY and GEMINI_VERIFICATION_API_KEY');}catch(e){check('Gemini configuration','NOT_CHECKED','Configuration unavailable');}

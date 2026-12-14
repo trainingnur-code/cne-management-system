@@ -27,6 +27,8 @@ export const ScheduleRow: React.FC<ScheduleRowProps> = React.memo(({
     <tr
       key={cls.cneId ? `${cls.cneId}-${idx}` : `cne-class-${idx}`}
       onClick={() => onSelect(cls)}
+      tabIndex={0}
+      onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onSelect(cls);}}}
       className="hover:bg-slate-50/90 cursor-pointer transition-colors group"
     >
       <td className="py-3 px-4 whitespace-nowrap">

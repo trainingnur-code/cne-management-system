@@ -20,7 +20,7 @@ export const DropdownRetry: React.FC<{
         aria-label={`Retry loading ${label}`}
         className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-amber-800 hover:bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400"
       >
-        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Retry</span>
       </button>
     </span>
   );

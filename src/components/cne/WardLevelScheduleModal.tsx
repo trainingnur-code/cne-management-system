@@ -821,7 +821,7 @@ export const WardLevelScheduleModal: React.FC<WardLevelScheduleModalProps> = ({
                           ) : filteredOfficers.length === 0 ? (
                             <div className="p-2.5 text-center text-xs text-slate-400">No officers found</div>
                           ) : (
-                            <VirtualEmployeeList items={filteredOfficers} query={rpSearchMap[row.id] || ''} renderRow={(officer, oIdx) => {
+                            <VirtualEmployeeList selectedCount={selectedRowRpIds.length} items={filteredOfficers} query={rpSearchMap[row.id] || ''} renderRow={(officer, oIdx) => {
                               const isSelected = selectedRowRpIds.some(id=>employeeKey(id)===employeeKey(officer.employeeId));
                               return (
                                 <label

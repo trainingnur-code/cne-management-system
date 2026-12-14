@@ -50,7 +50,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
   user,
   defaultTab = 'news'
 }) => {
-  const [activeTab, setActiveTab] = useState<'news' | 'desk' | 'links' | 'moments' | 'insights' | 'wards' | 'teaching' | 'kayakalp'>(defaultTab);
+  const [activeTab, setActiveTab] = useState<'news' | 'desk' | 'links' | 'moments' | 'insights' | 'wards' | 'teaching' | 'kayakalp' | 'feedback'>(defaultTab);
 
   // -------------------------------------------------------------
   // Tab 1: News & Circulars State
@@ -552,7 +552,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
         <CneToolbar className="flex flex-wrap items-center gap-3">
           {/* Verify / Initialize CNE Sheets (Admin Only) */}
           <VerifySheetsButton user={user} />
-          <FeedbackAdminEntry/>
+
 
           {/* Tab Switcher */}
           <div role="tablist" aria-label="Admin content sections"
@@ -633,6 +633,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
             className={`px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap rounded-lg transition-colors ${activeTab === 'teaching' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}>Teaching Modes</button>
           <button type="button" onClick={() => setActiveTab('kayakalp')} role="tab" aria-selected={activeTab === 'kayakalp'} aria-controls="admin-section-kayakalp"
             className={`px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap rounded-lg transition-colors ${activeTab === 'kayakalp' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600 hover:text-slate-900'}`}>Kayakalp Modules</button>
+          <button type="button" onClick={()=>setActiveTab('feedback')} role="tab" aria-selected={activeTab==='feedback'} aria-controls="admin-section-feedback" className={`px-3 py-1.5 min-h-10 shrink-0 whitespace-nowrap rounded-lg transition-colors ${activeTab==='feedback'?'bg-white text-slate-900 shadow-xs font-bold':'text-slate-600 hover:text-slate-900'}`}>Feedback</button>
         </div>
       </CneToolbar>
       </div>
@@ -640,6 +641,7 @@ export const AdminContent: React.FC<AdminContentProps> = ({
       {/* ========================================================= */}
       {/* TAB 1: News & Circulars                                    */}
       {/* ========================================================= */}
+      {activeTab === 'feedback' && <section id="admin-section-feedback" role="tabpanel"><FeedbackAdminEntry/></section>}
       {activeTab === 'insights' && <section id="admin-section-insights" role="tabpanel"><Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Loading clinical insights editor…</p>}><ClinicalInsightsAdmin /></Suspense></section>}
       {activeTab === 'wards' && <section id="admin-section-wards" role="tabpanel"><Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Loading ward editor…</p>}><AdminAreas user={user} /></Suspense></section>}
       {activeTab === 'teaching' && <section id="admin-section-teaching" role="tabpanel"><Suspense fallback={<p role="status" className="p-4 text-sm text-slate-600">Loading teaching modes editor…</p>}><AdminTeachingModes user={user} /></Suspense></section>}

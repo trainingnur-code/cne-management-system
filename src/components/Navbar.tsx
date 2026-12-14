@@ -116,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <div className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1"><dt className="text-slate-500">Employee ID</dt><dd className="break-all text-right font-semibold text-slate-800">{user.employeeId}</dd></div>
                         {user.assignedArea && <div className="flex min-w-0 flex-wrap justify-between gap-x-3 gap-y-1"><dt className="text-slate-500">Ward / Area</dt><dd className="min-w-0 break-words [overflow-wrap:anywhere] text-right font-semibold text-slate-800">{user.assignedArea}</dd></div>}
                       </dl>
-                      <SuggestionEntry page={activeView}/>
+                      <SuggestionEntry page={activeView}/><p className="mt-1 px-3 text-[10px] text-slate-500">Version 1.0.1</p>
                     </div>
                   )}
                 </div>

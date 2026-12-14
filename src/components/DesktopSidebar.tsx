@@ -164,14 +164,14 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
         </div>}
       </nav>
       <div className="cne-sidebar-divider shrink-0 border-t px-2 py-2">
-        <SuggestionEntry page={activeView} compact={collapsed}/>
+        <SuggestionEntry page={activeView} compact={collapsed} placement="sidebar"/>
         <div className={`cne-sidebar-profile mb-2 flex min-w-0 items-center rounded-xl py-2 ${collapsed ? 'justify-center px-1' : 'gap-2 px-2'}`}>
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-bold text-purple-800" aria-hidden="true">
             {(user.name || 'U').trim().slice(0, 1).toUpperCase()}
           </span>
           {!collapsed && <div className="min-w-0 flex-1">
             <div className="cne-sidebar-profile-name truncate text-xs font-semibold" title={user.name}>{user.name}</div>
-            <div className="cne-sidebar-profile-meta truncate text-[11px]">{user.designation} · {user.role}</div>
+            <div className="cne-sidebar-profile-meta truncate text-[11px]">{user.designation} · {user.role}</div><div className="cne-sidebar-profile-meta text-[10px]">Version 1.0.1</div>
           </div>}
         </div>
       </div>

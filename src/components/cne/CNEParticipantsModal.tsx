@@ -1,3 +1,4 @@
+import {DetailDialog} from '../common/DetailDialog';
 import { CneQuestionAnalysis } from './CneQuestionAnalysis';
 import { AttendanceCorrectionHistory } from './AttendanceCorrectionHistory';
 import { DropdownRetry } from './DropdownRetry';
@@ -83,6 +84,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
 
   // External Participants
+  const [attendanceTool,setAttendanceTool]=useState<''|'outcomes'|'analysis'|'history'>('');
   const [externalStaffList, setExternalStaffList] = useState<Array<{name:string;email:string}>>([]);
   const [externalStaffInput, setExternalStaffInput] = useState('');
   const [externalStaffEmail,setExternalStaffEmail]=useState('');
@@ -398,9 +400,6 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
           </div>
         </div>
 
-        {summary&&<details className="mx-3 text-xs text-slate-600 py-1 shrink-0"><summary className="cursor-pointer">Post-test outcome details</summary><p className="py-1">Valid scores: {summary.scoredPostTests??'Not recorded'} · Missing/invalid: {summary.missingScoreCount??'Not recorded'} · Pass rate among valid scores: {summary.passPercentage==null?'Not recorded':`${summary.passPercentage}%`} · Completed among confirmed attendees: {summary.attendeeCompletionPercentage==null?'Not recorded':`${summary.attendeeCompletionPercentage}%`}</p></details>}
-        {isAuthorized&&!isAddingManual&&<CneQuestionAnalysis key={`${cneId}:${historyRevision}`} cneId={cneId}/>}
-        {isAdmin&&!isAddingManual&&<AttendanceCorrectionHistory key={`${cneId}:${historyRevision}`} cneId={cneId}/>}
         {/* Action & Filter Bar */}
         <CneToolbar className="px-3 sm:px-6 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white">
           {!isAddingManual && <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[240px] max-w-md">
@@ -434,7 +433,12 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
               )}
             </CneButton>
           )}
+          {!isAddingManual&&(summary||isAuthorized||isAdmin)&&<label className="sr-only" htmlFor="attendance-more">Attendance tools</label>}
+          {!isAddingManual&&(summary||isAuthorized||isAdmin)&&<select id="attendance-more" aria-label="Attendance tools" className="min-h-9 rounded-lg border border-teal-200 bg-white px-2 text-xs font-semibold text-teal-800" value="" onChange={e=>setAttendanceTool(e.target.value as 'outcomes'|'analysis'|'history')}><option value="">More ▾</option>{summary&&<option value="outcomes">Post-test outcomes</option>}{isAuthorized&&<option value="analysis">Question-level analysis</option>}{isAdmin&&<option value="history">Correction history</option>}</select>}
         </CneToolbar>
+        {!isAddingManual&&attendanceTool==='outcomes'&&summary&&<DetailDialog title="Post-test outcomes" onClose={()=>setAttendanceTool('')}><div className="grid grid-cols-2 gap-2">{[{label:'Valid scores',value:summary.scoredPostTests??'Not recorded'},{label:'Missing / invalid scores',value:summary.missingScoreCount??'Not recorded'},{label:'Pass rate among valid scores',value:summary.passPercentage==null?'Not recorded':`${summary.passPercentage}%`},{label:'Completed among confirmed attendees',value:summary.attendeeCompletionPercentage==null?'Not recorded':`${summary.attendeeCompletionPercentage}%`}].map(x=><div key={x.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-600">{x.label}</p><strong className="text-lg text-teal-800">{x.value}</strong></div>)}</div></DetailDialog>}
+        {isAuthorized&&!isAddingManual&&<CneQuestionAnalysis key={`${cneId}:${historyRevision}`} cneId={cneId} active={attendanceTool==='analysis'} onClose={()=>setAttendanceTool('')}/>}
+        {isAdmin&&!isAddingManual&&<AttendanceCorrectionHistory key={`${cneId}:${historyRevision}`} cneId={cneId} active={attendanceTool==='history'} onClose={()=>setAttendanceTool('')}/>}
 
         {/* Form: Add Participants (Multi-Select Staff & External) */}
         {isAddingManual && canModifyAttendance && (
@@ -519,7 +523,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   ) : filteredStaffOptions.length === 0 ? (
                     <div className="p-3 text-center text-slate-400 text-xs">No matching staff found</div>
                   ) : (
-                    <VirtualEmployeeList items={filteredStaffOptions} query={staffSearchQuery} renderRow={(o) => {
+                    <VirtualEmployeeList selectedCount={selectedStaffIds.length} items={filteredStaffOptions} query={staffSearchQuery} renderRow={(o) => {
                       const isSelected = selectedStaffIds.some(id=>employeeKey(id)===employeeKey(o.employeeId));
                       const isAlreadyRecorded = existingEmpIds.has(employeeKey(o.employeeId));
                       return (
@@ -557,7 +561,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                   <span className="text-[10px] text-slate-400">No Employee ID required</span>
                 </div>
 
-                <div className="flex gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
                   <CneInput
                     type="text"
                     placeholder="e.g. Sneha Patel (Guest Trainee)..."
@@ -594,7 +598,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                           key={idx}
                           className="inline-flex items-center gap-1 text-[11px] font-medium bg-amber-50 text-amber-900 px-2 py-0.5 rounded-md border border-amber-200"
                         >
-                          <span>{staff.name} · {staff.email}</span>
+                          <span className="min-w-0"><span className="block break-words font-semibold">{staff.name}</span><span className="block break-all text-[10px] font-normal text-slate-600">{staff.email}</span></span>
                           <span className="text-[9px] text-amber-600 font-semibold">(External)</span>
                           <button
                             type="button"

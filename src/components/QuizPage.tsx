@@ -1,4 +1,4 @@
-import { LearningAnalysis, QuestionFeedback, useLearningBookmarks, ScoredQuestionFlag } from './learning/LearningTools';
+import { LearningAnalysis, BookmarkControl, QuestionFeedback, useLearningBookmarks, ScoredQuestionFlag } from './learning/LearningTools';
 import { QuizElapsedTime, elapsedQuizSeconds, formatQuizElapsed, rememberQuizStart, restoreQuizStart, forgetQuizStart } from './common/QuizElapsedTime';
 import { RenderRecoveryBoundary } from './common/RenderRecoveryBoundary';
 import { validateQuizResult, quizResultFormatLabel } from '../utils/quizResult';
@@ -737,13 +737,14 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
             <div className="mt-2 space-y-2">{(showHistory?history:home.myProgress?.recent||[]).length?(showHistory?history:home.myProgress!.recent).map(r=><button type="button" key={r.attemptId} disabled={busy} onClick={()=>void openCompletedResult(r.attemptId)} className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-left text-xs hover:bg-slate-50 disabled:opacity-50"><span className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-slate-400"/><span className="truncate">{r.completedAt?formatEventTimestampIST(r.completedAt): 'Completed test'} · {r.correct}/{r.total} correct</span></span><strong className="shrink-0 text-teal-800">{r.percentage.toFixed(1)}%</strong></button>):<p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Your completed scored quizzes will appear here.</p>}
               {showHistory&&historyMore&&<button type="button" disabled={historyBusy} aria-busy={historyBusy} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 active:bg-teal-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500 disabled:cursor-not-allowed disabled:opacity-60" onClick={()=>void fetchHistory(history.length)}>{historyBusy?<><Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin"/>Loading…</>:'Load more results'}</button>}
             </div></>}
+            {page==='home'&&<LearningAnalysis cache={learningCache} setCache={setLearningCache} bookmarks={bookmarks.ids} bookmarkTitles={bookmarks.titles} onPractice={startRevision} busy={busy||!coreReady||Boolean(home.activeAttempt)} onRemoveBookmark={bookmarks.toggle}/>}
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"><h2 className="mb-3 text-sm font-bold text-slate-900">Approved Question Bank</h2>
             {dashboardLoading || dashboardError ? <QuizCardPending label="Loading approved question summary…" error={dashboardError} onRetry={() => void refreshHome().catch(() => {})}/> : <><div className="grid grid-cols-3 gap-2">{[{value:home.total,label:'MCQs'},{value:home.units.length,label:'Units'},{value:home.imageCount,label:'Images'}].map(s=><div key={s.label} className="rounded-lg bg-slate-50 px-2 py-2.5 text-center"><p className="text-lg font-extrabold text-teal-800">{s.value}</p><p className="text-[10px] text-slate-500">{s.label}</p></div>)}</div><p className="mt-2 text-[11px] text-slate-500">Only clinically approved questions are available. Drafts are excluded.</p></>}</div>
         </aside>
       </div>
     </>}
-    {page==='home'&&<LearningAnalysis cache={learningCache} setCache={setLearningCache} bookmarks={bookmarks.ids} bookmarkTitles={bookmarks.titles} onPractice={startRevision} busy={busy||!coreReady||Boolean(home.activeAttempt)} onRemoveBookmark={bookmarks.toggle}/>}
+
     {(page==='scored-setup'||page==='practice-setup')&&home&&<div className="mx-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-sky-50 px-3 py-3 sm:px-4">
         <div className="flex items-center gap-2"><span className="rounded-lg bg-teal-700 p-2 text-white">{page==='scored-setup'?<ClipboardCheck className="h-4 w-4"/>:<BookOpenCheck className="h-4 w-4"/>}</span><div><h2 className="text-base font-extrabold text-slate-900">{page==='scored-setup'?'Scored Quiz':'Practice Quiz'} Setup</h2><p className="text-xs text-slate-600">Tap a section to change your selection.</p></div></div>
@@ -791,8 +792,9 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     {(page==='scored'||page==='practice')&&question&&<div className="space-y-3.5 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:space-y-4 sm:p-5 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span className="font-bold text-slate-800">{page==='scored'?`Question ${index+1} of ${attempt?.questionCount}`:`Question ${Math.max(1,practiceCorrect+practiceWrong+(practiceSubmitted?0:1))}`}</span>
-        <div className="flex flex-wrap items-center gap-2"><QuizFormatBadge question={question}/><span className="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800">{question.unit}</span></div>
+        <div className="ml-auto flex items-center gap-0.5"><BookmarkControl saved={bookmarks.ids.includes(question.questionId)} onToggle={()=>bookmarks.toggle(question.questionId,question.question)}/>{page==='practice'&&<QuestionFeedback key={question.questionId} question={question} source="PRACTICE" employeeId={user.employeeId}/>}{page==='scored'&&attempt&&<ScoredQuestionFlag key={question.questionId} employeeId={user.employeeId} attemptId={attempt.attemptId} questionId={question.questionId}/>}</div>
       </div>
+      <div className="flex flex-wrap items-center gap-2"><QuizFormatBadge question={question}/><span className="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800">{question.unit}</span></div>
       {page==='scored'&&attempt&&<nav aria-label="Questions in current batch" className="space-y-2">
         <div className="grid grid-cols-5 gap-2 sm:grid-cols-10">
           {scoredBatch.map((q,n)=>{
@@ -804,8 +806,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
         <p className="text-[11px] leading-4 text-slate-500">Filled: answered · Outline: unanswered · Submitted batches cannot be edited.</p>
       </nav>}
       <div className="rounded-lg bg-slate-50/70 px-3 py-3 sm:px-4"><h3 className="whitespace-pre-wrap break-words text-[15px] font-bold leading-[1.65] text-slate-900 sm:text-base">{question.question}</h3></div>
-      {page==='practice'&&<div className="flex flex-wrap gap-2"><button type="button" className="rounded-lg border px-3 py-2 text-xs" aria-pressed={bookmarks.ids.includes(question.questionId)} onClick={()=>bookmarks.toggle(question.questionId,question.question)}>{bookmarks.ids.includes(question.questionId)?'Remove bookmark':'Bookmark'}</button><QuestionFeedback key={question.questionId} question={question} source="PRACTICE" employeeId={user.employeeId}/></div>}
-      {page==='scored'&&attempt&&<ScoredQuestionFlag employeeId={user.employeeId} attemptId={attempt.attemptId} questionId={question.questionId}/>}
+
       <QuizImage question={question} attemptId={page==='scored'?attempt?.attemptId:undefined} getImage={getImage} invalidateImage={invalidateImage} onAvailabilityChange={handleImageAvailability}/>
       {!isCurrentImageReady && <p role="status" className="text-xs font-medium text-teal-800">Image question: answer options will unlock after the clinical image loads.</p>}
       <QuizResponseInput key={`${question.questionId}-${page}`} question={question} value={selected}
@@ -843,7 +844,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
     {page==='result'&&results&&<RenderRecoveryBoundary key={`${results.attemptId}:${resultRevision}`} scope="result-render" fallback={()=> <div role="alert" className="space-y-3 rounded-xl border border-amber-200 bg-white p-4">
       <h2 className="font-bold">Your Quiz has been completed</h2><p className="text-sm">Your result was confirmed by the server, but the detailed display could not be opened. Do not submit again.</p>
       <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void openCompletedResult(results.attemptId)} className="min-h-11 rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">Retry Result</button><span className="self-center text-xs text-slate-600">Use the header’s Back button to return to the dashboard.</span></div>
-    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="ZIP57B" className="space-y-5">
+    </div>}><QuizResultContent render={()=> <div data-cne-quiz-release="1.0.1" className="space-y-5">
       <div className="overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b border-teal-100 bg-gradient-to-r from-teal-50 via-white to-cyan-50 px-3 py-2.5 sm:px-4">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white"><Award className="h-6 w-6" aria-hidden="true"/></span>
@@ -903,7 +904,7 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
           .map(({r,i,wasCorrect})=>{
             const isExpanded=expandedReview===i;
             return <article key={`${r.question.questionId}-${i}`} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-              <h4>
+              <div className="flex items-center pr-2"><h4 className="min-w-0 flex-1">
                 <button type="button" aria-expanded={isExpanded} aria-controls={isExpanded?`cne-scored-review-${i}`:undefined} onClick={()=>setExpandedReview(isExpanded?null:i)} className="flex min-h-14 w-full min-w-0 items-center justify-between gap-3 px-3 py-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 sm:px-5">
                   <span className="flex min-w-0 flex-1 items-center gap-2.5">
                     <span className="shrink-0 rounded-lg bg-teal-50 px-2 py-1 text-xs font-bold text-teal-800">Q{i+1}</span>
@@ -914,9 +915,9 @@ export const QuizPage: React.FC<{user: SessionUser}> = ({user}) => {
                     <ChevronRight className={`h-4 w-4 text-slate-500 transition-transform ${isExpanded?'rotate-90':''}`} aria-hidden="true"/>
                   </span>
                 </button>
-              </h4>
+              </h4>{isExpanded&&<div className="flex shrink-0 items-center"><BookmarkControl saved={bookmarks.ids.includes(r.question.questionId)} onToggle={()=>bookmarks.toggle(r.question.questionId,r.question.question)}/><QuestionFeedback question={r.question} source="SCORED" attemptId={results.attemptId} employeeId={user.employeeId}/></div>}</div>
               {isExpanded&&<div id={`cne-scored-review-${i}`} className="space-y-3 border-t border-slate-100 px-3 pb-4 pt-3 sm:px-5 sm:pb-5">
-                <div className="flex flex-wrap gap-2"><button type="button" aria-pressed={bookmarks.ids.includes(r.question.questionId)} className="rounded-lg border px-3 py-2 text-xs" onClick={()=>bookmarks.toggle(r.question.questionId,r.question.question)}>{bookmarks.ids.includes(r.question.questionId)?'Remove bookmark':'Bookmark'}</button><QuestionFeedback question={r.question} source="SCORED" attemptId={results.attemptId} employeeId={user.employeeId}/></div>
+
                 <QuizFormatBadge question={r.question}/>
                 <QuizImage question={r.question} attemptId={results.attemptId} getImage={getImage} invalidateImage={invalidateImage}/>
                 <QuizResponseInput key={`review-${r.question.questionId}`} question={r.question} value={r.selectedOption} review/>

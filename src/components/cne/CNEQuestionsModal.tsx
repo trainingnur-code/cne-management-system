@@ -1165,26 +1165,13 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                       }`}
                     >
                       <button type="button" aria-expanded={expanded} className="flex w-full items-start gap-2 text-left text-sm font-semibold text-slate-900" onClick={()=>{if(isEditing){setEditingIndex(null);setExpandedQuestionIds(prev=>{const next=new Set(prev);next.delete(q.id);return next;});}else setExpandedQuestionIds(prev=>{const next=new Set(prev);if(next.has(q.id))next.delete(q.id);else next.add(q.id);return next;});}}>
-                        <span className="shrink-0 text-purple-800">{activeOrdinal}.</span><span className="min-w-0 flex-1 break-words">{q.question||'Untitled question — complete draft'} <span className="text-xs font-normal text-slate-600">· {q.isFinalized?'Finalised':'Draft'}</span>{needsReview&&<span className="block text-xs text-amber-800">Review suggested</span>}</span>{expanded?<ChevronUp className="h-4 w-4 shrink-0"/>:<ChevronDown className="h-4 w-4 shrink-0"/>}
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-purple-100 text-xs font-bold text-purple-800">{activeOrdinal}</span><span className="min-w-0 flex-1 break-words">{q.question||'Untitled question — complete draft'} <span className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${q.isFinalized?'bg-emerald-50 text-emerald-800':'bg-amber-100 text-amber-800'}`}>{q.isFinalized?'Finalised':'Draft'}</span>{needsReview&&<span className="block text-xs text-amber-800">Review suggested</span>}</span>{expanded?<ChevronUp className="h-4 w-4 shrink-0"/>:<ChevronDown className="h-4 w-4 shrink-0"/>}
                       </button>
                       {expanded&&<>
                       <div className="mt-2 mb-2 space-y-2">
                         <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-purple-100 text-[11px] font-bold text-purple-800">
-                              {activeOrdinal}
-                            </span>
-                            {q.isFinalized ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                <CheckCircle2 className="h-3 w-3" /> Finalised
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                Draft
-                              </span>
-                            )}
-                          </div>
 
+                        {!isEditing&&/^q_ai_/i.test(q.id)&&persistedQuestionIdsRef.current.has(q.id)&&<AiOriginalComparison cneId={cneId} questionId={q.id} cache={originalComparisonCacheRef.current}/>}
                         {canModify && <div className="grid w-full grid-cols-3 gap-1.5 sm:w-auto" aria-label={`Question ${activeOrdinal} actions`}>
                           <button type="button" disabled={reviewControlsDisabled} onClick={()=>{setExpandedQuestionIds(prev=>new Set(prev).add(q.id));setEditingIndex(isEditing?null:idx);}} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-purple-800 disabled:opacity-40"><Edit3 className="h-4 w-4 shrink-0"/>{isEditing?'Done':'Edit'}</button>
                           <button type="button" disabled={reviewControlsDisabled} onClick={()=>handleToggleFinalized(idx)} className={`inline-flex min-h-11 items-center justify-center gap-1 rounded-md border px-2 text-xs font-semibold disabled:opacity-40 ${q.isFinalized?'border-slate-300 bg-white text-slate-700':'border-emerald-300 bg-emerald-50 text-emerald-800'}`}>{q.isFinalized?<Undo2 className="h-4 w-4 shrink-0"/>:<CheckCircle2 className="h-4 w-4 shrink-0"/>}{q.isFinalized?'Revert':'Finalise'}</button>
@@ -1346,7 +1333,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                         </div>
                       )}
                       </div>
-                      {!isEditing&&/^q_ai_/i.test(q.id)&&persistedQuestionIdsRef.current.has(q.id)&&<AiOriginalComparison cneId={cneId} questionId={q.id} cache={originalComparisonCacheRef.current}/>}
+                      
                       </>}
                     </div>
                   );

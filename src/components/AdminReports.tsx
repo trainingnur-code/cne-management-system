@@ -16,7 +16,7 @@ import { reportFetchPeriod, coversReportPeriod, isReportSnapshot, selectReportSn
 import { type Period, buttonClass, primaryClass, overviewDefinitions, Metrics, Busy, Retry } from './reports/reportShared';
 import { MonthlyChart, groupSection, postTopicSection, resourceSection, employeeSection, overviewMetrics, summarySection, monthSection, qualitySection, coverageSection, comparisonSection } from './reports/ReportsOverview';
 import { ReportTable } from './reports/ReportDetailModal';
-import { ReportExplorer, type ExplorerViewConfig } from './reports/ReportExplorer';
+import { ReportExplorer, type ExplorerViewConfig, type NamedReportPreset4 } from './reports/ReportExplorer';
 export { ReportExplorer } from './reports/ReportExplorer';
 export { MultiSelect } from './reports/MultiSelect';
 export { ExplorerChart } from './reports/ExplorerChart';
@@ -42,6 +42,7 @@ export const AdminReports:React.FC<{user:SessionUser}>=({user})=>{
   const [targetText]=useState(''),[printing,setPrinting]=useState(false);
   const sessionKey=`${user?.employeeId||''}:${user?.token||''}:${user?.role||''}`,appliedKey=JSON.stringify(loadedPeriod),overviewKey=JSON.stringify([appliedKey,reload,sessionKey]),masterKey=JSON.stringify([sessionKey,masterReload]);
   const savedExplorer=useRef<{session:string;config:ExplorerViewConfig}|null>(null);
+  const [namedRevision4,setNamedRevision4]=useState(0),[presetNotice4,setPresetNotice4]=useState('');
   if(savedExplorer.current?.session!==sessionKey)savedExplorer.current=null;
   const latest=useRef(overviewKey);latest.current=overviewKey;const activePeriodKey=JSON.stringify(applied);const latestPeriod=useRef(activePeriodKey);latestPeriod.current=activePeriodKey;
   const loadedOverview=useRef(''),requestId=useRef(0),employeeRequestId=useRef(0),comparisonRequestId=useRef(0);
@@ -76,6 +77,12 @@ export const AdminReports:React.FC<{user:SessionUser}>=({user})=>{
     if(!draft.fromDate||!draft.toDate||draft.fromDate>draft.toDate){setFilterError('Select a valid From and To date.');return;}
     setFilterError('');const next={...applied,fromDate:draft.fromDate,toDate:draft.toDate};
     setLoadedPeriod(reportFetchPeriod(next));setApplied(next);setReload(v=>v+1);
+  };
+  const applyNamedPreset4=(p:NamedReportPreset4):string=>{
+    if(!snapshot||!coversReportPeriod(snapshot.period,p.period)){setDraft(p.period);const message='Preset dates selected. Click Load Report, then Apply the preset again.';setPresetNotice4(message);return message;}
+    const needsEmployees=p.dataset==='employees'||p.config.cards.slice(0,p.config.chartCount).some(c=>c.mode==='custom'&&c.dataset==='employees');
+    if(needsEmployees&&!rawRegister){const message='This preset requires employee details. Use Retrieve employee details, then Apply again.';setPresetNotice4(message);return message;}
+    savedExplorer.current={session:sessionKey,config:p.config};setDraft(p.period);setApplied(p.period);setDataset(p.dataset);setNamedRevision4(v=>v+1);setPresetNotice4('Saved report applied using loaded data.');return 'Saved report applied.';
   };
   const retryOverview=()=>{setLoadedPeriod(reportFetchPeriod(applied));setMasterReload(v=>v+1);setReload(v=>v+1);};
   const retryRegister=()=>{setRegister(null);setRegisterRetry(v=>v+1);};
@@ -121,7 +128,7 @@ export const AdminReports:React.FC<{user:SessionUser}>=({user})=>{
         <details className="rounded-md bg-[#F1F4F7] p-2 text-xs"><summary className="cursor-pointer font-semibold">Calculation Methods</summary>{overviewMetrics(data).map(([label],i)=><p className="mt-1" key={label}><strong>{label}:</strong> {overviewDefinitions[i]}</p>)}</details>
         {Object.values(data.quality).some(v=>v>0)&&<details className="text-xs"><summary>Data-quality alerts</summary>{table(qualitySection(data),{searchable:false})}</details>}
       </>}
-      {(active==='explorer'||explorerVisited)&&<div className={active==='explorer'?'':'hidden print:hidden'}><ReportExplorer initialConfig={savedExplorer.current?.config} onConfiguration={config=>{if(latest.current===overviewKey)savedExplorer.current={session:sessionKey,config};}} data={data} reg={reg} master={master} period={applied} printing={printing} dataset={dataset} setDataset={setDataset} requestDetails={()=>setDetailsRequested(true)} registerNotice={registerNotice} masterBusy={masterBusy} refreshed={refreshed}/></div>}
+      {(active==='explorer'||explorerVisited)&&<div className={active==='explorer'?'':'hidden print:hidden'}>{presetNotice4&&<p role="status" className="text-xs">{presetNotice4} {presetNotice4.includes('Retrieve employee details')&&!rawRegister&&<button type="button" className={buttonClass} disabled={registerBusy} onClick={()=>setDetailsRequested(true)}>Retrieve employee details</button>}{registerNotice}</p>}<ReportExplorer key={namedRevision4} accountKey={user.employeeId} onApplyNamedPreset={applyNamedPreset4} initialConfig={savedExplorer.current?.config} onConfiguration={config=>{if(latest.current===overviewKey)savedExplorer.current={session:sessionKey,config};}} data={data} reg={reg} master={master} period={applied} printing={printing} dataset={dataset} setDataset={setDataset} requestDetails={()=>setDetailsRequested(true)} registerNotice={registerNotice} masterBusy={masterBusy} refreshed={refreshed}/></div>}
       </div>
       <p className="text-[11px] text-slate-600">Confirmed attendance and known hours are counted for completed CNEs only. Internal employee identity requires a valid ID. Session area is not employee posting. Current-roster coverage is not historical compliance. External offsite attendance for internal staff is included.</p>
     </>}

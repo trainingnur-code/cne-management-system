@@ -9,10 +9,10 @@
  * source before execution to detect an incomplete manual paste.
  *
  * Usage:
- *   node scripts/verify-all.js                  # all core, focused, clinical, performance-first and timezone checks
- *   node scripts/verify-all.js --suite security  # one named suite
- *   node scripts/verify-all.js --suite timezone # timezone regression
- *   node scripts/verify-all.js --suite performance-first # targeted performance-first checks
+ *   node scripts/verify-app.js                  # all core, focused, clinical, performance-first and timezone checks
+ *   node scripts/verify-app.js --suite security  # one named suite
+ *   node scripts/verify-app.js --suite timezone # timezone regression
+ *   node scripts/verify-app.js --suite performance-first # targeted performance-first checks
  *
  * Do not place verification code in browser bundles or Apps Script.
  */
@@ -28,6 +28,8 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { readAppsScriptSource } from './apps-script-source.cjs';
 import { readUiStyleSource } from './ui-style-source.cjs';
+import verificationSuites from './verify-suites.cjs';
+const {loadSuite} = verificationSuites;
 const reportUiSources=(root)=>['src/components/AdminReports.tsx',...['reportShared.tsx','chartModel.ts','MultiSelect.tsx','ReportDetailModal.tsx','ReportsOverview.tsx','ExplorerChart.tsx','ExplorerTable.tsx','ReportExplorer.tsx','presentationPrivacy.ts'].map(f=>'src/components/reports/'+f)].map(f=>readFileSync(join(root,f),'utf8')).join('\n');
 
 
@@ -39,15 +41,15 @@ function runCnePostTestV21Checks() {
   const prompt=ctx.cneTopic35Policy_();
   for(const term of ['CNE POST-TEST V2.6','single-best-answer','five','A-D','claims of external verification','clinical judgment','Educator review required','no generation rationales'])assert(prompt.toLowerCase().includes(term.toLowerCase()),term);
   assert(!code.includes('function cneAiSharedClinicalPolicy_('));
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip35-topic-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip35-topic-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   console.log('NCLEX topic-only clinical and diagnostic contract smoke tests passed');
 }
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = resolve(SCRIPT_DIR, '..');
-const SCRIPT_URL = pathToFileURL(join(SCRIPT_DIR, 'verify-all.js')).href;
+const SCRIPT_URL = pathToFileURL(join(SCRIPT_DIR, 'verify-app.js')).href;
 
-// All verification suites live in THIS ONE file. The Apps Script sync utility
+// The main regression runner and consolidated suite registry retain all checks. The Apps Script sync utility
 // is intentionally separate because it modifies generated source, not tests.
 // Focused checks retain their original assertions, fixture data and names.
 function createHybridChecks() {
@@ -742,7 +744,7 @@ return retryChecks;
 function runTimezoneVerification() {
   const require = createRequire(import.meta.url);
   const __dirname = SCRIPT_DIR;
-  const __filename = join(SCRIPT_DIR,'verify-all.js');
+  const __filename = join(SCRIPT_DIR,'verify-app.js');
 /**
  * Cross-Module Timezone & Date/Time Regression Test Suite
  *
@@ -10274,7 +10276,7 @@ function runSuite(suite) {
       suite.source.replaceAll('import.meta.url', '__CNE_SUITE_IMPORT_META_URL')
     : `const { readAppsScriptSource } = require(${JSON.stringify(join(SCRIPT_DIR, 'apps-script-source.cjs'))});\n` +
       `var __dirname = ${JSON.stringify(SCRIPT_DIR)};\n` +
-      `var __filename = ${JSON.stringify(join(SCRIPT_DIR, 'verify-all.js'))};\n` +
+      `var __filename = ${JSON.stringify(join(SCRIPT_DIR, 'verify-app.js'))};\n` +
       suite.source;
 
   // Isolated worker processes retain exactly the same fail-fast semantics as
@@ -10786,7 +10788,7 @@ if (specialSuiteName === 'performance-first') {
   process.exit(0);
 }
 if (specialSuiteName === 'gemini-rotation') {
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip36-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip36-cleanup-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   process.exit(0);
 }
 if (specialSuiteName === 'smart-hybrid') {
@@ -13690,7 +13692,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
 }
 
 
-// QUIZ REGRESSION CHECKS — integrated into verify-all.js.
+// QUIZ REGRESSION CHECKS — integrated into verify-app.js.
 // Formerly a separate verify-quiz.js; no separate file or npm command is needed.
 // Run as part of npm run verify:complete, or npm run verify:integration.
 function runQuizChecksIntegrated() {
@@ -16413,7 +16415,7 @@ if (selected.some(item=>item.id==='performance') && passed===selected.length) {
 }
 
 // Approved 2026-11-21 Material / Post-Test / QR UI source checks.
-// These run inside the one authoritative verify-all.js file; no second verify file is required.
+// These run inside the one authoritative verify-app.js file; no second verify file is required.
 {
   const load=(name)=>readFileSync(join(ROOT_DIR,'src/components/cne',name),'utf8');
   const material=load('CNEReferenceModal.tsx');
@@ -17336,7 +17338,7 @@ async function runReportSnapshotChecks(){
   function load(file,globals={},modules=new Map()){
     if(modules.has(file))return modules.get(file).exports;
     const module={exports:{}};modules.set(file,module);const js=ts.transpileModule(read(file),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    const requireModule=id=>{if(id==='./cne/DropdownRetry')return {DropdownRetry:'DropdownRetry'};if(id==='./kayakalp')return load('src/services/kayakalp.ts',globals,modules);if(id.startsWith('./')&&(file.includes('/reports/')||id.startsWith('./reports/')||id==='./common/CneUi')){const base=join(dirname(file),id);const next=['.tsx','.ts'].map(ext=>base+ext).find(p=>existsSync(join(ROOT_DIR,p)));if(next)return load(next,globals,modules);}
+    const requireModule=id=>{if(id==='../common/DetailDialog')return {DetailDialog:'DetailDialog'};if(id==='./cne/DropdownRetry')return {DropdownRetry:'DropdownRetry'};if(id==='./kayakalp')return load('src/services/kayakalp.ts',globals,modules);if(id.startsWith('./')&&(file.includes('/reports/')||id.startsWith('./reports/')||id==='./common/CneUi')){const base=join(dirname(file),id);const next=['.tsx','.ts'].map(ext=>base+ext).find(p=>existsSync(join(ROOT_DIR,p)));if(next)return load(next,globals,modules);}
       const value=globals.require?.(id);if(id==='react'){const mock={...value,memo:(fn,compare)=>{Object.defineProperty(fn,'name',{value:fn.name.replace(/View$/,'')});fn.compare=compare;return fn;},useLayoutEffect:fn=>fn()};return {...mock,default:mock};}return value;};
     vm.runInNewContext(js,{...globals,exports:module.exports,module,require:requireModule});return module.exports;
   }
@@ -17656,70 +17658,72 @@ function runAppsScriptModularizationChecks() {
 runAppsScriptModularizationChecks();
 
 // ZIP 23: real reporting handler, browser codec, bounded transfer and realistic scale fixtures.
-for(const [name,test] of createRequire(import.meta.url)('./report-transport-checks.cjs').makeCases(ROOT_DIR)){
+for(const [name,test] of loadSuite('report-transport-checks').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});
   try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}
 }
 
 // ZIP 26: real API and cache modules, mock fetch and same-origin storage events.
-for(const [name,test] of createRequire(import.meta.url)('./browser-cache-checks.cjs').makeCases(ROOT_DIR)){
+for(const [name,test] of loadSuite('browser-cache-checks').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});
   try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}
 }
 
 
 // ZIP27: actual UI component behavior with an isolated hook harness.
-for(const [name,test] of createRequire(import.meta.url)('./zip27-ui-checks.cjs').makeCases(ROOT_DIR)){
+for(const [name,test] of loadSuite('zip27-ui-checks').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});
   try{await test();focusedPassed++;console.log('✓ '+name);}catch(err){console.error('✗ '+name+': '+(err.stack||err.message));}
 }
 
-for(const [name,test] of createRequire(import.meta.url)('./zip28-ui-checks.cjs').makeCases(ROOT_DIR)){
+for(const [name,test] of loadSuite('zip28-ui-checks').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
 }
-for(const [name,test] of createRequire(import.meta.url)('./zip31-progress-checks.cjs').makeCases(ROOT_DIR)){
+for(const [name,test] of loadSuite('zip31-progress-checks').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
 }
 // ZIP33: expanded nursing vocabulary and indexed autocomplete regression.
-for(const [name,test] of createRequire(import.meta.url)('./zip33-topic-checks.cjs').makeCases(ROOT_DIR)){
+for(const [name,test] of loadSuite('zip33-topic-checks').makeCases(ROOT_DIR)){
   focusedChecks.push({name,test});try{await test();focusedPassed++;console.log('✓ '+name);}catch(e){console.error('✗ '+name+': '+(e.stack||e.message));}
 }
 if (focusedChecks.length) console.log(`Focused regression checks: ${focusedPassed}/${focusedChecks.length} passed`);
 if (passed === selected.length && focusedPassed === focusedChecks.length && !wantedSuite) {
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip36-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip37-progress-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip38-review-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip39-model-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip40-health-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip41-generation-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip42-workspace-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip44-ui-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip45-posttest-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip45a-performance-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip47-cache-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip48-backend-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip49-bank-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip50-final-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip51-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip52-diagnostics-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip53-measured-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip54-refinement-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip54a-quiz-reliability-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55-mutation-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55a-contract-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip55b-production-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip56-workflow-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57-retrieval-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57a-ui-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip57c-cleanup-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58-ai-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58b-final-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip58c-archive-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip59-blueprint-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'zip60-acceptance-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'v1-stage1-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'v1-stage2-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
-  execFileSync(process.execPath,[join(SCRIPT_DIR,'v1-stage3-checks.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip36-cleanup-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip37-progress-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip38-review-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip39-model-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip40-health-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip41-generation-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip42-workspace-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip44-ui-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip45-posttest-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip45a-performance-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip47-cache-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip48-backend-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip49-bank-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip50-final-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip51-cleanup-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip52-diagnostics-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip53-measured-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip54-refinement-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip54a-quiz-reliability-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip55-mutation-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip55a-contract-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip55b-production-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip56-workflow-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip57-retrieval-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip57a-ui-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip57c-cleanup-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip58-ai-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip58b-final-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip58c-archive-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip59-blueprint-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'zip60-acceptance-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage1-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage2-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage3-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage4-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v101-ui-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
 
