@@ -17756,6 +17756,7 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage4-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v101-ui-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v102-navigation-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-popup-103.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-participant-107.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
 }
