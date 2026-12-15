@@ -4722,16 +4722,10 @@ function handleLearningFeedback3_(p,session){
   if(cneQuizSession_(session))return cneQuizResponseError_('UNAUTHORIZED','Login required.');
   var question=p.kind==='QUESTION',app=p.kind==='APP';if(!question&&!app)return cneQuizResponseError_('INVALID_INPUT','Unknown feedback kind.');
   var name=question?'Question_Feedback':'App_Suggestions',names=CNE_SHEET_HEADERS[name];
-  if(p.mode==='BANK_LINK'){
-    var deniedLink=requireAdmin(session);if(deniedLink)return deniedLink;
+  if(p.mode==='QUESTION_DETAIL'||p.mode==='CORRECT'){
+    var reviewDenied=requireAdmin(session);if(reviewDenied)return reviewDenied;
     if(!question)return cneQuizResponseError_('INVALID_INPUT','Question report required.');
-    var targetId=String(p.questionId||'');if(!targetId||targetId.length>150)return cneQuizResponseError_('INVALID_INPUT','Invalid question ID.');
-    var bank=cneHybridQuestionBankSheet_();if(!bank)return cneQuizResponseError_('NOT_FOUND','Question Bank not found.');
-    var fields=cneHybridBankFields_(bank);if(!fields.success)return cneQuizResponseError_('INVALID_STATE','Question Bank headers are incomplete.');
-    var targetRows=findExactRowsInColumn_(bank,fields.cols.questionId,targetId,2);
-    if(targetRows.length!==1)return cneQuizResponseError_('QUESTION_UNAVAILABLE','Question ID missing or duplicated in the bank.');
-    var spreadsheetId=bank.getParent().getId(),gid=bank.getSheetId();
-    return {success:true,data:{url:'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(spreadsheetId)+'/edit#gid='+Number(gid)+'&range=A'+targetRows[0]}};
+    return cneQuestionFeedbackReview109_(p,session);
   }
   if(p.mode==='LIST'){
     var denied=requireAdmin(session);if(denied)return denied;
@@ -4768,4 +4762,85 @@ function handleLearningFeedback3_(p,session){
     var confirmed=findExactRowsInColumn_(sheet,m.positions[0],id,2);if(confirmed.length!==1)return cneQuizResponseError_('SAVE_UNCERTAIN','Retry the same submission.');
     return {success:true,data:{id:id}};
   }finally{lock.releaseLock();}
+}
+
+// V1.0.9: administrator-only, targeted Question_Index corrections. No new route or sheet.
+function cneQuestionReviewEditable109_(){
+  return ['Question_Text','Option_A','Option_B','Option_C','Option_D','Option_E','Option_F','Correct_Answer','Explanation_Rationale'];
+}
+function cneQuestionReviewContent109_(fields){
+  var out={};cneQuestionReviewEditable109_().forEach(function(k){out[k]=fields[k];});return out;
+}
+function cneQuestionReviewRecord109_(sheet,id){
+  if(!sheet||!id||id.length>150)return null;
+  var names=CNE_SHEET_HEADERS.Question_Index,m=cneHeaderLayout_(sheet,names),hits=findExactRowsInColumn_(sheet,m.positions[0],id,2);
+  if(hits.length!==1)return null;
+  var row=cneReadHeaderRows_(sheet,names,hits[0],1,m)[0],fields={};
+  names.forEach(function(n,i){var v=row[i];fields[n]=v instanceof Date?v.toISOString():String(v==null?'':v);});
+  if(cneQuizCell_(fields.Question_ID)!==id)return null;
+  return {fields:fields,version:wardLevelSubmissionDigest_(fields),layout:m,rowNum:hits[0]};
+}
+function cneQuestionReviewCandidate109_(fields){
+  var names=CNE_SHEET_HEADERS.Question_Index,row=names.map(function(n){return fields[n]||'';}),cols=cneHybridBankFields_(null,names).cols;
+  var q=cneHybridBankCandidate_(row,cols,0);q.options.E=String(fields.Option_E||'');q.options.F=String(fields.Option_F||'');
+  var check=cneQuizValidate_(q);if(check.valid){q.responseFormat=check.format;q.orderedItems=check.orderedItems;}
+  return {question:q,check:check};
+}
+function cneQuestionFeedbackReview109_(p,session){
+  var denied=requireAdmin(session);if(denied)return denied;
+  var id=String(p.id||''),questionId=String(p.questionId||'');
+  if(!/^[a-zA-Z0-9_-]{16,100}$/.test(id)||!questionId||questionId.length>150)return cneQuizResponseError_('INVALID_INPUT','Invalid feedback or question identity.');
+  var correcting=p.mode==='CORRECT',lock=null;
+  if(correcting){lock=LockService.getScriptLock();if(!lock.tryLock(10000))return cneQuizResponseError_('SERVER_BUSY','Try again.');}
+  try{
+    if(correcting){var fresh=refreshMutationSession(session);if(!fresh.success)return fresh;var denied2=requireAdmin(fresh.session);if(denied2)return denied2;}
+    var names=CNE_SHEET_HEADERS.Question_Feedback,feedback=getOrCreateSheet('Question_Feedback'),fm=cneHeaderLayout_(feedback,names),matches=findExactRowsInColumn_(feedback,fm.positions[0],id,2);
+    if(matches.length!==1)return cneQuizResponseError_('NOT_FOUND','Feedback is missing or duplicated.');
+    var report=cneReadHeaderRows_(feedback,names,matches[0],1,fm)[0];
+    if(String(report[3])!==questionId)return cneQuizResponseError_('INVALID_INPUT','Feedback does not belong to this question.');
+    var bank=cneHybridQuestionBankSheet_(),rec=cneQuestionReviewRecord109_(bank,questionId);
+    if(!rec)return cneQuizResponseError_('QUESTION_UNAVAILABLE','Question ID missing or duplicated in the bank. You can still save a feedback review.');
+    if(!correcting){
+      var related=findExactRowsInColumn_(feedback,fm.positions[3],questionId,2).map(function(n){return cneReadHeaderRows_(feedback,names,n,1,fm)[0];}).filter(function(r){return String(r[3])===questionId;}).map(function(r){return r.map(function(v){return v instanceof Date?v.toISOString():String(v==null?'':v);});});
+      var image=null,imageError='';
+      if(String(rec.fields.Question_Type).trim().toUpperCase()==='IMAGE'){
+        var checked=cneQuestionImageCheck_(rec.fields.Image_Drive_File_ID,'BANK');
+        if(checked.success)image={mimeType:checked.mimeType,base64Data:Utilities.base64Encode(checked.bytes)};else imageError=checked.message||'Image unavailable.';
+      }
+      return {success:true,data:{fields:cneQuestionReviewContent109_(rec.fields),version:rec.version,related:related,image:image,imageError:imageError}};
+    }
+    if(p.version!==rec.version)return cneQuizResponseError_('QUESTION_CHANGED','Question changed since retrieval. Reload and review the current version.');
+    var edits=p.edits,editable=cneQuestionReviewEditable109_(),next=Object.assign({},rec.fields),changes={};
+    if(!edits||typeof edits!=='object'||Array.isArray(edits)||Object.keys(edits).some(function(k){return editable.indexOf(k)<0||typeof edits[k]!=='string'||edits[k].length>12000;}))return cneQuizResponseError_('INVALID_INPUT','Only supported question fields can be corrected (maximum 12,000 characters per field).');
+    Object.keys(edits).forEach(function(k){var value=edits[k].trim();if(value!==String(rec.fields[k]).trim()){next[k]=value;changes[k]=sanitizeCellInput(value);}});
+    if(!Object.keys(changes).length)return cneQuizResponseError_('INVALID_INPUT','No question changes. Use Save review only.');
+    if(Object.prototype.hasOwnProperty.call(changes,'Correct_Answer')){next.Correct_Answer=cneQuizTokens_(next.Correct_Answer).join(',');changes.Correct_Answer=next.Correct_Answer;}
+    var candidate=cneQuestionReviewCandidate109_(next);
+    if(!candidate.check.valid)return cneQuizResponseError_('INVALID_INPUT',candidate.check.reason);
+    // Preserve formula cells rather than silently replacing an imported formula.
+    var range=bank.getRange(rec.rowNum,1,1,rec.layout.width),formulas=range.getFormulas()[0];
+    if(Object.keys(changes).some(function(k){return Boolean(formulas[rec.layout.positions[rec.layout.names.indexOf(k)]]);}))return cneQuizResponseError_('INVALID_STATE','A corrected field contains a formula. Correction refused to preserve source data.');
+    var response=String(p.response||'').trim(),resolve=p.resolve===true;
+    if(response.length>4000||(resolve&&!response))return cneQuizResponseError_('INVALID_INPUT','Enter an administrator response to resolve feedback.');
+    var actor=normalizeEmpId(session.employeeId),now=new Date(),revisionId='REV-'+Utilities.getUuid();
+    // Preserve all classification/source fields and advance only the system timestamp.
+    next.Updated_At=now.toISOString();changes.Updated_At=now;
+    var detail=JSON.stringify({revisionId:revisionId,questionId:questionId,feedbackId:id,before:cneQuestionReviewContent109_(rec.fields),after:cneQuestionReviewContent109_(next)});
+    if(detail.length>45000)return cneQuizResponseError_('INVALID_INPUT','Revision is too large to archive safely in the existing Audit Log. No changes saved.');
+    // Strict write-ahead archive. If archival fails, the bank is not changed.
+    var auditNames=CNE_SHEET_HEADERS.Audit_Log,audit=getOrCreateSheet('Audit_Log'),am=cneHeaderLayout_(audit,auditNames),auditRow=audit.getLastRow()+1;
+    cneAppendHeaderRows_(audit,auditNames,[[now.toISOString(),'QUESTION_BANK_REVISION_109',actor,detail,'PREPARED']],am);SpreadsheetApp.flush();
+    var proof=cneReadHeaderRows_(audit,auditNames,auditRow,1,am)[0];
+    if(String(proof[3])!==detail)return cneQuizResponseError_('SAVE_UNCERTAIN','Could not confirm revision archive. Bank was not changed.');
+    // Serialize administrator writes; do not inspect or modify quiz attempts.
+    try{cneUpdateHeaderFields_(bank,rec.rowNum,changes,rec.layout);SpreadsheetApp.flush();}
+    finally{_executionQuizApprovedPool_=null;_executionQuizScopedPools_=Object.create(null);try{CacheService.getScriptCache().remove('cne_quiz_unit_summary_v3');}catch(ignore){}}
+    var saved=cneQuestionReviewRecord109_(bank,questionId);
+    if(!saved||Object.keys(changes).some(function(k){return k!=='Updated_At'&&String(saved.fields[k])!==String(next[k])&&String(saved.fields[k])!==String(changes[k]);}))return cneQuizResponseError_('SAVE_UNCERTAIN','Question save could not be confirmed. Reload the current question before retrying.');
+    var warning='';try{cneUpdateHeaderFields_(audit,auditRow,{'Status':'SUCCESS'},am);SpreadsheetApp.flush();}catch(e){warning='Correction saved; revision archive remains PREPARED. ';}
+    var reviewSaved=false;
+    if(resolve){try{cneUpdateHeaderFields_(feedback,matches[0],{'Status':'Resolved','Admin_Response':sanitizeCellInput(response),'Reviewed_By':actor,'Reviewed_At':now},fm);SpreadsheetApp.flush();reviewSaved=true;}catch(e){warning+='Correction saved; feedback resolution could not be confirmed. Refresh and use Save review only.';}}
+    return {success:true,data:{id:id,revisionId:revisionId,reviewSaved:reviewSaved,warning:warning,fields:cneQuestionReviewContent109_(saved.fields),version:saved.version,reviewedBy:actor,reviewedAt:now.toISOString()}};
+  }catch(e){return cneQuizResponseError_(correcting?'SAVE_UNCERTAIN':'RETRIEVAL_FAILED',correcting?'Correction could not be confirmed. Reload the question and feedback before retrying.':'Could not retrieve question details. Retry or save feedback review only.');}
+  finally{if(lock)lock.releaseLock();}
 }

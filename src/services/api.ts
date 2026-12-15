@@ -435,7 +435,11 @@ export class ApiService {
   static getQuizRevisionQuestions(ids:string[]): Promise<ApiResponse<{questions:QuizQuestion[];unavailable:number}>> {return this.executeAction('quizLearningTools',{mode:'PRACTICE',ids});}
   static submitLearningFeedback(params:Record<string,unknown>): Promise<ApiResponse<{id:string;alreadySaved?:boolean}>> {return this.executeAction('learningFeedback',{...params,mode:'SUBMIT'});}
   static getLearningFeedback(kind:'QUESTION'|'APP',offset:number): Promise<ApiResponse<import('../types').FeedbackList>> {return this.executeAction('learningFeedback',{mode:'LIST',kind,offset});}
-  static getQuestionFeedbackBankLink(questionId:string): Promise<ApiResponse<{url:string}>> {return this.executeAction('learningFeedback',{mode:'BANK_LINK',kind:'QUESTION',questionId});}
+  static getQuestionFeedbackDetail(id:string,questionId:string): Promise<ApiResponse<import('../types').QuestionFeedbackDetail>> {return this.executeAction('learningFeedback',{mode:'QUESTION_DETAIL',kind:'QUESTION',id,questionId});}
+  static async correctQuestionFeedback(id:string,questionId:string,version:string,edits:Record<string,string>,resolve:boolean,response:string): Promise<ApiResponse<import('../types').QuestionFeedbackCorrection>> {
+    try{return await this.executeAction('learningFeedback',{mode:'CORRECT',kind:'QUESTION',id,questionId,version,edits,resolve,response});}
+    finally{publishCacheInvalidation(['getQuizHomeDashboard']);}
+  }
   static reviewLearningFeedback(kind:'QUESTION'|'APP',id:string,status:string,response:string): Promise<ApiResponse<{id:string}>> {return this.executeAction('learningFeedback',{mode:'REVIEW',kind,id,status,response});}
   static getQuizMyHistory(offset:number): Promise<ApiResponse<{items:QuizHistoryItem[];hasMore:boolean}>> {return this.executeAction('getQuizMyHistory',{offset});}
   static getQuizHomeCore(forceFresh=false): Promise<ApiResponse<Pick<QuizHomeData, 'activeAttempt'>>> {return this.cachedRead('getQuizHomeCore',{},60_000,forceFresh);}

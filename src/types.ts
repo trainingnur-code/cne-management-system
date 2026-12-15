@@ -696,4 +696,12 @@ export interface CneQuestionAnalysisResult { validSubmissions:number; excludedSu
 
 export interface LearningCount {label:string;total:number;correct:number;wrong:number}
 export interface QuizLearningAnalysis {validAttempts:number;excludedAttempts:number;answered:number;correct:number;units:LearningCount[];topics:LearningCount[];questions:LearningCount[];trend:LearningCount[];truncated:boolean;scannedAttempts:number}
+export interface QuestionFeedbackDetail {
+  fields: Record<string,string>; version: string; related: string[][];
+  image: {mimeType:string;base64Data:string}|null; imageError: string;
+}
+export interface QuestionFeedbackCorrection {
+  id:string; revisionId:string; reviewSaved:boolean; warning:string;
+  fields:Record<string,string>; version:string; reviewedBy:string; reviewedAt:string;
+}
 export interface FeedbackList {headers:string[];rows:string[][];hasMore:boolean}

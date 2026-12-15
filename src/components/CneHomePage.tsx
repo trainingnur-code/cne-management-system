@@ -16,7 +16,6 @@ import {
   ViewMode
 } from '../types';
 import { ApiService } from '../services/api';
-import { responseRetrievedAt } from '../services/memoryCache';
 import {
   INITIAL_CHAIRPERSON_MESSAGE,
   INITIAL_COORDINATOR_DESK,
@@ -82,7 +81,6 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
   const [impactError, setImpactError] = useState<string | null>(null);
   const [homeStatus,setHomeStatus]=useState<'loading'|'ready'|'cached'|'error'>(()=>ApiService.getCachedHomeDashboard()?'cached':'loading');
   const [homeError,setHomeError]=useState('');
-  const [homeRetrievedAt,setHomeRetrievedAt]=useState<number|null>(null);
   const [retry,setRetry]=useState(0);
   const homeValid=useRef<{session:string;day:string;data:HomeDashboardData}|null>(null);
   const lastRetry=useRef(0);
@@ -178,7 +176,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
         if (!isCurrent()) return;
         if (res.success && res.data) {
           homeValid.current={session:sessionKey,day,data:res.data};
-          setHomeStatus('ready');setHomeRetrievedAt(responseRetrievedAt(res));
+          setHomeStatus('ready');
           setUpcomingClasses(res.data.upcomingClasses || []);
           setNewsEvents(res.data.newsEvents || INITIAL_NEWS_EVENTS);
           setQuickLinks(res.data.quickLinks || INITIAL_QUICK_LINKS);
@@ -241,13 +239,12 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
   const totalScheduledCount = openClasses.length;
 
   const demo=!ApiService.getAppsScriptUrl() && (import.meta as any).env?.DEV===true;
-  if(homeStatus==='error'||homeStatus==='loading')return <div className="cne-page-screen p-4"><div className="rounded-xl border border-teal-200 bg-white p-4" role={homeStatus==='error'?'alert':'status'}>{homeStatus==='loading'?'Retrieving CNE dashboard…':<><h2 className="font-bold">CNE dashboard unavailable</h2><p className="mt-2 text-sm">{homeError}</p><button type="button" className="mt-3 min-h-11 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white" onClick={()=>setRetry(n=>n+1)}>Retry</button></>}</div></div>;
   return (
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
-      {!demo&&homeStatus==='ready'&&homeRetrievedAt!==null&&<p className="text-xs text-slate-600">Dashboard data retrieved: {new Date(homeRetrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>}
       {demo&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Development demonstration — not live CNE records.</p>}
       {galleryStale&&<p role="status" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Class photos are from previously retrieved cached data.</p>}
       {homeStatus==='cached'&&<div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Showing previously retrieved dashboard data. {homeError||'Fresh retrieval in progress.'} {homeError&&<button type="button" className="ml-2 min-h-11 font-semibold underline" onClick={()=>setRetry(n=>n+1)}>Retry</button>}</div>}
+      {homeStatus==='error'&&<div role="alert" className="rounded-xl border border-teal-200 bg-white p-4"><h2 className="font-bold">CNE dashboard unavailable</h2><p className="mt-2 text-sm">{homeError}</p><button type="button" className="mt-3 min-h-11 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white" onClick={()=>setRetry(n=>n+1)}>Retry</button></div>}
       {/* Responsive homepage: leadership/guidance in main; impact/today's schedule in sidebar. */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main content (7 columns on desktop): Chairperson, Coordinator Desk, Certification. */}
@@ -268,15 +265,16 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
             totalCompletedClasses={impactStats?.totalCompletedClasses ?? 0}
             cneDuration={impactStats?.cneDuration || '0 Hrs'}
             uniqueStaffTrained={impactStats?.uniqueStaffTrained ?? 0}
-            loading={impactLoading}
-            error={impactError}
+            loading={homeStatus!=='error'&&(homeStatus==='loading'||impactLoading||(!impactStats&&!impactError))}
+            error={impactError||(homeStatus==='error'?homeError||'Unable to load impact metrics':null)}
             scope={impactStats?.scope || (user ? 'user' : 'institutional')}
             accentColor="teal"
           />
           <UpcomingClassesWidget
             openClasses={openClasses}
             totalCount={totalScheduledCount}
-            loading={classesLoading}
+            loading={homeStatus!=='error'&&(homeStatus==='loading'||classesLoading)}
+            error={homeStatus==='error'?homeError||'Unable to retrieve today’s CNE schedule.':null}
             onNavigate={onNavigate}
             onSelectClass={(c) => setSelectedClass(c)}
             accentColor="teal"

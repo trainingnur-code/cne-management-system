@@ -8,6 +8,7 @@ interface UpcomingClassesWidgetProps {
   openClasses: CNERecord[];
   totalCount?: number;
   loading: boolean;
+  error?: string | null;
   onNavigate: (view: ViewMode) => void;
   onSelectClass: (c: CNERecord) => void;
   accentColor?: 'emerald' | 'blue' | 'amber' | 'teal';
@@ -18,6 +19,7 @@ export const UpcomingClassesWidget: React.FC<UpcomingClassesWidgetProps> = ({
   openClasses,
   totalCount,
   loading,
+  error = null,
   onNavigate,
   onSelectClass,
   accentColor = 'emerald',
@@ -83,7 +85,12 @@ export const UpcomingClassesWidget: React.FC<UpcomingClassesWidgetProps> = ({
       </div>
 
       <div className="p-3.5 divide-y divide-slate-100 max-h-[26rem] overflow-y-auto">
-        {loading ? (
+        {error ? (
+          <div role="alert" className="py-8 text-center px-4 space-y-2">
+            <p className="text-xs font-semibold text-slate-700">Unable to Load Today’s CNE Schedule</p>
+            <p className="text-[11px] text-slate-500 leading-relaxed">{error}</p>
+          </div>
+        ) : loading ? (
           <div className="py-8 flex flex-col items-center justify-center gap-2 text-slate-500">
             <Loader2 className={`w-5 h-5 animate-spin ${iconColor}`} />
             <span className="text-xs font-medium">Loading data</span>

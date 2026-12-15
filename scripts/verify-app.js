@@ -17625,9 +17625,9 @@ function runAppsScriptModularizationChecks() {
   const declarations = text => ts.createSourceFile('backend.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS).statements;
   const names = text => declarations(text).filter(ts.isFunctionDeclaration).map(node => node.name?.text);
   const cases = [
-    ['GAS modularization: four core files reproduce the approved Version 1.0.8 backend exactly', () => {
+    ['GAS modularization: four core files reproduce the approved Version 1.0.9 backend exactly', () => {
       assert.equal(CORE_FILES.length,4);
-      assert.equal(createHash('sha256').update(core).digest('hex'),'e48472b5846f66fe4e8c4da0a53d5fc61f7f7dd6187c2612d5e87896dae6d3af');
+      assert.equal(createHash('sha256').update(core).digest('hex'),'939ddb3ce630d068d7329ee3a990235043650ad1a033589f4d305ada43657376');
       assert.equal(createHash('sha256').update(reports).digest('hex'),'519ac3816661b0bf8e04b5210da0d9473f19cd2ceefbaf99f818ad62b4911f54');
     }],
     ['GAS modularization: reporting declarations are isolated without duplicates or missing functions', () => {
