@@ -84,10 +84,10 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
           const title = link?.title || 'Resource Link';
           const description = link?.description || '';
           return (
-            <div
+            <button type="button"
               key={linkId}
               onClick={() => onQuickLinkClick(link)}
-              className="py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 cursor-pointer group hover:bg-slate-50/80 -mx-2 px-2 rounded-lg transition-colors"
+              className="min-h-11 w-full text-left py-2.5 sm:first:pt-1 sm:last:pb-1 flex items-center justify-between gap-3 cursor-pointer group hover:bg-slate-50/80 px-2 rounded-lg transition-colors"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-7 h-7 rounded-lg bg-slate-100 group-hover:bg-slate-200 flex items-center justify-center shrink-0 transition-colors">
@@ -111,7 +111,7 @@ export const QuickLinksWidget: React.FC<QuickLinksWidgetProps> = ({
               </div>
 
               <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-700 shrink-0" />
-            </div>
+            </button>
           );
         })}
       </div>

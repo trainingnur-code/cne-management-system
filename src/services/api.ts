@@ -694,7 +694,8 @@ export class ApiService {
 
     // If backend URL is not configured, fail closed for authentication & mutations
     if (!apiUrl) {
-      return this.executeLocalMockAction<T>(action, params, session);
+      if ((import.meta as any).env?.DEV === true) return this.executeLocalMockAction<T>(action, params, session);
+      return {success:false,errorCode:'BACKEND_NOT_CONFIGURED',message:'CNE backend URL is missing or invalid. Please contact the administrator.'};
     }
 
     const shouldSendSession = !PUBLIC_UNAUTHENTICATED_ACTIONS.has(action);

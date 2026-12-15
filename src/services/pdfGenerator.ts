@@ -1062,7 +1062,7 @@ export function generateCNESessionPdf(
 
       p.name || 'Officer',
 
-      p.designation || 'Nursing Officer',
+      p.designation?.trim() || 'Not recorded',
 
       scoreStr,
 

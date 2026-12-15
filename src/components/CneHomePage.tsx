@@ -1,3 +1,4 @@
+import type { HomeDashboardData } from '../types';
 import {LegacyPopup} from './common/LegacyPopup';
 import { CneButton } from './common/CneUi';
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
@@ -15,12 +16,12 @@ import {
   ViewMode
 } from '../types';
 import { ApiService } from '../services/api';
+import { responseRetrievedAt } from '../services/memoryCache';
 import {
   INITIAL_CHAIRPERSON_MESSAGE,
   INITIAL_COORDINATOR_DESK,
   INITIAL_NEWS_EVENTS,
   INITIAL_QUICK_LINKS,
-  INITIAL_PROGRAM_IMPACT
 } from '../services/initialData';
 import { formatCneDateTimeDisplay, formatCneDateDisplay, getCneParticipatingWards, parseToIsoDateString, getIndiaTodayIsoDate, getSafeExternalUrl } from '../utils';
 import { useToast } from './Toast';
@@ -76,9 +77,16 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
   const [quickLinks, setQuickLinks] = useState<QuickLinkItem[]>(() => ApiService.getCachedData<QuickLinkItem[]>('getQuickLinks') || INITIAL_QUICK_LINKS);
   const [coordinatorDesk, setCoordinatorDesk] = useState<CoordinatorDeskInfo>(() => ApiService.getCachedData<CoordinatorDeskInfo>('getCoordinatorDesk') || INITIAL_COORDINATOR_DESK);
   const [chairpersonPhotoUrl, setChairpersonPhotoUrl] = useState('');
-  const [impactStats, setImpactStats] = useState<ProgramImpactStats | null>(() => ApiService.getCachedHomeDashboard()?.impactStats || INITIAL_PROGRAM_IMPACT);
+  const [impactStats, setImpactStats] = useState<ProgramImpactStats | null>(() => ApiService.getCachedHomeDashboard()?.impactStats || null);
   const [impactLoading, setImpactLoading] = useState(false);
   const [impactError, setImpactError] = useState<string | null>(null);
+  const [homeStatus,setHomeStatus]=useState<'loading'|'ready'|'cached'|'error'>(()=>ApiService.getCachedHomeDashboard()?'cached':'loading');
+  const [homeError,setHomeError]=useState('');
+  const [homeRetrievedAt,setHomeRetrievedAt]=useState<number|null>(null);
+  const [retry,setRetry]=useState(0);
+  const homeValid=useRef<{session:string;day:string;data:HomeDashboardData}|null>(null);
+  const lastRetry=useRef(0);
+  const [galleryStale,setGalleryStale]=useState(false);
   const cnoMessage = {
     ...INITIAL_CHAIRPERSON_MESSAGE,
     photoUrl: chairpersonPhotoUrl
@@ -105,11 +113,15 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
     setSelectedQuickLink(null);
     setSelectedClass(null);
 
-    const cachedHome = ApiService.getCachedHomeDashboard();
+    const day=getIndiaTodayIsoDate();
+    const forceFresh=lastRetry.current!==retry;lastRetry.current=retry;
+    const cachedHome = ApiService.getCachedHomeDashboard() || (homeValid.current?.session===sessionKey&&homeValid.current.day===day?homeValid.current.data:null);
+    setHomeStatus(cachedHome?'cached':'loading');
+    setHomeError('');
     const cachedImpact = cachedHome?.impactStats;
     // Never keep the previous employee's impact or CNE preview after a session change.
     setUpcomingClasses(cachedHome?.upcomingClasses || []);
-    setImpactStats(cachedImpact || INITIAL_PROGRAM_IMPACT);
+    setImpactStats(cachedImpact || null);
     if (cachedHome) {
       setNewsEvents(cachedHome.newsEvents || INITIAL_NEWS_EVENTS);
       setQuickLinks(cachedHome.quickLinks || INITIAL_QUICK_LINKS);
@@ -126,11 +138,13 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
     // never delay today's CNE, news or other homepage content.
     setGalleryLoading(true);
     setGalleryLoadFailed(false);
+    setGalleryStale(false);
     ApiService.getGallery()
       .then((res) => {
         if (!isCurrent()) return;
         if (res.success && Array.isArray(res.data)) {
           setGalleryItems(res.data);
+          setGalleryStale(res.message==='Loaded from local cache');
         } else {
           setGalleryLoadFailed(true);
         }
@@ -158,24 +172,28 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
     // One optimized bootstrap request supplies the lightweight homepage datasets.
     // The backend applies session-aware impact scoping and reuses one CNE Schedule
     // snapshot for both upcoming classes and Program Impact.
-    const requestHome=ApiService.getHomeDashboard(false);
+    const requestHome=ApiService.getHomeDashboard(forceFresh);
     requestHome
       .then((res) => {
         if (!isCurrent()) return;
         if (res.success && res.data) {
+          homeValid.current={session:sessionKey,day,data:res.data};
+          setHomeStatus('ready');setHomeRetrievedAt(responseRetrievedAt(res));
           setUpcomingClasses(res.data.upcomingClasses || []);
           setNewsEvents(res.data.newsEvents || INITIAL_NEWS_EVENTS);
           setQuickLinks(res.data.quickLinks || INITIAL_QUICK_LINKS);
           setCoordinatorDesk(res.data.coordinatorDesk || INITIAL_COORDINATOR_DESK);
-          setImpactStats(res.data.impactStats || cachedImpact || INITIAL_PROGRAM_IMPACT);
-          setImpactError(null);
+          setImpactStats(res.data.impactStats || cachedImpact || null);
+          setImpactError(res.data.impactStats?null:'Impact metrics unavailable.');
         } else {
+          setHomeStatus(cachedHome?'cached':'error');setHomeError(res.message || 'Unable to retrieve Home data.');
           if (!cachedImpact) setImpactError(res.message || 'Unable to load impact metrics');
         }
       })
       .catch((err) => {
         if (!isCurrent()) return;
         console.warn('[Home Data] Dashboard bootstrap error:', err);
+        setHomeStatus(cachedHome?'cached':'error');setHomeError('Unable to retrieve Home data.');
         if (!cachedImpact) setImpactError('Unable to load impact metrics');
       })
       .finally(() => {
@@ -188,7 +206,7 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
       active = false;
       homeRequestRef.current += 1;
     };
-  }, [sessionKey]);
+  }, [sessionKey,retry]);
 
   const handleQuickLinkClick = (item: QuickLinkItem) => {
     if (!item) return;
@@ -222,8 +240,14 @@ export const CneHomePage: React.FC<CneHomePageProps> = ({
       String(a.cneId || '').localeCompare(String(b.cneId || '')));
   const totalScheduledCount = openClasses.length;
 
+  const demo=!ApiService.getAppsScriptUrl() && (import.meta as any).env?.DEV===true;
+  if(homeStatus==='error'||homeStatus==='loading')return <div className="cne-page-screen p-4"><div className="rounded-xl border border-teal-200 bg-white p-4" role={homeStatus==='error'?'alert':'status'}>{homeStatus==='loading'?'Retrieving CNE dashboard…':<><h2 className="font-bold">CNE dashboard unavailable</h2><p className="mt-2 text-sm">{homeError}</p><button type="button" className="mt-3 min-h-11 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white" onClick={()=>setRetry(n=>n+1)}>Retry</button></>}</div></div>;
   return (
     <div className="cne-page-screen space-y-4 pb-4 sm:space-y-5">
+      {!demo&&homeStatus==='ready'&&homeRetrievedAt!==null&&<p className="text-xs text-slate-600">Dashboard data retrieved: {new Date(homeRetrievedAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</p>}
+      {demo&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Development demonstration — not live CNE records.</p>}
+      {galleryStale&&<p role="status" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Class photos are from previously retrieved cached data.</p>}
+      {homeStatus==='cached'&&<div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Showing previously retrieved dashboard data. {homeError||'Fresh retrieval in progress.'} {homeError&&<button type="button" className="ml-2 min-h-11 font-semibold underline" onClick={()=>setRetry(n=>n+1)}>Retry</button>}</div>}
       {/* Responsive homepage: leadership/guidance in main; impact/today's schedule in sidebar. */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Main content (7 columns on desktop): Chairperson, Coordinator Desk, Certification. */}

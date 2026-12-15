@@ -570,7 +570,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
           } else {
             const overloaded = ['AI_TEMPORARILY_UNAVAILABLE', 'AI_RATE_LIMITED'].includes(code);
             const apiQuota = code === 'AI_QUOTA_LIMITED';
-            const configurationError = ['AI_CONFIGURATION_ERROR', 'AI_MODEL_NOT_FOUND', 'AI_REQUEST_REJECTED'].includes(code);
+            const configurationError = ['AI_CONFIGURATION_ERROR', 'AI_MODEL_NOT_FOUND', 'AI_REQUEST_REJECTED'].includes(code) || /No eligible generation or verification model/i.test(msg);
             const retrySafe = recovered.safeToRetry && !apiQuota && !configurationError;
             const clinical=code==='TOPIC_REVIEW_FAILED';
             const educational=clinical&&/Independent educational review rejected/i.test(msg);
@@ -580,7 +580,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               : code === 'AI_INVALID_RESPONSE' ? 'Gemini Returned an Invalid Response'
               : 'AI Generation Could Not Be Confirmed';
             const advice = apiQuota ? 'Ask the administrator to check Gemini API quota and usage limits.'
-              : configurationError ? 'Ask the administrator to review the Gemini API configuration.'
+              : configurationError ? 'Ask the administrator to retrieve and test generation and verification credentials separately in System Health → AI Models; check each stage’s eligible models and quotas.'
               : retrySafe ? 'The system found no completed AI batch and the application quota is available. You can retry later.'
               : recovered.message||'A safe retry cannot yet be confirmed. Recheck recovery status before another attempt.';
             setFailureDialog({title, message: `${msg} ${advice}`, type: clinical?'validation':'technical', retrySafe});

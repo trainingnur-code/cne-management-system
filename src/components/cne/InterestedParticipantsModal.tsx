@@ -330,7 +330,7 @@ export const InterestedParticipantsModal: React.FC<InterestedParticipantsModalPr
                             {p.employeeName || '—'}
                           </td>
                           <td className="py-2.5 px-3 text-slate-700">
-                            {p.designation || 'Nursing Officer'}
+                            {p.designation?.trim() || 'Not recorded'}
                           </td>
                           <td className="py-2.5 px-3 text-slate-600 font-mono text-[11px]">
                             {p.interestedAt ? formatEventTimestampIST(p.interestedAt) : '—'}

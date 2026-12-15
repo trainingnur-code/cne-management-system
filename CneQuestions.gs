@@ -3739,14 +3739,14 @@ function cneRecordConfirmedAttendanceBatch_(cneId, people, actor, sheet, returnR
       var row=old.values.slice();
       if (t==='EXTERNAL' && eid && !row[2]) row[2]=eid;
       if (!row[3] && name) row[3]=name;
-      if (!row[5] && person.designation) row[5]=sanitizeCellInput(String(person.designation));
+      if (!String(row[5]==null?'':row[5]).trim() && (t==='EXTERNAL'||String(person.designation||'').trim())) row[5]=sanitizeCellInput(t==='EXTERNAL'?'External Participant':String(person.designation||''));
       if (!cneParticipantHasConfirmedAttendance_(row)) {
         row[6]='ATTENDED'; row[7]=source;
       }
       if (JSON.stringify(row)!==JSON.stringify(old.values)) updates.push({row:old.row,values:row});
     } else {
       var values=[person.participantId||('PART-'+Utilities.getUuid()),cneId,eid,name,t,
-        sanitizeCellInput(String(person.designation||'')),'ATTENDED',source,
+        sanitizeCellInput(t==='EXTERNAL'?'External Participant':String(person.designation||'')),'ATTENDED',source,
         'NOT_TAKEN','','','','','','','','',now,String(actor||'SYSTEM')];
       if(values.length!==19)throw new Error('Invalid participant row width.');
       inserts.push(values);
@@ -3850,10 +3850,11 @@ function saveUnifiedPostTest_(cneId, participantId, participantType, name, desig
       cneExternalName1_(existing[3])!==cneExternalName1_(name))
     throw new Error('EXTERNAL_IDENTITY_NAME_MISMATCH');
   var now=timestamp || new Date().toISOString();
+  designation=sanitizeCellInput(participantType==='EXTERNAL'?'External Participant':String(designation||''));
   var row=existing?existing.slice():['PART-'+Utilities.getUuid(),cneId,participantId,name,participantType,designation,
     'ATTENDED','POST_TEST','NOT_TAKEN','','','','','','','','',now,String(actor||'POST_TEST')];
   row[2]=participantId; if(!row[3])row[3]=sanitizeCellInput(name);
-  if(!row[5])row[5]=sanitizeCellInput(designation);
+  if(!String(row[5]==null?'':row[5]).trim()&&designation)row[5]=designation;
   if(!cneParticipantHasConfirmedAttendance_(row)) {
     row[6]='ATTENDED';row[7]='POST_TEST';
   }

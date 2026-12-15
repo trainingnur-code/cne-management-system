@@ -253,7 +253,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         participantsToSubmit.push({
           employeeId: empId,
           name: off ? off.name : empId,
-          designation: off?.designation || 'Staff Nurse',
+          designation: off?.designation || '',
           department: cne.area || '',
           remarks: 'In-person attendee'
         });
@@ -264,7 +264,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
         participantsToSubmit.push({
           name: ext.name,
           email:ext.email,
-          designation: 'Guest / External Participant',
+          designation: 'External Participant',
           department: cne.area || '',
           remarks: 'External attendee'
         });
@@ -660,6 +660,7 @@ export const CNEParticipantsModal: React.FC<CNEParticipantsModalProps> = ({
                           <div className="text-[11px] text-slate-500">
                             {p.employeeId || ''}
                           </div>
+                          <div className="text-[10px] text-slate-500">{p.designation?.trim() || 'Not recorded'}</div>
                         </td>
                         <td data-field="Evaluation score" className="px-3 py-2 font-medium">
                           {isPostTest && typeof p.score === 'number' ? (

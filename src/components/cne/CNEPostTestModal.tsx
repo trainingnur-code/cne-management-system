@@ -1,3 +1,4 @@
+import { DetailDialog, detailButton, detailPrimary } from '../common/DetailDialog';
 import { WorkspacePage } from '../common/WorkspacePage';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -74,6 +75,8 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [imagesReady, setImagesReady] = useState<Record<string, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitConfirmation,setSubmitConfirmation]=useState<{count:number;fingerprint:string}|null>(null);
+  const confirmationRef=useRef<string|null>(null);
   const [submissionResult, setSubmissionResult] = useState<PostTestSubmissionResult | null>(null);
   const [checkingSavedSubmission, setCheckingSavedSubmission] = useState(false);
   const [submissionUncertain, setSubmissionUncertain] = useState(false);
@@ -100,6 +103,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
   };
 
   const resetQuestionState = () => {
+    confirmationRef.current=null;setSubmitConfirmation(null);
     setTopic('');
     setQuestions([]);
     setAnswers({});
@@ -468,8 +472,10 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
     submittingRef.current = false;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const cancelSubmitConfirmation = () => { confirmationRef.current=null;setSubmitConfirmation(null); };
+
+  const handleSubmit = async (e?: React.FormEvent, confirmed?: string) => {
+    e?.preventDefault();
     if (submittingRef.current || isSubmitting || submissionResult || submissionUncertain || checkingSavedSubmission) return;
 
     const directEmployeeId = isDirectAuthenticatedFlow ? normalizeEmployeeId(user?.employeeId || '') : '';
@@ -497,11 +503,15 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
     }
 
     const unansweredCount = questions.filter((q) => !answers[q.id]).length;
-    if (unansweredCount > 0) {
-      if (!window.confirm(`You have ${unansweredCount} unanswered questions. Submit anyway?`)) {
-        return;
-      }
+    const fingerprint=JSON.stringify([flowKeyRef.current,resolvedCneId,qrToken,targetEmployeeId,participantVerificationToken,questions.map(q=>q.id),answers]);
+    if (confirmed!==undefined && (confirmed!==fingerprint || confirmationRef.current!==confirmed)) { confirmationRef.current=null;setSubmitConfirmation(null);return; }
+    if (unansweredCount > 0 && confirmed===undefined) {
+      confirmationRef.current=fingerprint;
+      setSubmitConfirmation({count:unansweredCount,fingerprint});
+      return;
     }
+    confirmationRef.current=null;
+    setSubmitConfirmation(null);
 
     submittingRef.current = true;
     setIsSubmitting(true);
@@ -991,6 +1001,7 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
       </div>
     </div>
+    {submitConfirmation&&<DetailDialog title="Submit Post-Test?" onClose={cancelSubmitConfirmation} canClose={!isSubmitting}><p>You have {submitConfirmation.count} unanswered question(s). Review your answers or submit the post-test.</p><div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className={detailButton} onClick={cancelSubmitConfirmation}>Review questions</button><button type="button" className={detailPrimary} disabled={isSubmitting} onClick={()=>{if(confirmationRef.current===submitConfirmation.fingerprint)void handleSubmit(undefined,submitConfirmation.fingerprint);}}>Confirm &amp; Submit</button></div></DetailDialog>}
     </WorkspacePage>
   );
 };

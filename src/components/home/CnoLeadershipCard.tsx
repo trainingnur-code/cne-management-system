@@ -1,5 +1,5 @@
 import { CneToolbar } from '../common/CneUi';
-import React from 'react';
+import React, {useState} from 'react';
 import {
   GraduationCap,
   ShieldCheck,
@@ -22,6 +22,7 @@ export const CnoLeadershipCard: React.FC<CnoLeadershipCardProps> = ({
   accentColor = 'emerald',
   compact = false
 }) => {
+  const [expanded,setExpanded]=useState(false);
   const headerGradient = {
     emerald: 'from-emerald-800 via-emerald-700 to-teal-800',
     blue: 'from-blue-900 via-indigo-800 to-slate-900',
@@ -136,7 +137,8 @@ export const CnoLeadershipCard: React.FC<CnoLeadershipCardProps> = ({
         </div>
 
         {/* Message Paragraphs */}
-        <div className="space-y-3 text-xs sm:text-[13px] text-slate-700 leading-relaxed border-t border-slate-100 pt-5">
+        <button type="button" aria-expanded={expanded} aria-controls="cne-leadership-message" className="min-h-11 text-sm font-semibold text-teal-800 sm:hidden" onClick={()=>setExpanded(v=>!v)}>{expanded?'Hide message':'Read leadership message'}</button>
+        <div id="cne-leadership-message" className={`${expanded?'block':'hidden'} sm:block space-y-3 text-xs sm:text-[13px] text-slate-700 leading-relaxed border-t border-slate-100 pt-5`}>
           {Array.isArray(cnoMessage.message) && cnoMessage.message.length > 0 ? (
             cnoMessage.message.map((para, idx) => <p key={idx}>{para}</p>)
           ) : typeof cnoMessage.message === 'string' && cnoMessage.message.trim() ? (

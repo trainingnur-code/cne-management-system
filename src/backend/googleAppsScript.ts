@@ -5170,7 +5170,7 @@ function cneCreateCneCommit1_(params,session,creationState) {
         var retryRaw=params.staffEmpIds!==undefined?params.staffEmpIds:params.staffEmpId;var retryStaff=Array.isArray(retryRaw)?retryRaw.join(', '):(retryRaw||'');
         var retryIds=String(retryStaff).split(/[,;\\n]+/).map(normalizeEmpId).filter(Boolean),retryNames={};
         prepareMutationOfficerBatch55_(retryIds);
-        for(var ri=0;ri<retryIds.length;ri++){var ro=findOfficerById(retryIds[ri]);if(!ro)return {success:false,errorCode:'CREATION_RECOVERY_ROSTER_CHANGED',message:'An original attendee is no longer in the staff master. Administrator review required.'};retryNames[retryIds[ri]]=ro.name;}
+        for(var ri=0;ri<retryIds.length;ri++){var ro=findOfficerById(retryIds[ri]);if(!ro)return {success:false,errorCode:'CREATION_RECOVERY_ROSTER_CHANGED',message:'An original attendee is no longer in the staff master. Administrator review required.'};retryNames[retryIds[ri]]={name:String(ro.name||'').trim(),designation:String(ro.designation||'').trim()};}
         var retryPeople=cneBuildRetrospectiveAttendees_(retryStaff,Array.isArray(params.externalStaffParticipants)?params.externalStaffParticipants.join(', '):params.externalStaffParticipants,retryNames,params.externalParticipants);
         var confirmed=cneConfirmCreationAttendance1_(retrySheet,receipt,retryPeople,retrySession.session,cneParticipantSheet_());
         if(!confirmed.success)return confirmed;
@@ -5473,7 +5473,7 @@ function cneCreateCneCommit1_(params,session,creationState) {
       if (!validatedStaff57) {
         return { success: false, errorCode: 'OFFICER_DATA_CHANGED', message: 'Participant Employee ID is no longer present in Officers data: ' + staffClean[staffIdx] };
       }
-      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]=String(validatedStaff57.name||'').trim();
+      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]={name:String(validatedStaff57.name||'').trim(),designation:String(validatedStaff57.designation||'').trim()};
     }
 
     logPerf("Create CNE [employee validation]",zip56Stage);zip56Stage=Date.now();
@@ -9192,6 +9192,7 @@ function handleSetupAndVerifyCNESheets(params, session) {
 
   return setupAndVerifyCNESheets(session ? session.employeeId : 'ADMIN', session);
 }
+
 
 /**
  * ============================================================================
@@ -12934,14 +12935,14 @@ function cneRecordConfirmedAttendanceBatch_(cneId, people, actor, sheet, returnR
       var row=old.values.slice();
       if (t==='EXTERNAL' && eid && !row[2]) row[2]=eid;
       if (!row[3] && name) row[3]=name;
-      if (!row[5] && person.designation) row[5]=sanitizeCellInput(String(person.designation));
+      if (!String(row[5]==null?'':row[5]).trim() && (t==='EXTERNAL'||String(person.designation||'').trim())) row[5]=sanitizeCellInput(t==='EXTERNAL'?'External Participant':String(person.designation||''));
       if (!cneParticipantHasConfirmedAttendance_(row)) {
         row[6]='ATTENDED'; row[7]=source;
       }
       if (JSON.stringify(row)!==JSON.stringify(old.values)) updates.push({row:old.row,values:row});
     } else {
       var values=[person.participantId||('PART-'+Utilities.getUuid()),cneId,eid,name,t,
-        sanitizeCellInput(String(person.designation||'')),'ATTENDED',source,
+        sanitizeCellInput(t==='EXTERNAL'?'External Participant':String(person.designation||'')),'ATTENDED',source,
         'NOT_TAKEN','','','','','','','','',now,String(actor||'SYSTEM')];
       if(values.length!==19)throw new Error('Invalid participant row width.');
       inserts.push(values);
@@ -13045,10 +13046,11 @@ function saveUnifiedPostTest_(cneId, participantId, participantType, name, desig
       cneExternalName1_(existing[3])!==cneExternalName1_(name))
     throw new Error('EXTERNAL_IDENTITY_NAME_MISMATCH');
   var now=timestamp || new Date().toISOString();
+  designation=sanitizeCellInput(participantType==='EXTERNAL'?'External Participant':String(designation||''));
   var row=existing?existing.slice():['PART-'+Utilities.getUuid(),cneId,participantId,name,participantType,designation,
     'ATTENDED','POST_TEST','NOT_TAKEN','','','','','','','','',now,String(actor||'POST_TEST')];
   row[2]=participantId; if(!row[3])row[3]=sanitizeCellInput(name);
-  if(!row[5])row[5]=sanitizeCellInput(designation);
+  if(!String(row[5]==null?'':row[5]).trim()&&designation)row[5]=designation;
   if(!cneParticipantHasConfirmedAttendance_(row)) {
     row[6]='ATTENDED';row[7]='POST_TEST';
   }
@@ -14653,7 +14655,7 @@ function handleSubmitPostTest(params, session) {
       return { success: false, errorCode: 'INVALID_EMPLOYEE_ID', message: 'Verified employee is no longer present in the Officers data.' };
     }
     participantName = liveParticipantOfficer.name;
-    designation = liveParticipantOfficer.designation || 'Nursing Officer';
+    designation = String(liveParticipantOfficer.designation || '').trim();
     department = liveParticipantOfficer.department || record.area || '';
   } else if (participantType === 'EXTERNAL') {
     participantName = verification ? String(verification.participantName||'') : '';
@@ -15009,7 +15011,7 @@ function handleAddManualParticipants(params, session) {
       message:'External participant IDs cannot be entered directly. Supply the email address.'};
     var manualName = sanitizeCellInput(rawItem.name || '');
     if(externalEmail) empId=makeExternalParticipantId(externalEmail,manualName);
-    var designation = sanitizeCellInput(rawItem.designation || 'Staff Nurse');
+    var designation = 'External Participant';
     var department = sanitizeCellInput(rawItem.department || record.area);
     var remarks = sanitizeCellInput(rawItem.remarks || 'Manual Attendance Recorded');
 
@@ -15027,7 +15029,7 @@ function handleAddManualParticipants(params, session) {
         };
       }
       manualName = officer.name;
-      designation = officer.designation || designation;
+      designation = String(officer.designation || '').trim();
       department = officer.department || department;
 
       if (seenBatchEmpIds[empId]) {
@@ -15472,7 +15474,7 @@ function handleFinalizeCNE(params, session) {
       finalRow[ix]=value;
     }
     setFinalField_('status','Completed');
-    setFinalField_('adminremarks',remarksSummary);
+    // Preserve original Admin_Remarks exactly; finalization summary belongs in the audit log.
     if(isWardFinalize) {
       var rawAllotted=finalRow[colMap['totalallottedstaff']];
       var allotted=(rawAllotted!=='' && rawAllotted!==null && rawAllotted!==undefined &&
@@ -15492,7 +15494,7 @@ function handleFinalizeCNE(params, session) {
     logPerf("Finalize CNE [write and QR closure]",zip56Stage);zip56Stage=Date.now();
 
     // 9. Write audit log
-    logAuditAction('FINALIZE_CNE', session.employeeId, 'Finalized CNE: ' + cneId + ' (status updated to Completed in CNE Schedule)', 'SUCCESS');
+    logAuditAction('FINALIZE_CNE', session.employeeId, remarksSummary + ' (status updated to Completed in CNE Schedule)', 'SUCCESS');
     
     logPerf("Finalize CNE [audit]",zip56Stage);zip56Stage=Date.now();
     var finalizedRecord=params.returnRecord===true?cneAttendanceRecord55_(cneId,liveRecord,session,registered,{sheet:cneSheet,colMap:colMap,row:finalRow}):null;
@@ -16964,7 +16966,7 @@ function handleRegisterCneInterest(params, session) {
     } catch (oe) {}
 
     var empName = (officer && officer.name) ? officer.name : (activeSession.name || '');
-    var designation = (officer && officer.designation) ? officer.designation : (activeSession.designation || 'Nursing Officer');
+    var designation = officer ? String(officer.designation || '').trim() : ''; 
 
     // Interest records intentionally do not contain Department/Area.
     // Only the authenticated employee's identity and designation are saved.
@@ -17026,7 +17028,7 @@ function handleRegisterCneInterest(params, session) {
       }
       // Re-registering after withdrawal: update existing row
       var changes={};changes[statusCol]='INTERESTED';changes[updAtCol]=nowTimestamp;
-      if(empName)changes[nameCol]=empName;if(designation)changes[desigCol]=designation;
+      if(empName)changes[nameCol]=empName;if(designation&&!String(data[existingRowIndex-2][desigCol]||'').trim())changes[desigCol]=sanitizeCellInput(designation);
       cneWriteAdjacentFields_(sheet,existingRowIndex,changes);
       SpreadsheetApp.flush();
     } else {
@@ -17037,7 +17039,7 @@ function handleRegisterCneInterest(params, session) {
       newRow[cneCol] = cneId;
       newRow[empCol] = empId;
       newRow[nameCol] = empName;
-      newRow[desigCol] = designation;
+      newRow[desigCol] = sanitizeCellInput(designation);
       newRow[statusCol] = 'INTERESTED';
       newRow[intAtCol] = nowTimestamp;
       newRow[updAtCol] = nowTimestamp;
@@ -17300,7 +17302,7 @@ function handleGetCneInterestedParticipants(params, session) {
       cneId: cneId,
       employeeId: String(data[r][empCol] || '').trim(),
       employeeName: String(data[r][nameCol] || '').trim(),
-      designation: String(data[r][desigCol] || 'Nursing Officer').trim(),
+      designation: String(data[r][desigCol] || '').trim(),
       status: st,
       interestedAt: formatDateValue(data[r][intAtCol]),
       updatedAt: formatDateValue(data[r][updAtCol])

@@ -2039,7 +2039,7 @@ function cneCreateCneCommit1_(params,session,creationState) {
         var retryRaw=params.staffEmpIds!==undefined?params.staffEmpIds:params.staffEmpId;var retryStaff=Array.isArray(retryRaw)?retryRaw.join(', '):(retryRaw||'');
         var retryIds=String(retryStaff).split(/[,;\n]+/).map(normalizeEmpId).filter(Boolean),retryNames={};
         prepareMutationOfficerBatch55_(retryIds);
-        for(var ri=0;ri<retryIds.length;ri++){var ro=findOfficerById(retryIds[ri]);if(!ro)return {success:false,errorCode:'CREATION_RECOVERY_ROSTER_CHANGED',message:'An original attendee is no longer in the staff master. Administrator review required.'};retryNames[retryIds[ri]]=ro.name;}
+        for(var ri=0;ri<retryIds.length;ri++){var ro=findOfficerById(retryIds[ri]);if(!ro)return {success:false,errorCode:'CREATION_RECOVERY_ROSTER_CHANGED',message:'An original attendee is no longer in the staff master. Administrator review required.'};retryNames[retryIds[ri]]={name:String(ro.name||'').trim(),designation:String(ro.designation||'').trim()};}
         var retryPeople=cneBuildRetrospectiveAttendees_(retryStaff,Array.isArray(params.externalStaffParticipants)?params.externalStaffParticipants.join(', '):params.externalStaffParticipants,retryNames,params.externalParticipants);
         var confirmed=cneConfirmCreationAttendance1_(retrySheet,receipt,retryPeople,retrySession.session,cneParticipantSheet_());
         if(!confirmed.success)return confirmed;
@@ -2342,7 +2342,7 @@ function cneCreateCneCommit1_(params,session,creationState) {
       if (!validatedStaff57) {
         return { success: false, errorCode: 'OFFICER_DATA_CHANGED', message: 'Participant Employee ID is no longer present in Officers data: ' + staffClean[staffIdx] };
       }
-      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]=String(validatedStaff57.name||'').trim();
+      retrospectiveNames57[normalizeEmpId(staffClean[staffIdx])]={name:String(validatedStaff57.name||'').trim(),designation:String(validatedStaff57.designation||'').trim()};
     }
 
     logPerf("Create CNE [employee validation]",zip56Stage);zip56Stage=Date.now();
@@ -5821,4 +5821,5 @@ function handleSetupAndVerifyCNESheets(params, session) {
 
   return setupAndVerifyCNESheets(session ? session.employeeId : 'ADMIN', session);
 }
+
 

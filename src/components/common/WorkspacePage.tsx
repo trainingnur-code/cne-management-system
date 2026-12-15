@@ -2,6 +2,7 @@ import React, { useCallback, useLayoutEffect, useRef, useSyncExternalStore } fro
 import { createPortal } from 'react-dom';
 import { ArrowLeft } from 'lucide-react';
 import './workspace-page.css';
+import { DetailDialog, detailButton } from './DetailDialog';
 
 // A transient, in-memory presentation stack. No IDs, records, or protected state
 // are stored in the URL, history state, localStorage or sessionStorage. A history marker only records that a workspace is open.
@@ -48,15 +49,28 @@ function releaseWorkspaceHistory() {
   historyUrl='';
   if (same) { historyClosing=true; window.history.back(); }
 }
-function allowExit(items: Entry[]): boolean {
-  if (items.some(item => item.busy())) return false;
-  return !items.some(item => item.dirty()) || window.confirm('Leave this screen and discard any unsaved changes?');
+type PendingExit = { items: Entry[]; stack: Entry[]; proceed: () => void };
+let pendingExit: PendingExit | null = null;
+function cancelExit() { if (pendingExit) { pendingExit=null; notify(); } }
+function confirmExit() {
+  const request=pendingExit;
+  if (!request) return;
+  cancelExit();
+  // Recheck the exact stack and current mutation state, not stale render values.
+  if (request.stack.length!==entries.length || request.stack.some((item,i)=>entries[i]!==item) || request.items.some(item=>item.busy())) return;
+  request.proceed();
 }
-export const canLeaveWorkspace = () => allowExit(entries);
+function allowExit(items: Entry[], proceed?: () => void): boolean {
+  if (pendingExit || items.some(item => item.busy())) return false;
+  if (!items.some(item => item.dirty())) return true;
+  if (proceed) { pendingExit={items:[...items],stack:[...entries],proceed}; notify(); }
+  return false;
+}
+export const canLeaveWorkspace = (proceed?:()=>void) => allowExit(entries,proceed);
 export function requestWorkspaceBack(): void {
   if (typeof CustomEvent !== 'undefined' && !document.dispatchEvent(new CustomEvent('cne:popup-back',{cancelable:true}))) return;
   const item = top();
-  if (item && allowExit([item])) item.close();
+  if (item && allowExit([item],()=>item.close())) item.close();
 }
 
 function openSection(title: string) {
@@ -68,9 +82,13 @@ function openSection(title: string) {
   const existingIndex=entries.findIndex((entry,index)=>index>=parentIndex&&entry.title()===title);
   const remainingIndex=existingIndex>=0?existingIndex:parentIndex;
   const leaving=entries.slice(remainingIndex+1);
-  if (!allowExit(leaving.length?leaving:[parent])) return;
-  if(leaving.length){lastOrigin={owner:entries[remainingIndex].id,scroll:leaving[0].scroll,opener:leaving[0].opener};leaving.slice().reverse().forEach(entry=>entry.close());}
-  if(existingIndex<0)action?.open();
+  const proceed=()=>{
+    const nextAction=parent.sections()?.find(s=>s.pageTitle===title);
+    if(parent.busy() || (title!==parent.title() && (!nextAction || nextAction.disabled)))return;
+    if(leaving.length){lastOrigin={owner:entries[remainingIndex].id,scroll:leaving[0].scroll,opener:leaving[0].opener};leaving.slice().reverse().forEach(entry=>entry.close());}
+    if(existingIndex<0)nextAction?.open();
+  };
+  if (allowExit(leaving.length?leaving:[parent],proceed)) proceed();
 }
 
 export function WorkspaceHost({ children }: { children: React.ReactNode }) {
@@ -85,7 +103,7 @@ export function WorkspaceHost({ children }: { children: React.ReactNode }) {
     window.addEventListener('beforeunload', protect);
     return () => window.removeEventListener('beforeunload', protect);
   }, []);
-  return <><div hidden={hasWorkspace()} className="cne-workspace-base" onClickCapture={rememberOrigin}>{children}</div><div ref={attach} className="cne-workspace-host" /></>;
+  return <><div hidden={hasWorkspace()} className="cne-workspace-base" onClickCapture={rememberOrigin}>{children}</div><div ref={attach} className="cne-workspace-host" />{pendingExit&&<DetailDialog title="Unsaved changes" onClose={cancelExit}><p>Leaving this screen will discard unsaved changes.</p><div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className={detailButton} onClick={cancelExit}>Continue editing</button><button type="button" className="min-h-11 rounded-lg bg-rose-700 px-3 text-xs font-semibold text-white" onClick={confirmExit}>Discard &amp; Leave</button></div></DetailDialog>}</>;
 }
 
 type Props = { title: string; onBack: () => void; busy?: boolean; dirty?: boolean; asPopup?: boolean; sections?: Section[]; children: React.ReactNode };
@@ -110,6 +128,7 @@ export function WorkspacePage(props: Props) {
       const wasTop = top() === item;
       const index = entries.indexOf(item);
       if (index >= 0) entries.splice(index, 1);
+      if(pendingExit?.stack.includes(item)) cancelExit();
       notify();
       const expected = top();
       if (wasTop) window.requestAnimationFrame(() => {

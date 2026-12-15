@@ -24,6 +24,7 @@ interface GalleryProps {
 export const Gallery: React.FC<GalleryProps> = ({ user }) => {
   const [items, setItems] = useState<GalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadNotice,setLoadNotice]=useState('');
   const [activeLightbox, setActiveLightbox] = useState<GalleryItem | null>(null);
 
   // Upload modal state
@@ -51,10 +52,10 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
     try {
       const res = await ApiService.getGallery();
       if (res.success && res.data) {
-        setItems(res.data);
-      }
+        setItems(res.data);setLoadNotice(res.message==='Loaded from local cache'?'Showing previously retrieved photos; live retrieval failed.':'');
+      }else setLoadNotice(res.message||'Unable to retrieve class photos.');
     } catch (e: any) {
-      error('Failed to load gallery items.');
+      setLoadNotice('Unable to retrieve class photos.');error('Failed to load gallery items.');
     } finally {
       setLoading(false);
     }
@@ -153,13 +154,14 @@ export const Gallery: React.FC<GalleryProps> = ({ user }) => {
         )}
       </div>
 
+      {loadNotice&&<div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{loadNotice} <button type="button" disabled={loading} onClick={()=>void loadGallery()} className="min-h-11 font-semibold underline">Retry</button></div>}
       {/* Grid */}
       {loading ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
           <CneSpinner className="w-8 h-8 animate-spin text-teal-600" />
           <span className="text-xs font-medium">Loading data</span>
         </div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && loadNotice ? null : items.length === 0 ? (
         <CneEmptyState className="py-16 text-center bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
           <Images className="w-8 h-8 text-slate-400 mx-auto" />
           <h3 className="text-sm font-bold text-slate-800">No activity photos yet</h3>

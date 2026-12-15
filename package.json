@@ -1,7 +1,7 @@
 {
   "name": "cne-management-system",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.8",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -40,6 +40,8 @@
     "verify:suites": "node scripts/verify-suites.cjs --list",
     "verify:visual": "node scripts/verify-visual-105.cjs",
     "verify:popup": "node scripts/verify-popup-103.cjs",
+    "verify:stabilization": "node scripts/verify-stabilization-106.cjs",
+    "verify:participant": "node scripts/verify-participant-107.cjs && node scripts/verify-suites.cjs v1-stage1-checks",
     "verify:cleanup": "node scripts/verify-suites.cjs zip51-cleanup-checks"
   },
   "dependencies": {

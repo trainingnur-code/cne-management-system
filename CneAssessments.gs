@@ -980,7 +980,7 @@ function handleSubmitPostTest(params, session) {
       return { success: false, errorCode: 'INVALID_EMPLOYEE_ID', message: 'Verified employee is no longer present in the Officers data.' };
     }
     participantName = liveParticipantOfficer.name;
-    designation = liveParticipantOfficer.designation || 'Nursing Officer';
+    designation = String(liveParticipantOfficer.designation || '').trim();
     department = liveParticipantOfficer.department || record.area || '';
   } else if (participantType === 'EXTERNAL') {
     participantName = verification ? String(verification.participantName||'') : '';
@@ -1336,7 +1336,7 @@ function handleAddManualParticipants(params, session) {
       message:'External participant IDs cannot be entered directly. Supply the email address.'};
     var manualName = sanitizeCellInput(rawItem.name || '');
     if(externalEmail) empId=makeExternalParticipantId(externalEmail,manualName);
-    var designation = sanitizeCellInput(rawItem.designation || 'Staff Nurse');
+    var designation = 'External Participant';
     var department = sanitizeCellInput(rawItem.department || record.area);
     var remarks = sanitizeCellInput(rawItem.remarks || 'Manual Attendance Recorded');
 
@@ -1354,7 +1354,7 @@ function handleAddManualParticipants(params, session) {
         };
       }
       manualName = officer.name;
-      designation = officer.designation || designation;
+      designation = String(officer.designation || '').trim();
       department = officer.department || department;
 
       if (seenBatchEmpIds[empId]) {
@@ -1799,7 +1799,7 @@ function handleFinalizeCNE(params, session) {
       finalRow[ix]=value;
     }
     setFinalField_('status','Completed');
-    setFinalField_('adminremarks',remarksSummary);
+    // Preserve original Admin_Remarks exactly; finalization summary belongs in the audit log.
     if(isWardFinalize) {
       var rawAllotted=finalRow[colMap['totalallottedstaff']];
       var allotted=(rawAllotted!=='' && rawAllotted!==null && rawAllotted!==undefined &&
@@ -1819,7 +1819,7 @@ function handleFinalizeCNE(params, session) {
     logPerf("Finalize CNE [write and QR closure]",zip56Stage);zip56Stage=Date.now();
 
     // 9. Write audit log
-    logAuditAction('FINALIZE_CNE', session.employeeId, 'Finalized CNE: ' + cneId + ' (status updated to Completed in CNE Schedule)', 'SUCCESS');
+    logAuditAction('FINALIZE_CNE', session.employeeId, remarksSummary + ' (status updated to Completed in CNE Schedule)', 'SUCCESS');
     
     logPerf("Finalize CNE [audit]",zip56Stage);zip56Stage=Date.now();
     var finalizedRecord=params.returnRecord===true?cneAttendanceRecord55_(cneId,liveRecord,session,registered,{sheet:cneSheet,colMap:colMap,row:finalRow}):null;
@@ -3291,7 +3291,7 @@ function handleRegisterCneInterest(params, session) {
     } catch (oe) {}
 
     var empName = (officer && officer.name) ? officer.name : (activeSession.name || '');
-    var designation = (officer && officer.designation) ? officer.designation : (activeSession.designation || 'Nursing Officer');
+    var designation = officer ? String(officer.designation || '').trim() : ''; 
 
     // Interest records intentionally do not contain Department/Area.
     // Only the authenticated employee's identity and designation are saved.
@@ -3353,7 +3353,7 @@ function handleRegisterCneInterest(params, session) {
       }
       // Re-registering after withdrawal: update existing row
       var changes={};changes[statusCol]='INTERESTED';changes[updAtCol]=nowTimestamp;
-      if(empName)changes[nameCol]=empName;if(designation)changes[desigCol]=designation;
+      if(empName)changes[nameCol]=empName;if(designation&&!String(data[existingRowIndex-2][desigCol]||'').trim())changes[desigCol]=sanitizeCellInput(designation);
       cneWriteAdjacentFields_(sheet,existingRowIndex,changes);
       SpreadsheetApp.flush();
     } else {
@@ -3364,7 +3364,7 @@ function handleRegisterCneInterest(params, session) {
       newRow[cneCol] = cneId;
       newRow[empCol] = empId;
       newRow[nameCol] = empName;
-      newRow[desigCol] = designation;
+      newRow[desigCol] = sanitizeCellInput(designation);
       newRow[statusCol] = 'INTERESTED';
       newRow[intAtCol] = nowTimestamp;
       newRow[updAtCol] = nowTimestamp;
@@ -3627,7 +3627,7 @@ function handleGetCneInterestedParticipants(params, session) {
       cneId: cneId,
       employeeId: String(data[r][empCol] || '').trim(),
       employeeName: String(data[r][nameCol] || '').trim(),
-      designation: String(data[r][desigCol] || 'Nursing Officer').trim(),
+      designation: String(data[r][desigCol] || '').trim(),
       status: st,
       interestedAt: formatDateValue(data[r][intAtCol]),
       updatedAt: formatDateValue(data[r][updAtCol])

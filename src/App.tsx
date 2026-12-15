@@ -116,7 +116,8 @@ const AppContent: React.FC = () => {
       if (event.type === 'popstate' && (handlePopupHistoryBack() || handleWorkspaceHistoryBack())) return;
       const next = readViewFromUrl();
       if (hasWorkspace() && next === activeView) return;
-      if (hasWorkspace() && (rootQrToken || !canLeaveWorkspace())) { writeViewToUrl(activeView, true); return; }
+      if (hasWorkspace() && rootQrToken) { writeViewToUrl(activeView, true); return; }
+      const applyLocation = () => {
       if (ADMIN_VIEWS.includes(next) && user?.employeeId && user.role !== 'ADMIN') {
         info('This section requires administrator access.', 'Access Restricted');
         writeViewToUrl('dashboard', true);
@@ -130,6 +131,9 @@ const AppContent: React.FC = () => {
         setIsLoginOpen(true);
       }
       window.scrollTo({ top: 0, behavior: 'instant' });
+      };
+      if(hasWorkspace() && !canLeaveWorkspace(()=>{writeViewToUrl(next,true);applyLocation();})) {writeViewToUrl(activeView,true);return;}
+      applyLocation();
     };
     window.addEventListener('popstate', handleLocationChange);
     window.addEventListener('hashchange', handleLocationChange);
@@ -188,7 +192,7 @@ const AppContent: React.FC = () => {
   };
 
   const handleLogout = () => {
-    if (hasWorkspace() && !canLeaveWorkspace()) return;
+    const proceed = () => {
     clearQuizDiagnostics();
     void ApiService.signOut().then(result => {
       if (!result.success && !ApiService.getSessionUser()) info('Local sign-out completed. Server invalidation was not confirmed; use emergency logout if needed.', 'Session Security');
@@ -203,6 +207,8 @@ const AppContent: React.FC = () => {
     setRequestedFullCneId(null);
     setCalendarReturnState(null);
     info('You have been signed out.', 'Session Ended');
+    };
+    if (!hasWorkspace() || canLeaveWorkspace(proceed)) proceed();
   };
 
   const handleNavigate = (view: ViewMode) => {
@@ -210,7 +216,7 @@ const AppContent: React.FC = () => {
     if (hasWorkspace() && rootQrToken) { info('Return from the Post-Test before navigating.', 'Post-Test'); return; }
     if (requestPopupBack()) return;
     if (hasWorkspace() && destination === activeView) { requestWorkspaceBack(); return; }
-    if (hasWorkspace() && !canLeaveWorkspace()) { info('Finish the current operation or save your changes before navigating.', 'Workspace'); return; }
+    const proceed = () => {
     if (!user?.employeeId && destination !== 'dashboard') {
       // Every staff-only Quick Link, not just Calendar and Schedule, can be resumed.
       setPendingGuestView(destination);
@@ -232,15 +238,19 @@ const AppContent: React.FC = () => {
     setActiveView(destination);
     writeViewToUrl(destination);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    if (!hasWorkspace() || canLeaveWorkspace(proceed)) proceed();
   };
   const openFullCneDetailsFromCalendar = (cneId: string, context: CalendarViewState) => {
-    if (hasWorkspace() && !canLeaveWorkspace()) return;
+    const proceed = () => {
     if (!user?.employeeId) return;
     setCalendarReturnState(context);
     setRequestedFullCneId(cneId);
     setActiveView('cne-schedule');
     writeViewToUrl('cne-schedule');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    if (!hasWorkspace() || canLeaveWorkspace(proceed)) proceed();
   };
 
   const backToCalendar = () => {
@@ -268,6 +278,7 @@ const AppContent: React.FC = () => {
           onChangePasswordClick={() => setIsChangePasswordOpen(true)}
           onLogout={handleLogout}
         />
+        {!ApiService.getAppsScriptUrl()&&user?.employeeId&&activeView!=='dashboard'&&<div role="alert" className="mx-3 mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{(import.meta as any).env?.DEV===true?'Development demonstration — backend is not configured.':'CNE backend URL is missing or invalid. Contact the administrator.'}</div>}
         <div className="flex-1 w-full min-w-0 px-3 sm:px-4 lg:px-5 2xl:px-6 pt-3 sm:pt-4 pb-24 md:pb-7">
         {/* Main Content Area */}
         <main className="cne-main-content w-full min-w-0" data-cne-view={user?.employeeId ? activeView : 'dashboard'}>
