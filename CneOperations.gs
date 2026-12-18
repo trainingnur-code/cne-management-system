@@ -120,118 +120,88 @@ function normalizeAreaMatchingKey_(name) {
 }
 
 /**
- * Accesses CNE Staff Count sheet without hardcoding IDs:
- * 1. Checks Script Property CNE_STAFF_COUNT_SPREADSHEET_ID if configured.
- * 2. Checks primary CNE spreadsheet.
- * 3. Checks Officers / Dropdown spreadsheet.
- * Returns Sheet or null if not found.
+ * Staff counts are managed in the main CNE database. No alternate tab,
+ * spreadsheet or property is consulted. The existing execution handle is reused.
  */
 function getCneStaffCountSheet_() {
-  var props = PropertiesService.getScriptProperties();
-  var staffCountId = props.getProperty('CNE_STAFF_COUNT_SPREADSHEET_ID');
-  if (staffCountId && staffCountId.trim() !== '') {
-    try {
-      var ss = SpreadsheetApp.openById(staffCountId.trim());
-      var sheet = ss.getSheetByName('CNE staff count');
-      if (sheet) return sheet;
-    } catch (e) {
-      console.warn('Could not open CNE_STAFF_COUNT_SPREADSHEET_ID: ' + e.message);
-    }
-  }
-  try {
-    var cneSs = getCNESpreadsheet();
-    var cneSheet = cneSs.getSheetByName('CNE staff count');
-    if (cneSheet) return cneSheet;
-  } catch (e) {}
-  try {
-    var dropSs = getSpreadsheet('OFFICERS');
-    var dropSheet = dropSs.getSheetByName('CNE staff count');
-    if (dropSheet) return dropSheet;
-  } catch (e) {}
-  return null;
+  return getCNESpreadsheet().getSheetByName('Emp_Count');
 }
 
 /**
- * Reads CNE staff count master tab with short-term caching (TTL 60s).
- * Logical columns: Name of the IPD/OPD / Area/ward | Final Total
- * Missing area, blank Final Total, or non-numeric Final Total treated as 0 without throwing.
+ * Read only the two authoritative columns, never the rest of this tab.
+ * Accept recognizable headers in the first nonblank row, or headerless data.
+ * A fully blank row is harmless; a partially empty/error/duplicate data row
+ * is not a reliable staffing snapshot. Never silently publish its count as 0.
+ * This helper is strictly read-only and is also used by manual diagnostics.
+ */
+function readCneStaffCountMaster114_() {
+  var fail=function(message){return {success:false,message:message};};
+  try {
+    var sheet=getCneStaffCountSheet_();
+    if (!sheet) return fail('Emp_Count tab is missing in the main CNE database.');
+    var last=sheet.getLastRow();
+    if(last<1)return fail('Emp_Count!A:B has no staff-count records.');
+    var data=sheet.getRange(1,1,last,2).getValues();
+    var map=Object.create(null),count=0,first=true;
+    var error=/^#(?:REF!|N\/A|DIV\/0!|VALUE!|NAME\?|NUM!|NULL!|ERROR!|SPILL!|CALC!|GETTING_DATA|LOADING(?:\.\.\.)?)$/i;
+    var normalizeHeader=function(v){return String(v).trim().toLowerCase().replace(/[^a-z0-9]/g,'');};
+    for(var i=0;i<data.length;i++){
+      var rawArea=data[i][0],rawTotal=data[i][1];
+      var area=String(rawArea==null?'':rawArea).trim(),total=String(rawTotal==null?'':rawTotal).trim();
+      if(!area&&!total)continue;
+      if(error.test(area)||error.test(total))return fail('Formula error in Emp_Count!A:B at row '+(i+1)+'.');
+      if(first){
+        first=false;
+        var ah=normalizeHeader(area),th=normalizeHeader(total);
+        var areaHeader=ah==='area'||ah==='ward'||ah==='department'||ah==='areaward'||ah==='wardarea'||ah==='name'||ah==='wardname'||ah==='areaname'||ah==='departmentname'||ah.indexOf('ipdopd')>=0;
+        var totalHeader=th==='total'||th==='count'||th==='staff'||th==='staffcount'||th==='employeecount'||th==='empcount'||th==='allottedstaff'||th==='totalallottedstaff'||th==='totalstaff'||th==='staffstrength'||th.indexOf('finaltotal')>=0;
+        if(areaHeader&&totalHeader)continue;
+      }
+      var key=normalizeAreaMatchingKey_(area);
+      if(!key||key==='__staff_master_unavailable__'||!total||
+         (typeof rawTotal!=='number'&&typeof rawTotal!=='string')||
+         (typeof rawTotal==='string'&&!/^\d+(?:\.0+)?$/.test(total))){
+        return fail('Missing or invalid ward/count in Emp_Count!A:B at row '+(i+1)+'.');
+      }
+      var num=Number(rawTotal);
+      if(!Number.isSafeInteger(num)||num<0)return fail('Staff count must be a non-negative whole number in Emp_Count!B'+(i+1)+'.');
+      if(Object.prototype.hasOwnProperty.call(map,key))return fail('Duplicate normalized ward name in Emp_Count!A'+(i+1)+'.');
+      map[key]=num;count++;
+    }
+    if(!count)return fail('Emp_Count!A:B has no valid staff-count records.');
+    return {success:true,map:map,validRows:count,lastRow:last};
+  } catch(err) {
+    return fail('Unable to read Emp_Count!A:B from the main CNE database.');
+  }
+}
+
+/**
+ * Retain the existing 60-second display cache. Fresh scheduling always
+ * validates the source, and an unsuccessful refresh never caches 0s.
+ * A new key prevents reuse of the pre-V1.0.14 external-master cache.
  */
 function getCneStaffCountMap_(forceFresh) {
-  var cacheKey = 'cne_staff_count_map';
+  var cacheKey = 'cne_staff_count_map_emp_count_v114';
   if (!forceFresh) {
     try {
       var cached = CacheService.getScriptCache().get(cacheKey);
       if (cached) {
         var parsed = JSON.parse(cached);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object' && Object.keys(parsed).length>0) return parsed;
       }
     } catch (e) {}
   }
 
-  var map = {};
-  try {
-    var sheet = getCneStaffCountSheet_();
-    if (!sheet) throw new Error('CNE staff count master sheet is inaccessible');
-    if (sheet.getLastRow() > 1) {
-      var data = sheet.getDataRange().getValues();
-      if (data.length > 1) {
-        var headerRow = data[0];
-        var areaCol = -1;
-        var totalCol = -1;
-
-        for (var c = 0; c < headerRow.length; c++) {
-          var normH = String(headerRow[c] || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-          if (areaCol === -1 && (
-            normH.indexOf('nameoftheipdopd') !== -1 ||
-            normH.indexOf('areaward') !== -1 ||
-            normH.indexOf('ipdopd') !== -1 ||
-            normH === 'area' || normH === 'ward' || normH === 'department'
-          )) {
-            areaCol = c;
-          }
-          if (totalCol === -1 && (
-            normH === 'finaltotal' ||
-            normH.indexOf('finaltotal') !== -1 ||
-            normH === 'total' ||
-            normH === 'allottedstaff'
-          )) {
-            totalCol = c;
-          }
-        }
-
-        if (areaCol === -1) areaCol = 0;
-        if (totalCol === -1) totalCol = 1;
-
-        for (var r = 1; r < data.length; r++) {
-          var rawArea = String(data[r][areaCol] || '').trim();
-          if (!rawArea) continue;
-          var normKey = normalizeAreaMatchingKey_(rawArea);
-          var rawTotal = data[r][totalCol];
-          var num = 0;
-          var hasValidTotal = false;
-          if (rawTotal !== '' && rawTotal !== null && rawTotal !== undefined) {
-            var parsedNum = Number(rawTotal);
-            if (!isNaN(parsedNum) && isFinite(parsedNum) && parsedNum >= 0) {
-              num = Math.floor(parsedNum);
-              hasValidTotal = true;
-            }
-          }
-          // Legacy getStaffCountForArea_ still treats null as zero; new selection
-          // explicitly distinguishes a missing/invalid count from a genuine zero.
-          map[normKey] = hasValidTotal ? num : null;
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Error reading CNE staff count: ' + err.message);
-    // Distinguish a broken source from an individual ward without a count.
+  var source = readCneStaffCountMaster114_();
+  if(!source.success){
+    try{CacheService.getScriptCache().remove(cacheKey);}catch(ignore){}
+    console.warn('Staff-count master unavailable: '+source.message);
     return { __staff_master_unavailable__: true };
   }
-
+  var map=source.map;
   try {
     CacheService.getScriptCache().put(cacheKey, JSON.stringify(map), 60);
   } catch (ce) {}
-
   return map;
 }
 
@@ -2268,7 +2238,7 @@ function cneCreateCneCommit1_(params,session,creationState) {
   // Retrospective records are Completed; the scheduled workflow starts Scheduled.
   var status = isUnscheduled ? 'Completed' : normalizeCNEStatus(params.status || 'Scheduled');
 
-  // Read the external staff-count master before entering ScriptLock. The resulting map is
+  // Read the staff-count master before entering ScriptLock. The resulting map is
   // the scheduling-time staffing snapshot source; commit-time role/Area authorization is still
   // revalidated under the lock below.
   logPerf("Create CNE [input validation]",zip56Stage);zip56Stage=Date.now();
@@ -3327,7 +3297,7 @@ function handleAddWardLevelSchedule(params, session) {
   }
 
   // Snapshot the staff-count master before entering ScriptLock to avoid holding the
-  // global mutation lock during the external staffing-sheet read.
+  // global mutation lock during the staffing-sheet read.
   logPerf("Ward publish [input validation]",zip55Stage);zip55Stage=Date.now();
   var schedulingStaffMap = getCneStaffCountMap_(true);
   logPerf("Ward publish [staffing master]",zip55Stage);zip55Stage=Date.now();
@@ -5069,7 +5039,7 @@ function handleGetSystemHealth_(params,session) {
   try { ss=getSpreadsheet('CNE'); check('Database','OK','Spreadsheet opened (read only)'); }
   catch(e){ check('Database','ERROR','Unable to open configured spreadsheet'); }
   if(!full){
-    ['Schema','Question Bank','Attendance references','Material processing','Email quota','Gemini configuration','Backup status'].forEach(function(n){check(n,'NOT_CHECKED','Run full diagnostics');});
+    ['Schema','Question Bank','Staff Count','Attendance references','Material processing','Email quota','Gemini configuration','Backup status'].forEach(function(n){check(n,'NOT_CHECKED','Run full diagnostics');});
     return {success:true,data:{checkedAt:new Date().toISOString(),full:false,checks:checks}};
   }
   // Full diagnostics only: no question rows, credentials or answer keys read.
@@ -5082,6 +5052,8 @@ function handleGetSystemHealth_(params,session) {
     var bankDetail=String(bankError.message || bankError);
     check('Question Bank','ERROR',/^QUESTION_BANK_(CONFIG|UNAVAILABLE|MISSING):/.test(bankDetail)?bankDetail:'Question_Index schema or spreadsheet access invalid. Run Admin Verify Sheets.');
   }
+  var staffHealth=readCneStaffCountMaster114_();
+  check('Staff Count',staffHealth.success?'OK':'ERROR',staffHealth.success?'Emp_Count!A:B: '+staffHealth.validRows+' valid unique ward counts (read only)':staffHealth.message);
   if(ss){
     var missing=0, invalid=0, expected=Object.keys(CNE_SHEET_HEADERS).filter(function(n){return n!=='Question_Index';});
     expected.forEach(function(n){try{var sh=ss.getSheetByName(n);if(!sh){missing++;return;}cneHeaderLayout_(sh,CNE_SHEET_HEADERS[n]);}catch(e){invalid++;}});
@@ -5804,6 +5776,7 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
     var allSheets=ss.getSheets();
     for (var j=0;j<allSheets.length;j++) {
       var other=allSheets[j];
+      if (other.getName()==='Emp_Count') continue; // Manually maintained, verified below without writes.
       if (other.getName()==='Question_Index') {
         extras++;
         report.push({tab:'Question_Index (main CNE database)',status:'Unused old Question Bank tab — review only; not read or modified by the app',rowCount:other.getLastRow(),extraTab:true});
@@ -5824,6 +5797,16 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
     }
     // Manual verification may follow bank import or configuration changes.
     try{CacheService.getScriptCache().remove('cne_quiz_unit_summary_v4_'+getQuestionBankSpreadsheetId_());}catch(ignore){}
+
+    // Emp_Count is manually maintained; never create it, write headers,
+    // modify formulas or inspect unrelated columns. Report a warning without
+    // blocking the already-authorized operational schema setup.
+    var staffCheck=readCneStaffCountMaster114_();
+    if(staffCheck.success){
+      report.push({tab:'Emp_Count',status:'Staff counts verified in A:B (read-only): '+staffCheck.validRows+' valid ward rows',rowCount:staffCheck.lastRow});
+    }else{
+      report.push({tab:'Emp_Count',status:'Staff count needs attention (read-only)',error:staffCheck.message});
+    }
 
     // Officers is an external, read-only master. Validate the same detected
     // header row used by login, without assuming the first 12 columns.

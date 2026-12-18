@@ -122,7 +122,7 @@ function getQuestionBankSpreadsheetId_(props) {
   if (!id || !/^[A-Za-z0-9_-]{1,150}$/.test(id)) {
     throw new Error('QUESTION_BANK_CONFIG: Set QUESTION_BANK_SPREADSHEET_ID to the spreadsheet ID (not the URL or tab gid) in Script Properties.');
   }
-  var otherIds = [settings.CNE_SPREADSHEET_ID || settings.SPREADSHEET_ID, settings.DROPDOWN_SPREADSHEET_ID, settings.CNE_STAFF_COUNT_SPREADSHEET_ID];
+  var otherIds = [settings.CNE_SPREADSHEET_ID || settings.SPREADSHEET_ID, settings.DROPDOWN_SPREADSHEET_ID];
   if (otherIds.some(function(other){return String(other || '').trim() === id;})) {
     throw new Error('QUESTION_BANK_CONFIG: QUESTION_BANK_SPREADSHEET_ID must identify a separate spreadsheet, not another configured database.');
   }

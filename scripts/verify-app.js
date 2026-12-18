@@ -2565,7 +2565,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-workflows.js",
     mode: "module",
     expectedChecks: 76,
-    sha256: "aef25770d8cdf8b48d0fb77ed80aa509097b6f466f82306071f4900e24a36556",
+    sha256: "0573b1a628f524b2fb0f19f3192634b75c96d0ed835f9654c16eb58db95863b6",
     source: `/**
  * CNE Business Workflows & Schema Verification Suite
  *
@@ -2968,15 +2968,15 @@ runTest('Ward-Level CNE coverage schema uses six dedicated columns without repur
   assert.ok(codeGs.includes("setCell('totalallottedstaff', 24"), 'Total Allotted Staff must use its own dedicated column');
 });
 
-runTest('Staff-count master lookup is exact, cached, and treats missing/invalid values as zero', () => {
+runTest('Staff-count master uses Emp_Count A:B, exact matching, cached display and fail-closed source', () => {
   const section = codeGs.substring(
     codeGs.indexOf('function normalizeAreaMatchingKey_'),
     codeGs.indexOf('function parseParticipatingWards_')
   );
-  assert.ok(section.includes("getSheetByName('CNE staff count')"), 'Must read CNE staff count tab');
-  assert.ok(section.includes("getProperty('CNE_STAFF_COUNT_SPREADSHEET_ID')"), 'Separate spreadsheet must be configurable through Script Properties');
+  assert.ok(section.includes("getCNESpreadsheet().getSheetByName('Emp_Count')"), 'Must read Emp_Count in main database');
+  assert.ok(!section.includes('CNE_STAFF_COUNT_SPREADSHEET_ID') && section.includes('getRange(1,1,last,2).getValues()') && !section.includes('getDataRange()'), 'Only main spreadsheet A:B read is permitted');
   assert.ok(section.includes("replace(/\\\\s+/g, ' ').toLowerCase()"), 'Area matching must normalize whitespace/case only');
-  assert.ok(section.includes('var num = 0;'), 'Invalid or blank staff total must default to zero');
+  assert.ok(section.includes('Number.isSafeInteger(num)') && section.includes('return { __staff_master_unavailable__: true }'), 'Invalid source must fail closed, not manufacture zero');
   assert.ok(section.includes('return 0;'), 'Missing Area lookup must return zero');
   assert.ok(section.includes("CacheService.getScriptCache().put(cacheKey, JSON.stringify(map), 60)"), 'Staff-count master must use a short cache');
 });
@@ -11954,7 +11954,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       ${validatorCode}
       result=resolveWardLevelWards_(['NICU'],'NICU',{role:'ADMIN'},{__staff_master_unavailable__:true},{NICU:'ACTIVE'});
     `,ctx,{timeout:2500});
-    if (ctx.result.errorCode !== 'WARD_STAFF_MASTER_UNAVAILABLE' || !gs.includes("if (!sheet) throw new Error('CNE staff count master sheet is inaccessible')"))
+    if (ctx.result.errorCode !== 'WARD_STAFF_MASTER_UNAVAILABLE' || !gs.includes("if (!sheet) return fail('Emp_Count tab is missing in the main CNE database.')"))
       throw Error('Master access error silently converted to zero');
   });
   check('Central staff-count and ward master checks start when scheduling forms open', () => {
@@ -17632,9 +17632,9 @@ function runAppsScriptModularizationChecks() {
   const declarations = text => ts.createSourceFile('backend.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS).statements;
   const names = text => declarations(text).filter(ts.isFunctionDeclaration).map(node => node.name?.text);
   const cases = [
-    ['GAS modularization: four core files reproduce the approved Version 1.0.13 backend exactly', () => {
+    ['GAS modularization: four core files reproduce the approved Version 1.0.14 backend exactly', () => {
       assert.equal(CORE_FILES.length,4);
-      assert.equal(createHash('sha256').update(core).digest('hex'),'8b645b9b10a4130721186654ddf9d162bfb907886f95c1633f147f6203ddd3c4');
+      assert.equal(createHash('sha256').update(core).digest('hex'),'ec4c1f8033e66eb163b7aa282bee880b74d0e285f96467ca357b20dc0c6b33f9');
       assert.equal(createHash('sha256').update(reports).digest('hex'),'702a3a763ac0a95bfb988bcd4ad5982baa400d8df0ec0445b762affc973c1efa');
     }],
     ['GAS modularization: reporting declarations are isolated without duplicates or missing functions', () => {
@@ -17766,6 +17766,7 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-bank17-110.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-posttest-111.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-bank-db-113.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-emp-count-114.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-popup-103.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-participant-107.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();
