@@ -1670,8 +1670,8 @@ export class ApiService {
    * Invokes Gemini directly inside Google Apps Script using UrlFetchApp.
    * Atomically checks quota, retrieves evidence, generates 5 MCQs, persists them, and commits quota.
    */
-  static async searchCNEReferenceQuestions(cneId: string, searchConcept?: string): Promise<ApiResponse<CNEReferenceBankItem[]>> {
-    return this.executeAction<CNEReferenceBankItem[]>('searchCNEReferenceQuestions',{cneId, searchConcept:searchConcept?.trim() || ''});
+  static async searchCNEReferenceQuestions(cneId: string, searchConcept?: string, responseFormat: 'ALL'|'SINGLE_SELECT'|'MULTI_SELECT'='ALL'): Promise<ApiResponse<CNEReferenceBankItem[]>> {
+    return this.executeAction<CNEReferenceBankItem[]>('searchCNEReferenceQuestions',{cneId, searchConcept:searchConcept?.trim() || '',responseFormat});
   }
   static async importCNEReferenceQuestion(cneId:string, questionId:string): Promise<ApiResponse<{questionId:string;sourceQuestionId:string;isFinalized:boolean;questions?:CNEQuestion[]}>> {
     const res=await this.executeAction<{questionId:string;sourceQuestionId:string;isFinalized:boolean;questions?:CNEQuestion[]}>('importCNEReferenceQuestion',{cneId,questionId,confirmReview:true});

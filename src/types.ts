@@ -256,8 +256,11 @@ export interface CNEQuestion {
     B: string;
     C: string;
     D: string;
+    E?: string;
+    F?: string;
   };
-  correctOption: 'A' | 'B' | 'C' | 'D';
+  responseFormat: 'SINGLE_SELECT' | 'MULTI_SELECT';
+  correctOption: string;
   explanation: string;
   authoritativeSource?: string;
   status?: 'ACTIVE' | 'INACTIVE' | 'REPLACED';
@@ -287,10 +290,8 @@ export interface CNEReferenceBankItem {
   options: {A:string;B:string;C:string;D:string;E?:string;F?:string};
   correctOption: string;
   explanation: string;
-  questionPdfPage?: string; // Administrator-only source location
   verificationStatus?: string; // Administrator-only clinical review state
   imageFileId?: string; // Private Google Drive image reference
-  imageTableReference?: string; // Original PDF figure reference
   matchScore: number;
   canImport: boolean;
 }
@@ -469,7 +470,8 @@ export interface PostTestSubmissionResult {
   attendanceConfirmed?: boolean;
   review: {
     questionId: string;
-    options?: Record<'A'|'B'|'C'|'D', string>;
+    options?: CNEQuestion['options'];
+    responseFormat: 'SINGLE_SELECT'|'MULTI_SELECT';
     questionType?: 'TEXT'|'IMAGE';
     imageFileId?: string;
     question: string;
@@ -690,8 +692,8 @@ export interface QuizResult {
 
 // Stage 2 on-demand projections; no new routine question/attendance payloads.
 export interface AiOriginalSnapshot { id:string; content:string[]; createdBy:string; createdAt:string }
-export interface AiOriginalComparisonResult { original:AiOriginalSnapshot|null; current:AiOriginalSnapshot; legacy:boolean }
-export interface CneQuestionAnalysisItem { questionId:string; question?:string; correctOption:'A'|'B'|'C'|'D'; responses:number; correct:number; incorrect:number; correctPercentage:number; counts:Record<'A'|'B'|'C'|'D',number> }
+export interface AiOriginalComparisonResult { original:AiOriginalSnapshot|null; current:AiOriginalSnapshot }
+export interface CneQuestionAnalysisItem { questionId:string; question?:string; correctOption:string; responseFormat:'SINGLE_SELECT'|'MULTI_SELECT'; optionKeys:string[]; responses:number; correct:number; incorrect:number; correctPercentage:number; counts:Record<'A'|'B'|'C'|'D'|'E'|'F',number> }
 export interface CneQuestionAnalysisResult { validSubmissions:number; excludedSubmissions:number; duplicateRows:number; conflictingIdentities:number; items:CneQuestionAnalysisItem[] }
 
 export interface LearningCount {label:string;total:number;correct:number;wrong:number}

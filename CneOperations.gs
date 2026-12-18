@@ -5052,7 +5052,7 @@ function cneExtendedDiagnostics4_(ss,check) {
   run('Missing or invalid completed post-test scores',function(){return cols('CNE_Participants',['Participant_ID','Post_Test_Status','Post_Test_Score','Post_Test_Total','Post_Test_Percentage']).filter(function(r){if(key(r[1])!=='COMPLETED')return false;var row=[];row[11]=r[2];row[12]=r[3];row[13]=r[4];return cneValidPostTestPercentage1_(row)===null;}).map(function(r){return text(r[0])||'(missing participant ID)';});});
   run('Completed CNE without confirmed attendance',function(){var attended=Object.create(null);cols('CNE_Participants',['CNE_ID','Attendance_Status','Attendance_Source']).forEach(function(r){if(key(r[1])==='ATTENDED'&&['MANUAL','QR','POST_TEST','RETROSPECTIVE'].indexOf(key(r[2]))>=0)attended[key(r[0])]=true;});return cols('CNE_Schedule',['CNE_ID','Status']).filter(function(r){return key(r[1])==='COMPLETED'&&!attended[key(r[0])];}).map(function(r){return text(r[0])||'(missing CNE ID)';});});
   run('Completed CNE with active QR',function(){var completed=set(cols('CNE_Schedule',['CNE_ID','Status']).filter(function(r){return key(r[1])==='COMPLETED';}));return cols('QR_Tokens',['CNE_ID','Status']).filter(function(r){return completed[key(r[0])]&&(!key(r[1])||key(r[1])==='ACTIVE');}).map(function(r){return text(r[0]);});});
-  run('Invalid active post-test answer keys',function(){return cols('Post_Test_Questions',['Question_ID','Correct_Option','Option_A','Option_B','Option_C','Option_D','Status']).filter(function(r){if(['INACTIVE','REPLACED','INCOMPLETE'].indexOf(key(r[6]))>=0)return false;var i=['A','B','C','D'].indexOf(key(r[1]));return i<0||!text(r[i+2]);}).map(function(r){return text(r[0])||'(missing question ID)';});});
+  run('Invalid active post-test answer keys',function(){return cols('Post_Test_Questions',['Question_ID','Correct_Option','Option_A','Option_B','Option_C','Option_D','Status','Option_E','Option_F','Response_Format']).filter(function(r){if(['INACTIVE','REPLACED','INCOMPLETE'].indexOf(key(r[6]))>=0)return false;return !cnePostValid111_(r[9],{A:r[2],B:r[3],C:r[4],D:r[5],E:r[7],F:r[8]},r[1]);}).map(function(r){return text(r[0])||'(missing question ID)';});});
   run('Incomplete single-CNE creation receipts',function(){return cols('CNE_Schedule',['CNE_ID','Ward_Level_Submission_ID','Ward_Level_Submission_Count']).filter(function(r){return key(r[1]).indexOf('CREATE:')===0&&text(r[2])!=='1';}).map(function(r){return text(r[0]);});});
   run('Audit_Log action consistency',function(){var sh=ss.getSheetByName('Audit_Log');if(!sh)throw Error('Missing audit');cneHeaderLayout_(sh,CNE_SHEET_HEADERS.Audit_Log);return cols('Audit_Log',['Action','Details']).map(function(r,i){return !text(r[0])&&/^AI39\s/.test(text(r[1]))?'row '+(i+2):null;}).filter(Boolean);});
   run('Duplicate question feedback IDs',function(){var seen=Object.create(null),out=[];cols('Question_Feedback',['Feedback_ID']).forEach(function(r,i){var k=key(r[0]);if(!k||seen[k])out.push(k||'row '+(i+2));if(k)seen[k]=true;});return out;});
@@ -5069,11 +5069,21 @@ function handleGetSystemHealth_(params,session) {
   try { ss=getSpreadsheet('CNE'); check('Database','OK','Spreadsheet opened (read only)'); }
   catch(e){ check('Database','ERROR','Unable to open configured spreadsheet'); }
   if(!full){
-    ['Schema','Attendance references','Material processing','Email quota','Gemini configuration','Backup status'].forEach(function(n){check(n,'NOT_CHECKED','Run full diagnostics');});
+    ['Schema','Question Bank','Attendance references','Material processing','Email quota','Gemini configuration','Backup status'].forEach(function(n){check(n,'NOT_CHECKED','Run full diagnostics');});
     return {success:true,data:{checkedAt:new Date().toISOString(),full:false,checks:checks}};
   }
+  // Full diagnostics only: no question rows, credentials or answer keys read.
+  try {
+    var bank=cneHybridQuestionBankSheet_();
+    var bankLayout=cneHeaderLayout_(bank,CNE_SHEET_HEADERS.Question_Index);
+    if(!cneHybridBankFields_(bank,bankLayout.headerRow).success)throw new Error('Question Bank schema invalid');
+    check('Question Bank','OK','Separate spreadsheet opened; Question_Index headers verified (read only)');
+  } catch(bankError) {
+    var bankDetail=String(bankError.message || bankError);
+    check('Question Bank','ERROR',/^QUESTION_BANK_(CONFIG|UNAVAILABLE|MISSING):/.test(bankDetail)?bankDetail:'Question_Index schema or spreadsheet access invalid. Run Admin Verify Sheets.');
+  }
   if(ss){
-    var missing=0, invalid=0, expected=Object.keys(CNE_SHEET_HEADERS);
+    var missing=0, invalid=0, expected=Object.keys(CNE_SHEET_HEADERS).filter(function(n){return n!=='Question_Index';});
     expected.forEach(function(n){try{var sh=ss.getSheetByName(n);if(!sh){missing++;return;}cneHeaderLayout_(sh,CNE_SHEET_HEADERS[n]);}catch(e){invalid++;}});
     check('Schema',missing||invalid?'WARNING':'OK',expected.length+' expected tabs; '+missing+' missing; '+invalid+' invalid header sets');
     // Read only narrow identity and status columns; never read credentials, answer keys or source text.
@@ -5256,7 +5266,7 @@ var CNE_SHEET_HEADERS = {
   'Clinical_Insights': ['Insight_ID', 'Image_Drive_File_ID', 'Display_Order', 'Status', 'Override_Date', 'Created_At', 'Created_By', 'Updated_At'],
   'Deleted_Archive': ['CNE_ID', 'Topic', 'Area', 'From_Date', 'To_Date', 'Duration', 'Internal_Resource_Person_IDs', 'Mode_of_Teaching', 'Description', 'Status', 'CNE_Type', 'External_Resource_Persons', 'Admin_Remarks', 'Remarks', 'Created_At', 'Created_By', 'Coverage_Areas_Snapshot', 'Total_Allotted_Staff', 'Internal_Attendance_Count', 'Attendance_Percentage', 'Post_Test_Outcome_Percentage', 'Coverage_Finalized_At', 'Deleted_At', 'Deleted_By', 'Delete_Reason', 'Participating_Wards', 'Ward_Level_Submission_ID', 'Ward_Level_Submission_Digest', 'Ward_Level_Submission_Count', 'Kayakalp_Module'],
   'Interest_Registrations': ['CNE_ID', 'Employee_ID', 'Employee_Name', 'Designation', 'Interest_Status', 'Interested_At', 'Updated_At'],
-  'Post_Test_Questions': ['CNE_ID', 'Question_ID', 'Question_Text', 'Option_A', 'Option_B', 'Option_C', 'Option_D', 'Correct_Option', 'Explanation', 'Is_Finalized', 'Is_Locked', 'Created_At', 'Created_By', 'Authoritative_Source', 'Status', 'Question_Type', 'Image_Drive_File_ID'],
+  'Post_Test_Questions': ['CNE_ID', 'Question_ID', 'Question_Text', 'Option_A', 'Option_B', 'Option_C', 'Option_D', 'Correct_Option', 'Explanation', 'Is_Finalized', 'Is_Locked', 'Created_At', 'Created_By', 'Authoritative_Source', 'Status', 'Question_Type', 'Image_Drive_File_ID', 'Option_E', 'Option_F', 'Response_Format'],
   'CNE_Participants': ['Participant_ID', 'CNE_ID', 'Employee_ID', 'Participant_Name', 'Participant_Type', 'Designation', 'Attendance_Status', 'Attendance_Source', 'Post_Test_Status', 'Post_Test_Response_ID', 'Post_Test_Answers_JSON', 'Post_Test_Score', 'Post_Test_Total', 'Post_Test_Percentage', 'Post_Test_Submitted_At', 'Post_Test_Questions_JSON', 'Post_Test_Result', 'Created_At', 'Created_By'],
   'Quiz_Attempts': ['Attempt_ID', 'Employee_ID', 'Employee_Name', 'Units_JSON', 'Question_IDs_JSON', 'Question_Count', 'Status', 'Started_At', 'Updated_At', 'Completed_At', 'Correct_Count', 'Wrong_Count', 'Percentage', 'Result_JSON', 'Answers_Encoded', 'Committed_Count'],
   'CNE_Schedule': ['CNE_ID', 'Topic', 'Area', 'From_Date', 'To_Date', 'Duration', 'Internal_Resource_Person_IDs', 'Mode_of_Teaching', 'Description', 'Status', 'CNE_Type', 'External_Resource_Persons', 'Admin_Remarks', 'Remarks', 'Created_At', 'Created_By', 'Coverage_Areas_Snapshot', 'Total_Allotted_Staff', 'Internal_Attendance_Count', 'Attendance_Percentage', 'Post_Test_Outcome_Percentage', 'Coverage_Finalized_At', 'Participating_Wards', 'Ward_Level_Submission_ID', 'Ward_Level_Submission_Digest', 'Ward_Level_Submission_Count', 'Kayakalp_Module'],
@@ -5264,7 +5274,7 @@ var CNE_SHEET_HEADERS = {
   'QR_Tokens': ['QR_Token', 'CNE_ID', 'Created_At', 'Created_By', 'Status'],
   'Material_List': ['CNE_ID', 'Topic', 'Reference_Text_Clinical_Guides', 'Updated_At', 'Updated_By', 'Drive_File_ID', 'File_Name', 'File_Type', 'Resource_Person_Name', 'File_Size'],
   'Library': ['Resource_ID', 'Source_Type', 'Resource_Title', 'Drive_File_ID', 'Author_Organization', 'License', 'Version', 'File_Type', 'Active', 'Indexed_At', 'Updated_At'],
-  'Question_Index': ['Question_ID', 'Unit', 'Topic', 'Subtopic', 'Clinical_Keywords', 'Question_Type', 'Question_Text', 'Option_A', 'Option_B', 'Option_C', 'Option_D', 'Option_E', 'Option_F', 'Correct_Answer', 'Explanation_Rationale', 'Question_PDF_Page', 'Image_Table_Reference', 'Verification_Status', 'Updated_At', 'Image_Drive_File_ID', 'Original_Question_Format', 'Response_Format', 'Scoring_Method'],
+  'Question_Index': ['Question_ID', 'Unit', 'Topic', 'Clinical_Search_Tags', 'Question_Type', 'Question_Text', 'Option_A', 'Option_B', 'Option_C', 'Option_D', 'Option_E', 'Option_F', 'Correct_Answer', 'Explanation_Rationale', 'Verification_Status', 'Image_Drive_File_ID', 'Response_Format'],
   'Gallery': ['Image_ID', 'Title', 'Description', 'Date', 'Drive_File_ID', 'Image_URL', 'Uploaded_By', 'Uploaded_At', 'Status'],
   'News_Events': ['Event_ID', 'Title', 'Category', 'Date', 'Summary', 'Full_Content', 'Status', 'Created_At', 'Created_By', 'Is_Important', 'Blink_Attention'],
   'OTP_Verification': ['Challenge_ID', 'Purpose', 'Principal_Type', 'Principal_ID', 'Email', 'OTP_Hash', 'Expires_At', 'Attempts', 'Max_Attempts', 'Resend_Available_At', 'Verified_At', 'Consumed_At', 'Status', 'Created_At', 'Updated_At'],
@@ -5542,7 +5552,7 @@ function cneHeaderColumn_(sheet,name,layout){
  * Validate the complete canonical schema before allowing application data access.
  */
 function getOrCreateSheet(sheetName, defaultHeaders, layoutOut) {
-  var ss = getSpreadsheet('CNE');
+  var ss = getSpreadsheet(sheetName === 'Question_Index' ? 'QUESTION_BANK' : 'CNE');
   var sheet = ss.getSheetByName(sheetName);
   if (!sheet) throw new Error('MISSING_SHEET: ' + sheetName + '. Run Admin Verify Sheets to create it.');
   var headers = defaultHeaders || CNE_SHEET_HEADERS[sheetName] || [];
@@ -5610,6 +5620,13 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
     }
     // No password migration, column deletion, or one-time index conversion here.
     var ss = getSpreadsheet('CNE');
+    // Preflight the separate database before any schema write in either file.
+    var bankSS;
+    try { bankSS = getSpreadsheet('QUESTION_BANK'); }
+    catch (bankError) {
+      var detail=String(bankError.message || bankError);
+      return {success:false,message:detail,auditReport:[{tab:'Question_Index',status:'Question Bank connection unavailable',error:detail}],createdTabs:0,addedHeaders:0,extraItems:0,unsafeTabs:['Question_Index']};
+    }
     var required = Object.keys(CNE_SHEET_HEADERS).concat(['AI_Rejected_Questions']);
     var report = [];
     var unsafe = [];
@@ -5621,7 +5638,8 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
     for (var i = 0; i < required.length; i++) {
       var tabName = required[i];
       var expected = tabName==='AI_Rejected_Questions'?CNE_AI_REJECTED_HEADERS_:CNE_SHEET_HEADERS[tabName] || [];
-      var sheet = ss.getSheetByName(tabName);
+      var targetSS = tabName === 'Question_Index' ? bankSS : ss;
+      var sheet = targetSS.getSheetByName(tabName);
       if ((tabName === 'CNE_Schedule' || tabName === 'Deleted_Archive') && sheet && sheet.getLastRow() > 0) {
         try { adoptCneReducedSchemaHeaders_(sheet); }
         catch (schemaError) {
@@ -5643,7 +5661,7 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
       if (!sheet) {
         // Header/table creation is permitted ONLY within this verified Admin workflow.
         cneAssertVerifySchemaMutation_();
-        sheet = ss.insertSheet(tabName);
+        sheet = targetSS.insertSheet(tabName);
         if (sheet.getMaxColumns() < expected.length) {
           sheet.insertColumnsAfter(sheet.getMaxColumns(),expected.length-sheet.getMaxColumns());
         }
@@ -5667,6 +5685,11 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
       var actual = sheet.getRange(1,1,1,width).getDisplayValues()[0].map(function(h){return String(h||'').trim();});
       if(tabName==='AI_Rejected_Questions'&&JSON.stringify(actual.slice(0,expected.length))!==JSON.stringify(expected)){unsafe.push(tabName);report.push({tab:tabName,status:'Needs manual review: archive header order',rowCount:sheet.getLastRow(),error:'Preserve archive column names and order; no automatic reordering.'});continue;}
       var actualKeys = actual.map(normalize);
+      // Never manufacture empty merged search metadata on an existing legacy bank.
+      if(tabName==='Question_Index' &&
+        ((sheet.getLastRow()>1 && actualKeys.indexOf('clinicalsearchtags')<0) || ['subtopic','clinicalkeywords','originalquestionformat','scoringmethod','questionpdfpage','imagetablereference','updatedat'].some(function(k){return actualKeys.indexOf(k)>=0;}))){
+        unsafe.push(tabName);report.push({tab:tabName,status:'Needs manual migration: Question Bank V1.0.10',rowCount:sheet.getLastRow(),error:'Back up and convert the complete bank to the 17-column contract before verifying. No bank headers changed.'});continue;
+      }
       var expectedKeys = expected.map(normalize);
       var missing = [];
       var duplicateHeaders = [];
@@ -5781,11 +5804,26 @@ function setupAndVerifyCNESheets(executorEmpId, session) {
     var allSheets=ss.getSheets();
     for (var j=0;j<allSheets.length;j++) {
       var other=allSheets[j];
-      if (required.indexOf(other.getName())<0) {
+      if (other.getName()==='Question_Index') {
+        extras++;
+        report.push({tab:'Question_Index (main CNE database)',status:'Unused old Question Bank tab — review only; not read or modified by the app',rowCount:other.getLastRow(),extraTab:true});
+      } else if (required.indexOf(other.getName())<0) {
         extras++;
         report.push({tab:other.getName(),status:'Extra tab (not listed in CNE_SHEET_HEADERS) — review only',rowCount:other.getLastRow(),extraTab:true});
       }
     }
+    // The bank has exactly one required tab. All other tabs are review-only.
+    var bankTabs=bankSS.getSheets();
+    for (var bk=0;bk<bankTabs.length;bk++) {
+      if(bankTabs[bk].getName()==='Question_Index')continue;
+      extras++;
+      report.push({tab:bankTabs[bk].getName()+' (Question Bank database)',status:'Extra tab in Question Bank — review only',rowCount:bankTabs[bk].getLastRow(),extraTab:true});
+    }
+    for(var br=0;br<report.length;br++) {
+      if(report[br].tab==='Question_Index')report[br].status='Separate Question Bank — '+report[br].status;
+    }
+    // Manual verification may follow bank import or configuration changes.
+    try{CacheService.getScriptCache().remove('cne_quiz_unit_summary_v4_'+getQuestionBankSpreadsheetId_());}catch(ignore){}
 
     // Officers is an external, read-only master. Validate the same detected
     // header row used by login, without assuming the first 12 columns.

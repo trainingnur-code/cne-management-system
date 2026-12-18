@@ -6,7 +6,7 @@ function cneHybridBankScoreConcept_(concept,row,cols) {
   var fields=[['topic',55],['subtopic',50],['keywords',45],['question',40]];
   var best=0;
   fields.forEach(function(pair){
-    var value=cneHybridClinicalText_(row[cols[pair[0]]]);
+    var t=cols.tags===undefined?null:JSON.parse(row[cols.tags]||'["",""]');var value=cneHybridClinicalText_(t&&pair[0]==='subtopic'?t[0]:t&&pair[0]==='keywords'?t[1]:row[cols[pair[0]]]);
     variants.forEach(function(phrase){
       var p=cneHybridClinicalText_(phrase);
       if(!p)return;

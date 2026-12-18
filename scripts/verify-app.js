@@ -70,7 +70,7 @@ function spreadsheet(rows){
   };return self;
 }
 const HEADERS=['Question_ID','Unit','Topic','Subtopic','Clinical_Keywords','Question_Type','Question_Text','Option_A','Option_B','Option_C','Option_D','Option_E','Option_F','Correct_Answer','Explanation_Rationale','Question_PDF_Page','Image_Table_Reference','Verification_Status','Updated_At','Image_Drive_File_ID','Original_Question_Format','Response_Format','Scoring_Method'];
-const QHEAD=['CNE_ID','Question_ID','Question_Text','Option_A','Option_B','Option_C','Option_D','Correct_Option','Explanation','Is_Finalized','Is_Locked','Created_At','Created_By','Authoritative_Source','Status','Question_Type','Image_Drive_File_ID'];
+const QHEAD=['CNE_ID','Question_ID','Question_Text','Option_A','Option_B','Option_C','Option_D','Correct_Option','Explanation','Is_Finalized','Is_Locked','Created_At','Created_By','Authoritative_Source','Status','Question_Type','Image_Drive_File_ID','Option_E','Option_F','Response_Format'];
 function question(sourceId='REF-001'){
  const row=Array(23).fill('');
  Object.assign(row,{0:sourceId,1:'Nursing Procedures',2:'IV Cannulation',3:'Site selection',4:'venipuncture, cannula insertion',5:'TEXT',6:'Which peripheral vein is appropriate for IV cannulation in this situation?',7:'Appropriate vein with intact skin',8:'Unassessed vein',9:'Inflamed vein',10:'Previous infiltration site',13:'A',14:'The clinical source explains the safe nursing assessment required for IV site selection.',15:101,16:'',17:'CLINICALLY_APPROVED',20:'Single best answer',21:'SINGLE_SELECT',22:'EXACT_MATCH'});return row;
@@ -89,7 +89,7 @@ function fixture(){
  ctx.getHeaderMap=sheet=>Object.fromEntries(sheet.rows[0].map((head,i)=>[String(head||'').toLowerCase().replace(/[^a-z0-9]/g,''),i]));
  ctx.getSpreadsheet=()=>({getSheetByName:name=>name==='Question_Index'?b:name==='Post_Test_Questions'?q:null});
  ctx.getQuestionsSheet=()=>q;
- ctx.getQuestionColIndexes=()=>({cneId:0,qId:1,question:2,optA:3,optB:4,optC:5,optD:6,correctOption:7,explanation:8,isFinalized:9,isLocked:10,createdAt:11,createdBy:12,authoritativeSource:13,status:14,questionType:15,imageFileId:16});
+ ctx.getQuestionColIndexes=()=>({cneId:0,qId:1,question:2,optA:3,optB:4,optC:5,optD:6,correctOption:7,explanation:8,isFinalized:9,isLocked:10,createdAt:11,createdBy:12,authoritativeSource:13,status:14,questionType:15,imageFileId:16,optE:17,optF:18,responseFormat:19});
  ctx.getOrCreateSheet=name=>name==='AI_Quota'?quota:null;
  ctx.revalidateCneMutation_=(session,id)=>({success:true,record:{topic:'IV Cannulation'},session});
  ctx.LockService={getScriptLock:()=>({tryLock:()=>true,waitLock:()=>{},releaseLock:()=>{}})};
@@ -108,7 +108,7 @@ const DISTINCT_STEMS=[
   'What documentation is required after removing a peripheral IV device?'
 ];
 function aiQuestion(objective,token='TOK',stem='What clinical action is indicated during peripheral IV catheter care?'){
- return {id:`q_ai_${token}_${objective}`,objectiveId:objective,question:stem,options:{A:'Assess site',B:'Ignore swelling',C:'Never perform hand hygiene',D:'Continue without checking'},correctOption:'A',explanation:'The nursing source supports examination and safe selection of vascular access sites.',authoritativeSource:'Approved Clinical Reference - IV Therapy'};
+ return {id:`q_ai_${token}_${objective}`,objectiveId:objective,question:stem,options:{A:'Assess site',B:'Ignore swelling',C:'Never perform hand hygiene',D:'Continue without checking'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'The nursing source supports examination and safe selection of vascular access sites.',authoritativeSource:'Approved Clinical Reference - IV Therapy'};
 }
 const hybridChecks=[
  {name:'Bank search requires an authorized CNE owner',run(){const {ctx}=fixture();ctx.checkQuestionManagementAuthorized=()=>({success:false,errorCode:'FORBIDDEN'});assert(ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session).errorCode==='FORBIDDEN','Unauthorized search exposed answers');}},
@@ -196,11 +196,11 @@ const hybridChecks=[
     assert(r.data.length===0&&r.clinicalSearch.requiresClarification,'Manual override bypassed relevance threshold');
   }},
  {name:'Bank refuses malformed schema rather than guess answer column positions',run(){const {ctx,b}=fixture();b.rows[0][13]='Unknown Answer';const result=ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session);assert(result.errorCode==='QUESTION_BANK_SCHEMA_INVALID','Bad schema accepted');}},
- {name:'Question bank 23 columns and storage-only Material_List 10 columns',run(){
+ {name:'Question bank 17 columns and storage-only Material_List 10 columns',run(){
     const {ctx}=fixture();
     assert(typeof ctx.cneAdminMigrateIndexSchemas_==='undefined'&&typeof ctx.cneEvidenceSplitReady_==='undefined','Old migration or switch still callable');
     assert(!/CNE_EVIDENCE_INDEX_V2_READY/.test(gas),'Migration property still present');
-    assert(ctx.CNE_SHEET_HEADERS['Question_Index'].length===23,'Question index schema is not 23 columns');
+    assert(ctx.CNE_SHEET_HEADERS['Question_Index'].length===17,'Question index schema is not 17 columns');
     assert(!ctx.CNE_SHEET_HEADERS['Material_Index']&&ctx.CNE_SHEET_HEADERS.Material_List.length===10,'Material sheet schema is not storage-only');
     assert(!Object.prototype.hasOwnProperty.call(ctx.CNE_SHEET_HEADERS,'Library_Index'),'Retired library index still listed as required');
     assert(!gas.includes("getSheetByName('Library_Index')"),'Backend still reads deleted library index');
@@ -209,7 +209,7 @@ const hybridChecks=[
  {name:'Verify Sheets initializes Material_List and Question_Index without recreating retired index tabs',run(){
     const {ctx}=fixture(), created={};
     ctx.setupSecurityProperties=()=>{};
-    ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>created[n]||null,getSheets:()=>Object.values(created),insertSheet(n){const sh=spreadsheet([]);sh.name=n;created[n]=sh;return sh;}};
+    ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>(n==='Question_Index')===(type==='QUESTION_BANK')?created[n]||null:null,getSheets:()=>Object.values(created).filter(s=>(s.name==='Question_Index')===(type==='QUESTION_BANK')),insertSheet(n){assert((n==='Question_Index')===(type==='QUESTION_BANK'),'Wrong database for '+n);const sh=spreadsheet([]);sh.name=n;created[n]=sh;return sh;}};
     ctx.getOrCreateSheet=name=>{
       if (!created[name]){
         const headers=ctx.CNE_SHEET_HEADERS[name]||[];
@@ -217,11 +217,16 @@ const hybridChecks=[
       }
       return created[name];
     };
+    created.Post_Test_Questions=spreadsheet([Array.from(ctx.CNE_SHEET_HEADERS.Post_Test_Questions).slice(0,17)]);
+    created.Post_Test_Questions.name='Post_Test_Questions';
     const result=ctx.setupAndVerifyCNESheets('ADMIN',null);
     assert(result.success,'Clean index initialization failed '+result.message);
+    assert(created.Post_Test_Questions.rows[0].join('|')===Array.from(ctx.CNE_SHEET_HEADERS.Post_Test_Questions).join('|'),'Verify Sheets did not append the three Post-Test headers');
+    assert(created.Post_Test_Questions.rows.length===1,'Verify Sheets unexpectedly created question records');
+    assert(result.auditReport.find(x=>x.tab==='Post_Test_Questions').addedHeaders.join('|')==='Option_E|Option_F|Response_Format','Wrong Post-Test header migration');
     assert(!created['Library_Index'],'Verifier recreated retired Library_Index');
     assert(!created['Material_Index']&&created.Material_List.rows[0].length===10,'Retired index recreated or storage schema wrong');
-    assert(created['Question_Index'].rows[0].length===23,'Question index not created');
+    assert(created['Question_Index'].rows[0].length===17,'Question index not created');
     assert(!result.auditReport.some(x=>x.tab==='Library_Index'),'Retired library index reported as mandatory');
     assert(!result.auditReport.some(x=>x.tab==='Material_Index'),'Retired index reported as mandatory');
   }},
@@ -230,7 +235,7 @@ const hybridChecks=[
     const old=['Index_ID','Source_Type','CNE_ID','Drive_File_ID','Chunk_Text'];
     existing['Library_Index']=spreadsheet([old.slice()]);existing['Library_Index'].name='Library_Index';
     ctx.setupSecurityProperties=()=>{};
-    ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>existing[n]||null,getSheets:()=>Object.values(existing),insertSheet(n){const sh=spreadsheet([]);sh.name=n;existing[n]=sh;return sh;}};
+    ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>(n==='Question_Index')===(type==='QUESTION_BANK')?existing[n]||null:null,getSheets:()=>Object.values(existing).filter(s=>(s.name==='Question_Index')===(type==='QUESTION_BANK')),insertSheet(n){assert((n==='Question_Index')===(type==='QUESTION_BANK'),'Wrong database for '+n);const sh=spreadsheet([]);sh.name=n;existing[n]=sh;return sh;}};
     ctx.getOrCreateSheet=name=>existing[name]||(existing[name]=spreadsheet([(ctx.CNE_SHEET_HEADERS[name]||[]).slice()]));
     const result=ctx.setupAndVerifyCNESheets('ADMIN',null);
     assert(result.success&&result.auditReport.some(x=>x.tab==='Library_Index'&&x.extraTab),'Retired library index should only be reported as extra tab');
@@ -343,13 +348,14 @@ const hybridChecks=[
     }
   }},
  {name:'Question Bank records needing review are not importable',run(){const {ctx,b}=fixture();b.rows[1][17]='NEEDS_REVIEW';const result=ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session);assert(!result.data.find(x=>x.questionId==='REF-001').canImport,'Unreviewed figure item import allowed');}},
- {name:'Question Bank rejects extra options E/F that Post-Test does not support',run(){const {ctx,b}=fixture();b.rows[1][11]='Fifth choice';let result=ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session);assert(!result.data.find(x=>x.questionId==='REF-001').canImport,'Extra option ignored');result=ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001',confirmReview:true},session);assert(result.errorCode==='SOURCE_QUESTION_NEEDS_REVIEW','Forced import succeeded');}},
+ {name:'Question Bank preserves extra options E/F in imported draft',run(){const {ctx,b,q}=fixture();b.rows[1][11]='Fifth choice';b.rows[1][12]='Sixth choice';let result=ctx.handleSearchCNEReferenceQuestions({cneId:'CNE-123'},session);assert(result.data.find(x=>x.questionId==='REF-001').canImport,'Extra option rejected');result=ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001',confirmReview:true},session);assert(result.success,'Import failed');assert(q.rows[1][17]==='Fifth choice'&&q.rows[1][18]==='Sixth choice'&&q.rows[1][19]==='SINGLE_SELECT','Extra options lost');}},
+ {name:'Question Bank imports MULTI_SELECT with six options and preserves canonical key on save',run(){const {ctx,b,q}=fixture();b.rows[1][11]='Fifth choice';b.rows[1][12]='Sixth choice';b.rows[1][13]='F,A,C';b.rows[1][20]='Select All That Apply';b.rows[1][21]='MULTI_SELECT';let result=ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001',confirmReview:true},session);assert(result.success,'Multi import failed');assert(q.rows[1][7]==='A,C,F'&&q.rows[1][17]==='Fifth choice'&&q.rows[1][18]==='Sixth choice'&&q.rows[1][19]==='MULTI_SELECT','Multi import lost fields');const imported=result.data.questions[0];result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[{...imported,isFinalized:true}]},session);assert(result.success,'Multi finalization failed');assert(q.rows[1][9]==='YES'&&q.rows[1][7]==='A,C,F'&&q.rows[1][19]==='MULTI_SELECT','Finalization lost key or format');}},
  {name:'Question Bank import requires explicit educator confirmation',run(){const {ctx}=fixture();const result=ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001'},session);assert(result.errorCode==='REVIEW_CONFIRMATION_REQUIRED','Import without review accepted');}},
  {name:'Question Bank import persists unfinalized Draft without AI quota usage',run(){const {ctx,q,quota}=fixture();const res=ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001',confirmReview:true},session);assert(res.success && q.rows.length===2 && q.rows[1][9]==='NO' && Number(quota.rows[1][2])===0,'Import marked finalized/used quota');}},
  {name:'Question Bank import prevents duplicate CNE/source question under lock',run(){const {ctx,q}=fixture();const params={cneId:'CNE-123',questionId:'REF-001',confirmReview:true};assert(ctx.handleImportCNEReferenceQuestion(params,session).success,'Initial import failed');const result=ctx.handleImportCNEReferenceQuestion(params,session);assert(result.errorCode==='QUESTION_ALREADY_IMPORTED'&&q.rows.length===2,'Duplicate source question imported');}},
- {name:'A valid single saved question may remain a Draft before Post-Test minimum',run(){const {ctx,q}=fixture();const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[{id:'q_manual_1',question:'What is the best first clinical step in this nursing procedure?',options:{A:'Assess patient',B:'Ignore history',C:'Skip preparation',D:'Remove assessment'},correctOption:'A',explanation:'Assessing the patient is required before the procedure.',authoritativeSource:'Nursing Reference',questionType:'TEXT',isFinalized:false}]},session);assert(result.success&&q.rows.length===2&&result.readyForPostTest===false,'One draft rejected or prematurely published');}},
+ {name:'A valid single saved question may remain a Draft before Post-Test minimum',run(){const {ctx,q}=fixture();const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[{id:'q_manual_1',question:'What is the best first clinical step in this nursing procedure?',options:{A:'Assess patient',B:'Ignore history',C:'Skip preparation',D:'Remove assessment'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Assessing the patient is required before the procedure.',authoritativeSource:'Nursing Reference',questionType:'TEXT',isFinalized:false}]},session);assert(result.success&&q.rows.length===2&&result.readyForPostTest===false,'One draft rejected or prematurely published');}},
  {name:'Manual Draft may be saved without a clinical-source input while AI and Bank keep provenance',run(){
-    const manual={id:'q_manual_20261121_0',question:'Which nursing assessment must be completed before this procedure?',options:{A:'Check patient identity',B:'Skip consent',C:'Ignore vital signs',D:'Avoid documentation'},correctOption:'A',explanation:'Identity and clinical assessment are essential for patient safety.',authoritativeSource:'',questionType:'TEXT',isFinalized:false};
+    const manual={id:'q_manual_20261121_0',question:'Which nursing assessment must be completed before this procedure?',options:{A:'Check patient identity',B:'Skip consent',C:'Ignore vital signs',D:'Avoid documentation'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Identity and clinical assessment are essential for patient safety.',authoritativeSource:'',questionType:'TEXT',isFinalized:false};
     const {ctx,q}=fixture();
     const saved=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[manual]},session);
     assert(saved.success&&q.rows.length===2, 'Manual question without a source was rejected: '+(saved.message||saved.errorCode));
@@ -365,7 +371,7 @@ const hybridChecks=[
   }},
  {name:'Manual save rejects missing, blank, unsupported and inconsistent Question Type',run(){
     const {ctx,q}=fixture();
-    const item={id:'q_manual_1',question:'Which nursing assessment should be done before IV insertion?',options:{A:'Assess venous site',B:'Skip patient history',C:'Ignore erythema',D:'Never cleanse skin'},correctOption:'A',explanation:'Assessment supports safe IV cannula placement.',authoritativeSource:'Nursing Reference',isFinalized:false};
+    const item={id:'q_manual_1',question:'Which nursing assessment should be done before IV insertion?',options:{A:'Assess venous site',B:'Skip patient history',C:'Ignore erythema',D:'Never cleanse skin'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Assessment supports safe IV cannula placement.',authoritativeSource:'Nursing Reference',isFinalized:false};
     const save=()=>ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[item]},session);
     assert(save().errorCode==='INVALID_QUESTION_TYPE','Missing type defaulted to TEXT');
     item.questionType='';assert(save().errorCode==='INVALID_QUESTION_TYPE','Blank type accepted');
@@ -375,7 +381,7 @@ const hybridChecks=[
     item.imageFileId='invalid-id';assert(save().errorCode==='TEXT_IMAGE_CONFLICT','TEXT with malformed image reference accepted');
     assert(q.rows.length===1,'Invalid save modified question sheet');
   }},
- {name:'Post-Test rejects eleven finalized questions and retains five-to-ten rule',run(){const {ctx}=fixture();const questions=Array.from({length:11},(_,i)=>({id:'q_manual_'+i,question:'What nursing intervention is best in example '+i+' for this clinical assessment?',options:{A:'Assess '+i,B:'Ignore '+i,C:'Wait '+i,D:'Disregard '+i},correctOption:'A',explanation:'The clinical rationale supports safe nursing decisions '+i,authoritativeSource:'Approved Nursing Text',questionType:'TEXT',isFinalized:true}));const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions},session);assert(result.errorCode==='POST_TEST_MAXIMUM_EXCEEDED','11 finalized questions accepted');}},
+ {name:'Post-Test rejects eleven finalized questions and retains five-to-ten rule',run(){const {ctx}=fixture();const questions=Array.from({length:11},(_,i)=>({id:'q_manual_'+i,question:'What nursing intervention is best in example '+i+' for this clinical assessment?',options:{A:'Assess '+i,B:'Ignore '+i,C:'Wait '+i,D:'Disregard '+i},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'The clinical rationale supports safe nursing decisions '+i,authoritativeSource:'Approved Nursing Text',questionType:'TEXT',isFinalized:true}));const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions},session);assert(result.errorCode==='POST_TEST_MAXIMUM_EXCEEDED','11 finalized questions accepted');}},
  
  
  
@@ -388,7 +394,7 @@ const hybridChecks=[
     const {ctx,q}=fixture();
     assert(ctx.handleImportCNEReferenceQuestion({cneId:'CNE-123',questionId:'REF-001',confirmReview:true},session).success,'Question Bank source import failed');
     const original=q.rows[1].slice();
-    const edited={id:original[1],question:original[2],options:{A:original[3],B:original[4],C:original[5],D:original[6]},correctOption:original[7],explanation:'Educator reviewed this textbook rationale and verified the selection assessment.',authoritativeSource:original[13],questionType:'TEXT',isFinalized:false,createdBy:'UNTRUSTED-CLIENT'};
+    const edited={id:original[1],question:original[2],options:{A:original[3],B:original[4],C:original[5],D:original[6]},correctOption:original[7],responseFormat:original[19],explanation:'Educator reviewed this textbook rationale and verified the selection assessment.',authoritativeSource:original[13],questionType:'TEXT',isFinalized:false,createdBy:'UNTRUSTED-CLIENT'};
     assert(ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[edited]},session).success,'Question Bank draft edit failed');
     assert(q.rows[1][12]===original[12] && q.rows[1][12].includes('[QB:REF-001]'),'Imported textbook attribution was overwritten');
     assert(q.rows[1][11]===original[11] && q.rows[1][13]==='Question Bank' && q.rows[1][8]===edited.explanation,'Question Bank source or edit was lost');
@@ -405,18 +411,18 @@ const hybridChecks=[
   }}
  ,{name:'Image Description is absent from both Question Bank schemas and all MCQ interfaces',run(){
     const {ctx}=fixture();
-    assert(ctx.CNE_SHEET_HEADERS['Question_Index'].length===23,'Question Bank must have 23 columns');
-    assert(ctx.CNE_SHEET_HEADERS['Post_Test_Questions'].length===17,'Post Test must have 17 columns');
+    assert(ctx.CNE_SHEET_HEADERS['Question_Index'].length===17,'Question Bank must have 17 columns');
+    assert(ctx.CNE_SHEET_HEADERS['Post_Test_Questions'].length===20,'Post Test must have 20 columns');
     assert(!gas.includes('imageDescription')&&!gas.includes('Image Description'),'Removed description persists in backend');
     assert(!MODAL.includes('imageDescription')&&!TYPES.includes('imageDescription'),'Removed description persists in frontend');
   }}
  ,{name:'Verify Sheets appends missing Question Bank headers while reporting extra columns and tabs',run(){
     const {ctx}=fixture(), named={};
-    const bank=spreadsheet([HEADERS.filter(h=>h!=='Image_Drive_File_ID').concat(['Image Description']),question().filter((_,i)=>i!==19).concat(['Legacy detail'])]);
+    const nh=ctx.CNE_SHEET_HEADERS.Question_Index.filter(h=>h!=='Image_Drive_File_ID');const bank=spreadsheet([nh.concat(['Image Description']),nh.map(h=>h==='Clinical_Search_Tags'?'["Site selection","venipuncture"]':question()[HEADERS.indexOf(h)]||'').concat(['Legacy detail'])]);
     bank.name='Question_Index';named[bank.name]=bank;
     const archived=spreadsheet([['Old Data'],['Value']]);archived.name='Old Backup';named[archived.name]=archived;
     ctx.setupSecurityProperties=()=>{};
-    ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>named[n]||null,getSheets:()=>Object.values(named),insertSheet(n){const sh=spreadsheet([]);sh.name=n;named[n]=sh;return sh;}};
+    ctx.getSpreadsheet=type=>type==='OFFICERS'?{getSheetByName:()=>null}:{getSheetByName:n=>(n==='Question_Index')===(type==='QUESTION_BANK')?named[n]||null:null,getSheets:()=>Object.values(named).filter(s=>(s.name==='Question_Index')===(type==='QUESTION_BANK')),insertSheet(n){assert((n==='Question_Index')===(type==='QUESTION_BANK'),'Wrong database for '+n);const sh=spreadsheet([]);sh.name=n;named[n]=sh;return sh;}};
     ctx.getOrCreateSheet=name=>{
       if(!named[name]){const headers=ctx.CNE_SHEET_HEADERS[name]||[];named[name]=spreadsheet([headers.slice()]);named[name].name=name;}
       return named[name];
@@ -451,7 +457,7 @@ const hybridChecks=[
   }}
  ,{name:'Exactly ten valid finalized questions can be saved and reported ready',run(){
     const {ctx,q}=fixture();
-    const qs=Array.from({length:10},(_,i)=>({id:'q_final_'+i,question:'Which intervention is clinically appropriate for nursing assessment example '+i+'?',options:{A:'Assess site '+i,B:'Skip assessment '+i,C:'Ignore safety '+i,D:'Continue without review '+i},correctOption:'A',explanation:'The clinical reference supports safe assessment, example '+i,authoritativeSource:'Verified Nursing Material',questionType:'TEXT',isFinalized:true}));
+    const qs=Array.from({length:10},(_,i)=>({id:'q_final_'+i,question:'Which intervention is clinically appropriate for nursing assessment example '+i+'?',options:{A:'Assess site '+i,B:'Skip assessment '+i,C:'Ignore safety '+i,D:'Continue without review '+i},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'The clinical reference supports safe assessment, example '+i,authoritativeSource:'Verified Nursing Material',questionType:'TEXT',isFinalized:true}));
     const res=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:qs},session);
     assert(res.success && res.finalizedCount===10 && res.readyForPostTest && q.rows.length===11,'Maximum ten valid Post-Test questions was not accepted');
   }}
@@ -462,7 +468,7 @@ const hybridChecks=[
     const original=q.getRange.bind(q),writes=[];
     q.getRange=(r,c,n=1,w=1)=>{const range=original(r,c,n,w),put=range.setValues;
       range.setValues=function(values){writes.push({row:r,col:c,n:n,w:w});return put.call(this,values)};return range;};
-    const list=Array.from({length:5},(_,i)=>({id:'q_new_'+i,question:'Which approved nursing intervention should be performed for patient '+i+'?',options:{A:'Assess',B:'Skip',C:'Delay',D:'Ignore'},correctOption:'A',explanation:'Patient safety assessment is indicated for case '+i,authoritativeSource:'Clinical Nursing Text',questionType:'TEXT',isFinalized:true}));
+    const list=Array.from({length:5},(_,i)=>({id:'q_new_'+i,question:'Which approved nursing intervention should be performed for patient '+i+'?',options:{A:'Assess',B:'Skip',C:'Delay',D:'Ignore'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Patient safety assessment is indicated for case '+i,authoritativeSource:'Clinical Nursing Text',questionType:'TEXT',isFinalized:true}));
     const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:list},session);
     assert(result.success && result.finalizedCount===5,'Bulk append failed');
     assert(writes.length===1 && writes[0].n===5,'Five new questions were not appended together');
@@ -472,7 +478,7 @@ const hybridChecks=[
  ,{name:'Phase 2: updated questions preserve source metadata and REPLACED history across sparse rows',run(){
     const {ctx,q}=fixture();
     q.rows[0].push('Extra_Metadata');
-    const row=(cne,id,creator,date,extra)=>[cne,id,'Existing question about clinical assessment','Prior A','Prior B','Prior C','Prior D','A','Previous rationale','NO','NO',date,creator,'Original reference','ACTIVE','TEXT','',extra];
+    const row=(cne,id,creator,date,extra)=>[cne,id,'Existing question about clinical assessment','Prior A','Prior B','Prior C','Prior D','A','Previous rationale','NO','NO',date,creator,'Original reference','ACTIVE','TEXT','','','','',extra];
     q.rows.push(row('CNE-123','q_a','[QB:BOOK-A]','2026-09-01','A-custom'));
     q.rows.push(row('CNE-123','q_b','USER-1','2026-09-02','B-custom'));
     q.rows.push(row('OTHER-CNE','q_other','OTHER','2026-09-03','Other-custom'));
@@ -481,19 +487,19 @@ const hybridChecks=[
     const original=q.getRange.bind(q),writes=[];
     q.getRange=(r,c,n=1,w=1)=>{const range=original(r,c,n,w),put=range.setValues;
       range.setValues=function(values){writes.push({r,n,c});return put.call(this,values)};return range;};
-    const edit=(id)=>({id,question:'Which clinical nursing action is most appropriate for '+id+'?',options:{A:'Assess',B:'Disregard',C:'Ignore',D:'Skip'},correctOption:'A',explanation:'Assessing clinical safety is the correct action.',authoritativeSource:'New review',questionType:'TEXT',isFinalized:false});
+    const edit=(id)=>({id,question:'Which clinical nursing action is most appropriate for '+id+'?',options:{A:'Assess',B:'Disregard',C:'Ignore',D:'Skip'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Assessing clinical safety is the correct action.',authoritativeSource:'New review',questionType:'TEXT',isFinalized:false});
     const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[edit('q_a'),edit('q_b')]},session);
     assert(result.success,'Existing questions failed to update');
-    assert(q.rows[1][12]==='[QB:BOOK-A]' && q.rows[1][11]==='2026-09-01' && q.rows[1][17]==='A-custom','Original provenance, timestamp, or custom column changed');
-    assert(q.rows[2][12]==='USER-1' && q.rows[2][17]==='B-custom','Second question metadata damaged');
-    assert(q.rows[3][14]==='ACTIVE' && q.rows[3][17]==='Other-custom','Unrelated CNE modified');
-    assert(q.rows[4][14]==='REPLACED' && q.rows[4][17]==='Replace-custom','Removed question not retained as REPLACED');
+    assert(q.rows[1][12]==='[QB:BOOK-A]' && q.rows[1][11]==='2026-09-01' && q.rows[1][20]==='A-custom','Original provenance, timestamp, or custom column changed');
+    assert(q.rows[2][12]==='USER-1' && q.rows[2][20]==='B-custom','Second question metadata damaged');
+    assert(q.rows[3][14]==='ACTIVE' && q.rows[3][20]==='Other-custom','Unrelated CNE modified');
+    assert(q.rows[4][14]==='REPLACED' && q.rows[4][20]==='Replace-custom','Removed question not retained as REPLACED');
     assert(writes.some(x=>x.r===2&&x.n===2),'Adjacent updated records were not batched');
   }}
  ,{name:'Phase 2: post-test sanitized questions read only matching rows and never reveal answers',run(){
     const {ctx,q}=fixture(),cache=new Map();
     q.rows.push(...Array.from({length:120},(_,i)=>['CNE-OTHER-'+i,'O'+i,'Unrelated','A','B','C','D','A','Other rationale','YES','NO','','OTHER','OTHER','ACTIVE','TEXT','']));
-    q.rows.push(...Array.from({length:5},(_,i)=>['CNE-123','Q'+i,'Finalized nursing question '+i,'A','B','C','D','B','Private rationale','YES','NO','','CREATOR','SECRET REFERENCE','ACTIVE','TEXT','']));
+    q.rows.push(...Array.from({length:5},(_,i)=>['CNE-123','Q'+i,'Finalized nursing question '+i,'A','B','C','D','B','Private rationale','YES','NO','','CREATOR','SECRET REFERENCE','ACTIVE','TEXT','','','','SINGLE_SELECT']));
     q.getDataRange=()=>{throw Error('Full sheet read forbidden')};
     ctx.CacheService={getScriptCache:()=>({get:key=>cache.get(key),put:(key,value)=>cache.set(key,value),remove:key=>cache.delete(key)})};
     const result=ctx.getCachedSanitizedQuestions('CNE-123');
@@ -534,8 +540,8 @@ const hybridChecks=[
  ,{name:'Phase 2: shuffled question columns preserve custom metadata and CNE isolation',run(){
     const {ctx,q}=fixture();
     const base=q.rows[0].slice();
-    const order=[16,14,7,11,0,13,3,10,1,6,9,4,15,2,8,12,5];
-    const project=row=>order.map(i=>row[i]??'').concat([row[17]??'']);
+    const order=[16,14,7,11,0,13,3,10,1,6,9,4,15,2,8,12,5,19,17,18];
+    const project=row=>order.map(i=>i>=17?'':row[i]??'').concat([row[17]??'']);
     q.rows[0]=order.map(i=>base[i]).concat(['Extra_Notes']);
     const existing=['CNE-123','q_a','Old question','A','B','C','D','A','Original','NO','NO','2026-01-01','PROVENANCE','Reference','ACTIVE','TEXT','','keep-my-note'];
     q.rows.push(project(existing));
@@ -543,7 +549,7 @@ const hybridChecks=[
     // Test the real production header mapper rather than the fixture's canonical-index stub.
     const start=gas.indexOf('function getQuestionColIndexes('),finish=gas.indexOf('function buildQuestionRowArray(',start);
     vm.runInContext(gas.slice(start,finish),ctx);
-    const edit=(id)=>({id,question:'Which clinical step should be taken in nursing care for '+id+'?',options:{A:'Assess',B:'Ignore',C:'Skip',D:'Delay'},correctOption:'A',explanation:'Assessing is required for clinical patient safety.',authoritativeSource:'New reference',questionType:'TEXT',isFinalized:false});
+    const edit=(id)=>({id,question:'Which clinical step should be taken in nursing care for '+id+'?',options:{A:'Assess',B:'Ignore',C:'Skip',D:'Delay'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Assessing is required for clinical patient safety.',authoritativeSource:'New reference',questionType:'TEXT',isFinalized:false});
     const result=ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[edit('q_a'),edit('q_new')]},session);
     assert(result.success && q.rows.length===4,'Shuffled-schema save failed');
     const map=Object.fromEntries(q.rows[0].map((x,i)=>[x,i]));
@@ -553,7 +559,7 @@ const hybridChecks=[
   }}
  ,{name:'Phase 2: whitespace-padded CNE IDs remain readable for saved, public, and educator questions',run(){
     const {ctx,q}=fixture();
-    q.rows.push(...Array.from({length:5},(_,i)=>[' cne-123 ','Q'+i,'Final question '+i,'A','B','C','D','B','Private rationale','YES','NO','','ORIGINAL','Reference','ACTIVE','TEXT','']));
+    q.rows.push(...Array.from({length:5},(_,i)=>[' cne-123 ','Q'+i,'Final question '+i,'A','B','C','D','B','Private rationale','YES','NO','','ORIGINAL','Reference','ACTIVE','TEXT','','','','SINGLE_SELECT']));
     ctx.CacheService={getScriptCache:()=>({get:()=>null,put:()=>{}})};
     const publicSet=ctx.getCachedSanitizedQuestions(' CNE-123 ');
     const educator=ctx.handleGetCNEQuestions({cneId:'CNE-123'},session);
@@ -566,7 +572,7 @@ const hybridChecks=[
     let called=0;
     q.getRangeList=(addresses)=>({setValue(value){called++;
       for (const address of addresses){const n=Number(address.match(/\d+$/)[0]);q.rows[n-1][14]=value;}return this;}});
-    const edit={id:'q_keep',question:'Which safe nursing assessment should be completed first?',options:{A:'Assess',B:'Skip',C:'Wait',D:'Ignore'},correctOption:'A',explanation:'Patient assessment is clinically indicated.',authoritativeSource:'Reference',questionType:'TEXT',isFinalized:false};
+    const edit={id:'q_keep',question:'Which safe nursing assessment should be completed first?',options:{A:'Assess',B:'Skip',C:'Wait',D:'Ignore'},correctOption:'A',responseFormat:'SINGLE_SELECT',explanation:'Patient assessment is clinically indicated.',authoritativeSource:'Reference',questionType:'TEXT',isFinalized:false};
     assert(ctx.handleSaveCNEQuestions({cneId:'CNE-123',questions:[edit]},session).success,'Replacement failed');
     assert(called===1 && q.rows[2][14]==='REPLACED' && q.rows[4][14]==='REPLACED' && q.rows[3][14]==='ACTIVE','Disjoint status replacement was unsafe');
   }}
@@ -8736,7 +8742,7 @@ console.log('========================================================\\n');
     originalFilename: "verify-cne-read-performance.cjs",
     mode: "commonjs",
     expectedChecks: 28,
-    sha256: "9a0a1c689ba53577e0277395dbf16875fc93c80e066ab528d47c9ef03557c66a",
+    sha256: "deb45ceb0e3501f441a91337e6cf0a9ebd4e8212fa193c3b1d66ce359416b1e9",
     source: `/**
  * CNE Read Performance & Bounded Query Regression Verification Suite
  *
@@ -9027,8 +9033,8 @@ function createFreshTestEnvironment() {
   // Admin Verify Sheets initializes all 17 canonical question headers.
   // The two image/type columns were absent from the older 15-column fixture.
   cneSpreadsheet.getSheetByName('Post_Test_Questions').grid[0].push(
-    'Question_Type','Image_Drive_File_ID');
-  cneSpreadsheet.getSheetByName('Post_Test_Questions').grid.slice(1).forEach(row=>row.push('TEXT',''));
+    'Question_Type','Image_Drive_File_ID','Option_E','Option_F','Response_Format');
+  cneSpreadsheet.getSheetByName('Post_Test_Questions').grid.slice(1).forEach(row=>row.push('TEXT','','','','SINGLE_SELECT'));
 
   // 3. CNE Reference
   cneSpreadsheet.addSheet('Material_List', [
@@ -10164,7 +10170,7 @@ runTest('Manual external attendee and verified Post-Test share one confirmed row
   assert.strictEqual(source[6],'ATTENDED');assert.strictEqual(source[7],'MANUAL');
   assert.strictEqual(source[2],verifiedId,'Manual email derives the same CNE-scoped external identity used by verified Post-Test');
   const saved=env.sandbox.saveUnifiedPostTest_('CNE-2026-EMPTY',verifiedId,'EXTERNAL',
-    'Visitor C','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B'}]},
+    'Visitor C','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B',responseFormat:'SINGLE_SELECT',options:{A:'A',B:'B',C:'C',D:'D'}}]},
     {score:4,total:5,percentage:80,status:'PASSED'},'POST_TEST','2026-10-01T10:00:00Z','PT-C');
   assert.strictEqual(saved.alreadySubmitted,false);
   assert.strictEqual(env.participantsSheet.getLastRow(),before,'The same email-derived ID updates existing attendance rather than appending');
@@ -10178,7 +10184,7 @@ runTest('Manual external attendee and verified Post-Test share one confirmed row
   const progress=env.sandbox.handleGetCNEActivityProgress({cneId:'CNE-2026-EMPTY',forceFresh:true},admin);
   assert.strictEqual(progress.data.participantsCount,1);
   const repeated=env.sandbox.saveUnifiedPostTest_('CNE-2026-EMPTY',verifiedId,'EXTERNAL',
-    'Visitor C','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B'}]},
+    'Visitor C','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B',responseFormat:'SINGLE_SELECT',options:{A:'A',B:'B',C:'C',D:'D'}}]},
     {score:4,total:5,percentage:80,status:'PASSED'},'POST_TEST','2026-10-01T10:30:00Z','PT-C-2');
   assert.strictEqual(repeated.alreadySubmitted,true,'Post-Test cannot be submitted twice');
 
@@ -10192,7 +10198,7 @@ runTest('Manual external attendee and verified Post-Test share one confirmed row
   assert.strictEqual(env.participantsSheet.grid.at(-1)[2],'');
   const differentEmailId=env.sandbox.makeExternalParticipantId('another.person@example.org','Same Name Visitor');
   const distinct=env.sandbox.saveUnifiedPostTest_('CNE-2026-EMPTY',differentEmailId,'EXTERNAL',
-    'Same Name Visitor','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B'}]},
+    'Same Name Visitor','External Participant',{Q1:'B'},{answerKeys:[{id:'Q1',correctOption:'B',responseFormat:'SINGLE_SELECT',options:{A:'A',B:'B',C:'C',D:'D'}}]},
     {score:3,total:5,percentage:60,status:'PASSED'},'POST_TEST','2026-10-01T11:00:00Z','PT-D');
   assert.strictEqual(distinct.alreadySubmitted,false);
   assert.strictEqual(env.participantsSheet.getLastRow(),nameOnlyRow+1,'Name-only attendee and a different verified email must remain separate');
@@ -10508,7 +10514,7 @@ async function runPerformanceFirstChecks() {
     c.isCNEQuestionsLocked=()=>!forceUnlocked&&(marker||grid.slice(1).some(row=>row[headers.indexOf('CNE_ID')]==='CNE-BURST'&&row[headers.indexOf('Post_Test_Status')]==='COMPLETED'));
     c.isCNEQuestionsLockedCached_=()=>marker;
     c.markCNEQuestionsLockedCache_=()=>{assert(held);assert.equal(pending.length,0,'Published lock cache before durable flush');marker=true;};
-    const keys=Array.from({length:5},(_,i)=>({id:'Q'+i,question:'Question '+i,correctOption:'A',explanation:'Teaching note'}));
+    const keys=Array.from({length:5},(_,i)=>({id:'Q'+i,question:'Question '+i,correctOption:'A',responseFormat:'SINGLE_SELECT',options:{A:'A',B:'B',C:'C',D:'D'},explanation:'Teaching note'}));
     c.getPostTestAnswerSnapshot_=()=>({answerKeys:keys,questionRowsToLock:[2,3,4,5,6],qSheet:{},cols:{isLocked:0}});
     c.lockQuestionRowsBatch_=()=>{assert(held);lockWrites++;if(markerFails)throw Error('simulated marker failure');};
     c.LockService={getScriptLock:()=>({waitLock(ms){assert.equal(ms,5000);if(held)throw Error('busy');held=true;if(waitHook){const fn=waitHook;waitHook=null;fn();}},releaseLock(){assert(held);held=false;}})};
@@ -10589,7 +10595,7 @@ async function runPerformanceFirstChecks() {
           createTextFinder(value){return {matchEntireCell(){return this;},findAll(){finds.push({name,col});return Array.from({length:n},(_,i)=>r+i).filter(number=>String(grid[number-1]?.[col-1])===String(value)).map(number=>({getRow:()=>number}));}};}};return range;}};
     }
     const bankHeaders=Array.from(c.CNE_SHEET_HEADERS.Question_Index);
-    const question=(id,unit='ICU',status='CLINICALLY_APPROVED')=>({Question_ID:id,Unit:unit,Topic:'Assessment',Question_Type:'TEXT',Question_Text:'What is the best first step for patient assessment?',Option_A:'Assess patient',Option_B:'Delay assessment',Option_C:'Ignore concern',Option_D:'Document only',Correct_Answer:'A',Explanation_Rationale:'Assess the patient before any intervention.',Verification_Status:status,Response_Format:'SINGLE_SELECT',Scoring_Method:'EXACT_MATCH'});
+    const question=(id,unit='ICU',status='CLINICALLY_APPROVED')=>({Question_ID:id,Unit:unit,Topic:'Assessment',Clinical_Search_Tags:'["",""]',Question_Type:'TEXT',Question_Text:'What is the best first step for patient assessment?',Option_A:'Assess patient',Option_B:'Delay assessment',Option_C:'Ignore concern',Option_D:'Document only',Correct_Answer:'A',Explanation_Rationale:'Assess the patient before any intervention.',Verification_Status:status,Clinical_Search_Tags:'["",""]',Response_Format:'SINGLE_SELECT',Scoring_Method:'EXACT_MATCH'});
     const attempt=(id,owner,status='COMPLETED',date='2026-11-20T00:00:00Z')=>({Attempt_ID:id,Employee_ID:owner,Employee_Name:'PRIVATE NAME',Question_IDs_JSON:'["Q0"]',Question_Count:1,Status:status,Completed_At:date,Correct_Count:1,Wrong_Count:0,Percentage:100,Result_JSON:'PRIVATE RESULT',Answers_Encoded:'PRIVATE ANSWERS',Committed_Count:1});
     return {c,logs,reads,finds,sheet,bankHeaders,question,attempt};
   }
@@ -10875,7 +10881,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
         Option_A:'Ignore the concern',Option_B:'Assess the patient',
         Option_C:'Delay the assessment',Option_D:'Document without assessment',
         Correct_Answer:answer,Explanation_Rationale:'Assess the patient before choosing interventions.',
-        Verification_Status:status,Response_Format:'SINGLE_SELECT',Scoring_Method:'EXACT_MATCH'};
+        Verification_Status:status,Clinical_Search_Tags:'["",""]',Response_Format:'SINGLE_SELECT',Scoring_Method:'EXACT_MATCH'};
       Object.keys(values).forEach(k=>{row[index(k)]=values[k]});
       return row;
     };
@@ -10883,7 +10889,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     rows.push(makeQuestion('REAL-Q-12')); // deliberately duplicate an otherwise approved ID
     let reads=0,validated=0;
     const sheet={getLastRow:()=>rows.length+1,getLastColumn:()=>headers.length,getRange:(r,c,n=1,w=1)=>({getValues(){reads++;return [headers,...rows].slice(r-1,r-1+n).map(row=>row.slice(c-1,c-1+w));}}),getDataRange:()=>({getValues(){reads++;return [headers,...rows];}})};
-    const cols={questionId:index('Question_ID'),unit:index('Unit'),topic:index('Topic'),subtopic:index('Subtopic'),
+    const cols={questionId:index('Question_ID'),unit:index('Unit'),topic:index('Topic'),tags:index('Clinical_Search_Tags'),subtopic:index('Subtopic'),
       type:index('Question_Type'),question:index('Question_Text'),a:index('Option_A'),b:index('Option_B'),
       c:index('Option_C'),d:index('Option_D'),extraE:index('Option_E'),extraF:index('Option_F'),
       correct:index('Correct_Answer'),rationale:index('Explanation_Rationale'),qPage:index('Question_PDF_Page'),
@@ -11287,8 +11293,8 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
     vm.runInContext(recoveryGas,ctx,{timeout:12000});
     const saved = {responseId:'RESP-1',participantName:'Test Person',score:1,totalQuestions:5,percentage:20,
       submittedAt:'2026-10-21T10:00:00Z',status:'NEEDS_IMPROVEMENT',answersJson:JSON.stringify({Q1:'A',Q2:'B',Q3:'A',Q4:'A',Q5:'A'})};
-    const keys=[1,2,3,4,5].map(n=>({id:'Q'+n,question:'Test question '+n,correctOption:n===1?'A':'C',explanation:'Verified teaching explanation '+n}));
-    saved.questionsJson=JSON.stringify(keys.map(q=>({id:q.id,correctOption:q.correctOption})));
+    const keys=[1,2,3,4,5].map(n=>({id:'Q'+n,question:'Test question '+n,correctOption:n===1?'A':'C',responseFormat:'SINGLE_SELECT',options:{A:'A',B:'B',C:'C',D:'D'},explanation:'Verified teaching explanation '+n}));
+    saved.questionsJson=JSON.stringify(keys.map(q=>({id:q.id,correctOption:q.correctOption,responseFormat:q.responseFormat,optionKeys:Object.keys(q.options)})));
     ctx.findExistingPostTestSubmission=()=>saved;
     ctx.getPostTestAnswerSnapshot_=()=>({answerKeys:keys});
     return {ctx,saved,keys};
@@ -12668,7 +12674,7 @@ if (selected.some(item => item.id === 'performance') && passed === selected.leng
       assert(bankPanel.includes('Recognized clinical concept') && bankPanel.includes('bankClinicalSearch.concepts.join'));
       assert(bankPanel.includes('Edit concept') && bankPanel.includes('Search concept') && bankPanel.includes('bankSearchOverride'));
       assert(bankPanel.includes('No clinically relevant Question Bank questions found') && bankPanel.includes('Clarify the clinical topic to search'));
-      assert(modal.includes('ApiService.searchCNEReferenceQuestions(target, searchOverride !== undefined ? searchOverride : bankSearchOverride)'));
+      assert(modal.includes('ApiService.searchCNEReferenceQuestions(target, searchOverride !== undefined ? searchOverride : bankSearchOverride,format)'));
       assert(bankPanel.includes("void searchBank('')"), 'Restoring original CNE topic did not refresh the results');
     }],
     ['Question Bank search runs on entering the view and can be retried without starting Gemini', () => {
@@ -13779,6 +13785,7 @@ function runQuizChecksIntegrated() {
   let uuid=0;
   context.cneQuizSheet_=(name)=>sheets[name];
   context.cneQuizApprovedPool_=()=>({success:true,questions:bank});
+  context.getQuestionBankSpreadsheetId_=()=> 'FIXTURE_BANK';
   context.cneQuizImageEligible_=()=>true; // tested separately with failure fixtures, avoids mock Drive APIs
   context.cneQuizFindQuestion_=(id)=>bank.find(q=>q.questionId===id)||null;
   context.cneQuizEmployeeName_=()=> 'Test Employee';
@@ -14084,6 +14091,7 @@ if (selected.some(suite => suite.id === 'integration' || suite.id === 'performan
       const stored=new Map();let sourceReads=0;
       ctx.CacheService={getScriptCache:()=>({get:key=>stored.get(key)||null,put:(key,v)=>stored.set(key,v),remove:key=>stored.delete(key)})};
       ctx.cneQuizApprovedPool_=()=>{sourceReads++;return {success:true,questions:[{unit:'ICU',questionType:'TEXT',correctOption:'B',explanation:'SECRET'}]};};
+      ctx.getQuestionBankSpreadsheetId_=()=> 'FIXTURE_BANK';
       const first=ctx.cneQuizUnitSummary_(),second=ctx.cneQuizUnitSummary_();
       assert.equal(first.data.total,1);assert.equal(second.data.units[0].name,'ICU');assert.equal(sourceReads,1);
       const json=Array.from(stored.values()).join(' ');
@@ -14758,7 +14766,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
 }
 
 // PHASE 1 THREE-FORMAT QUIZ ENGINE — integrated regression coverage.
-// Phase 1 response formats are stored directly in the 23-column bank; no metadata tab.
+// Phase 1 response formats are stored directly in the 17-column bank; no metadata tab.
 {
   const code=readAppsScriptSource();
   const ui=readFileSync(join(ROOT_DIR,'src/components/QuizPage.tsx'),'utf8');
@@ -14768,10 +14776,10 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
   vm.runInContext(code,ctx,{timeout:20000});
   const single={questionId:'P1-01',unit:'ICU',topic:'Patient safety',question:'What should the nurse do first in this case?',
     options:{A:'Check vitals',B:'Call the team',C:'Check identity',D:'Document findings',E:'',F:''},
-    correctOption:'A',explanation:'The initial step is to check vital signs before subsequent actions.',questionType:'TEXT'};
+    correctOption:'A',explanation:'The initial step is to check vital signs before subsequent actions.',questionType:'TEXT',responseFormat:'SINGLE_SELECT'};
   const tests=[
-    ['Legacy single-select defaults when Response Format is blank',()=>{
-      const v=ctx.cneQuizValidate_(single,undefined);assert(v.valid&&v.format==='SINGLE_SELECT');
+    ['Explicit single-select required; blank rejected',()=>{
+      const v=ctx.cneQuizValidate_(single,undefined);assert(v.valid&&v.format==='SINGLE_SELECT');assert(!ctx.cneQuizValidate_({...single,responseFormat:''}).valid);
       assert(ctx.cneQuizCorrect_({...single,responseFormat:'SINGLE_SELECT'},'A'));
       assert(!ctx.cneQuizCorrect_({...single,responseFormat:'SINGLE_SELECT'},'B'));
     }],
@@ -14796,8 +14804,8 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(!ctx.cneQuizResponseValid_(q,'A,D,C,E'));
       assert(!ctx.cneQuizValidate_({...q,scoringMethod:'PARTIAL_CREDIT'}).valid);
     }],
-    ['A-F option support and clinical approval gate preserve 23-column bank',()=>{
-      assert.equal(ctx.CNE_SHEET_HEADERS['Question_Index'].length,23);
+    ['A-F option support and clinical approval gate preserve 17-column bank',()=>{
+      assert.equal(ctx.CNE_SHEET_HEADERS['Question_Index'].length,17);
       assert(!Object.hasOwn(ctx.CNE_SHEET_HEADERS,'CNE_Question_Response_Details'), 'Obsolete metadata tab must not be a required sheet');
       assert(!ctx.cneQuizIsClinicallyApproved_({verificationStatus:'PENDING_REVIEW'}));
       const q={...single,options:{...single.options,E:'Reassess',F:'Escalate'},correctOption:'A,E,F'};
@@ -14875,12 +14883,12 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(Math.abs((counts.ORDERED_RESPONSE||0)-2)<=1);
       assert.equal(new Set(r.data.questions.map(q=>q.questionId)).size,10);
     }],
-    ['23-column Question Bank mapping reads reordered physical headers and exact-match metadata',()=>{
+    ['17-column Question Bank mapping reads reordered physical headers and exact-match metadata',()=>{
       const headers=ctx.CNE_SHEET_HEADERS['Question_Index'];
-      assert.equal(headers.length,23);
+      assert.equal(headers.length,17);
       const values=Object.fromEntries(headers.map(x=>[x,'']));
       Object.assign(values,{
-        'Question_ID':'REORDER-Q1','Unit':'ICU','Topic':'Patient safety',
+        'Question_ID':'REORDER-Q1','Unit':'ICU','Topic':'Patient safety','Clinical_Search_Tags':'["",""]',
         'Question_Type':'TEXT','Question_Text':'What are the proper steps in the clinical assessment?',
         'Option_A':'Assess','Option_B':'Prepare','Option_C':'Identify','Option_D':'Document',
         'Correct_Answer':'C,A,D','Explanation_Rationale':'First identify, next assess, finally document the findings.',
@@ -14889,7 +14897,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       });
       const movedHeaders=[...headers.slice(7),...headers.slice(0,7)];
       const movedRow=movedHeaders.map(x=>values[x]);
-      const sh={getLastColumn:()=>23,getRange:()=>({getValues:()=>[movedHeaders]})};
+      const sh={getLastColumn:()=>17,getRange:()=>({getValues:()=>[movedHeaders]})};
       const fields=ctx.cneHybridBankFields_(sh);assert(fields.success);
       const candidate=ctx.cneHybridBankCandidate_(movedRow,fields.cols,0);
       candidate.options.E=movedRow[fields.cols.extraE];candidate.options.F=movedRow[fields.cols.extraF];
@@ -14903,7 +14911,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       const headers=ctx.CNE_SHEET_HEADERS['Question_Index'];
       const physical=[...headers.slice(9),...headers.slice(0,9)];
       const stored=physical.map(x=>({
-        'Question_ID':'ADMIN-Q1','Unit':'ICU','Topic':'Patient safety',
+        'Question_ID':'ADMIN-Q1','Unit':'ICU','Topic':'Patient safety','Clinical_Search_Tags':'["",""]',
         'Question_Type':'TEXT','Question_Text':'What sequence should the nurse follow for safe assessment?',
         'Option_A':'Assess','Option_B':'Prepare','Option_C':'Identify','Option_D':'Document',
         'Correct_Answer':'C,A,D','Explanation_Rationale':'First identify, next assess, finally document findings.',
@@ -14911,12 +14919,11 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
         'Response_Format':'','Scoring_Method':''
       })[x]||'');
       const before=stored.slice();
-      const bank={getLastColumn:()=>23,getRange:()=>({getValues:()=>[physical]})};
+      const bank={getLastColumn:()=>17,getRange:()=>({getValues:()=>[physical]})};
       const fields=ctx.cneHybridBankFields_(bank);assert(fields.success);
       const read=()=>{const q=ctx.cneHybridBankCandidate_(stored,fields.cols,0);q.options.E=stored[fields.cols.extraE];q.options.F=stored[fields.cols.extraF];return q;};
       assert(!ctx.cneQuizValidate_(read()).valid,'Unclassified sequence must not be accepted');
       stored[physical.indexOf('Response_Format')]='ORDERED_RESPONSE';
-      stored[physical.indexOf('Scoring_Method')]='EXACT_MATCH';
       assert(ctx.cneQuizValidate_(read()).valid,'Manual bank correction must be recognized');
       assert.equal(read().correctOption,'C,A,D');
       for(let i=0;i<stored.length;i++)if(!['Response_Format','Scoring_Method'].includes(physical[i]))assert.equal(stored[i],before[i]);
@@ -14940,7 +14947,7 @@ if (selected.some(item => item.id === 'workflows') && passed === selected.length
       assert(code.includes('function cneQuizAttemptKeysValid_('));
     }],
     ['Old source multi-response questions are blocked until explicitly configured',()=>{
-      const q={...single,originalQuestionFormat:'Select All That Apply'};
+      const q={...single,responseFormat:'',originalQuestionFormat:'Select All That Apply'};
       assert(!ctx.cneQuizValidate_(q,undefined).valid);
       assert(ctx.cneQuizValidate_({...q,responseFormat:'SINGLE_SELECT'}).valid);
       assert(!ctx.cneQuizValidate_({...single,questionType:'IMAGE',imageFileId:'abc'},{}).valid);
@@ -15352,7 +15359,7 @@ if (selected.length === passed) {
       // Extra user-maintained data must survive the full-row atomic assessment update.
       sh.grid[1][sh.grid[0].indexOf('Custom_Metadata')]='KEEP';
       const scored={score:4,total:5,percentage:80,status:'PASSED'};
-      const snapshot={answerKeys:[{id:'Q1',correctOption:'B'}]};
+      const snapshot={answerKeys:[{id:'Q1',correctOption:'B',responseFormat:'SINGLE_SELECT',options:{A:'A',B:'B',C:'C',D:'D'}}]};
       const saved=c.saveUnifiedPostTest_('CNE-42','E42','INTERNAL','Nurse Test','Nursing Officer',{Q1:'B'},snapshot,scored,'ADMIN','2026-11-12T09:00:00.000Z','RESP-42');
       assert.equal(saved.alreadySubmitted,false);
       assert.equal(sh.value(1,'Attendance_Source'),'QR');
@@ -15735,7 +15742,7 @@ if (selected.some(item => item.id === 'workflows' || item.id === 'performance') 
       getSheets(){return Object.values(sheets);}
     };
     const calls=[];
-    sandbox.getSpreadsheet=()=>ss;
+    sandbox.getSpreadsheet=type=>({getSheetByName:n=>(n==='Question_Index')===(type==='QUESTION_BANK')?ss.getSheetByName(n):null,insertSheet:n=>{assert.equal(n==='Question_Index',type==='QUESTION_BANK');return ss.insertSheet(n);},getSheets:()=>ss.getSheets().filter(sh=>(sh.getName()==='Question_Index')===(type==='QUESTION_BANK'))});
     sandbox.getOfficerHeaderMeta_=()=>{throw Error('Officers not connected in schema fixture');};
     sandbox.logAuditAction=()=>{};
     sandbox.LockService={getScriptLock:()=>({waitLock(){},releaseLock(){}})};
@@ -17256,7 +17263,7 @@ function runReportsV2Checks(){
     assert(!ui.includes('Session Capacity')&&!ui.includes('Planning Insights')&&!ui.includes('Lowest 20'));
   });
   check('Reports V2: verify 5–10 finalized distinct structurally valid text/image questions',()=>{
-    const mk=(id,i,type='TEXT',image='')=>[id,'Q'+i,'Question '+i,'YES','ACTIVE',type,'A','B','C','D','A',image];
+    const mk=(id,i,type='TEXT',image='')=>[id,'Q'+i,'Question '+i,'YES','ACTIVE',type,'A','B','C','D','A',image,'','','SINGLE_SELECT'];
     let questions=Array.from({length:5},(_,i)=>mk('C1',i));
     ctx.cneReadNamedColumns_=()=>questions;
     const selected={C1:{status:'Completed'},C2:{status:'Canceled'}},sheet={getLastRow:()=>questions.length+1};
@@ -17625,10 +17632,10 @@ function runAppsScriptModularizationChecks() {
   const declarations = text => ts.createSourceFile('backend.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS).statements;
   const names = text => declarations(text).filter(ts.isFunctionDeclaration).map(node => node.name?.text);
   const cases = [
-    ['GAS modularization: four core files reproduce the approved Version 1.0.9 backend exactly', () => {
+    ['GAS modularization: four core files reproduce the approved Version 1.0.13 backend exactly', () => {
       assert.equal(CORE_FILES.length,4);
-      assert.equal(createHash('sha256').update(core).digest('hex'),'939ddb3ce630d068d7329ee3a990235043650ad1a033589f4d305ada43657376');
-      assert.equal(createHash('sha256').update(reports).digest('hex'),'519ac3816661b0bf8e04b5210da0d9473f19cd2ceefbaf99f818ad62b4911f54');
+      assert.equal(createHash('sha256').update(core).digest('hex'),'8b645b9b10a4130721186654ddf9d162bfb907886f95c1633f147f6203ddd3c4');
+      assert.equal(createHash('sha256').update(reports).digest('hex'),'702a3a763ac0a95bfb988bcd4ad5982baa400d8df0ec0445b762affc973c1efa');
     }],
     ['GAS modularization: reporting declarations are isolated without duplicates or missing functions', () => {
       const coreNames = names(core), reportNames = names(reports), combinedNames = names(combined);
@@ -17756,6 +17763,9 @@ if (passed === selected.length && focusedPassed === focusedChecks.length && !wan
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v1-stage4-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v101-ui-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-suites.cjs'),'v102-navigation-checks'],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-bank17-110.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-posttest-111.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
+  execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-bank-db-113.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-popup-103.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   execFileSync(process.execPath,[join(SCRIPT_DIR,'verify-participant-107.cjs')],{cwd:ROOT_DIR,stdio:'inherit'});
   runCnePostTestV21Checks();

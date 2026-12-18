@@ -1,7 +1,7 @@
 {
   "name": "cne-management-system",
   "private": true,
-  "version": "1.0.9",
+  "version": "1.0.13",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -42,7 +42,11 @@
     "verify:popup": "node scripts/verify-popup-103.cjs",
     "verify:stabilization": "node scripts/verify-stabilization-106.cjs",
     "verify:participant": "node scripts/verify-participant-107.cjs && node scripts/verify-suites.cjs v1-stage1-checks",
-    "verify:cleanup": "node scripts/verify-suites.cjs zip51-cleanup-checks"
+    "verify:posttest111": "node scripts/verify-posttest-111.cjs",
+    "verify:posttest112": "node scripts/verify-posttest-111.cjs",
+    "verify:bank17": "node scripts/verify-bank17-110.cjs",
+    "verify:cleanup": "node scripts/verify-suites.cjs zip51-cleanup-checks",
+    "verify:bank-db113": "node scripts/verify-bank-db-113.cjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.14",

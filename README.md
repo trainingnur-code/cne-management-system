@@ -32,6 +32,7 @@ Keep the existing production Script Properties, deployment URL, permissions, dat
 | Property | Purpose |
 | --- | --- |
 | `CNE_SPREADSHEET_ID` | Operational database; `SPREADSHEET_ID` is a legacy fallback |
+| `QUESTION_BANK_SPREADSHEET_ID` | Required separate spreadsheet containing Question_Index; no fallback |
 | `DROPDOWN_SPREADSHEET_ID` | Authoritative employee roster and dropdown source |
 | `CNE_STAFF_COUNT_SPREADSHEET_ID` | Staff-count source where configured |
 | `LEARNING_RESOURCES_ROOT_FOLDER_ID` | Configured root for learning resources |
@@ -138,7 +139,7 @@ The following list is derived from `CNE_SHEET_HEADERS` plus `CNE_AI_REJECTED_HEA
 | `QR_Tokens` | `QR_Token`, `CNE_ID`, `Created_At`, `Created_By`, `Status` |
 | `Material_List` | `CNE_ID`, `Topic`, `Reference_Text_Clinical_Guides`, `Updated_At`, `Updated_By`, `Drive_File_ID`, `File_Name`, `File_Type`, `Resource_Person_Name`, `File_Size` |
 | `Library` | `Resource_ID`, `Source_Type`, `Resource_Title`, `Drive_File_ID`, `Author_Organization`, `License`, `Version`, `File_Type`, `Active`, `Indexed_At`, `Updated_At` |
-| `Question_Index` | `Question_ID`, `Unit`, `Topic`, `Subtopic`, `Clinical_Keywords`, `Question_Type`, `Question_Text`, `Option_A`, `Option_B`, `Option_C`, `Option_D`, `Option_E`, `Option_F`, `Correct_Answer`, `Explanation_Rationale`, `Question_PDF_Page`, `Image_Table_Reference`, `Verification_Status`, `Updated_At`, `Image_Drive_File_ID`, `Original_Question_Format`, `Response_Format`, `Scoring_Method` |
+| `Question_Index` | `Question_ID`, `Unit`, `Topic`, `Clinical_Search_Tags`, `Question_Type`, `Question_Text`, `Option_A`, `Option_B`, `Option_C`, `Option_D`, `Option_E`, `Option_F`, `Correct_Answer`, `Explanation_Rationale`, `Verification_Status`, `Image_Drive_File_ID`, `Response_Format` |
 | `Gallery` | `Image_ID`, `Title`, `Description`, `Date`, `Drive_File_ID`, `Image_URL`, `Uploaded_By`, `Uploaded_At`, `Status` |
 | `News_Events` | `Event_ID`, `Title`, `Category`, `Date`, `Summary`, `Full_Content`, `Status`, `Created_At`, `Created_By`, `Is_Important`, `Blink_Attention` |
 | `OTP_Verification` | `Challenge_ID`, `Purpose`, `Principal_Type`, `Principal_ID`, `Email`, `OTP_Hash`, `Expires_At`, `Attempts`, `Max_Attempts`, `Resend_Available_At`, `Verified_At`, `Consumed_At`, `Status`, `Created_At`, `Updated_At` |
@@ -159,3 +160,15 @@ Manual acceptance: create a Central and Ward-Level CNE, enter internal/external 
 
 ### Version 1.0.9 — In-app question feedback correction
 Administrator Review retrieves only the reported question content, options, answer, explanation and existing image (read-only). Edit only these text fields; metadata, source, ID and format/scoring remain fixed. Save Review Only, Save Correction, or Save & Resolve. A confirmed correction stores before/after content in Audit_Log and advances the system Updated_At timestamp. Existing Quiz_Attempts and CNE Post-Test rows are untouched, with no new attempt/history checks. Existing key-hash checks can reject an active attempt or a historical detailed review after keys/options change; recorded scores remain intact. No automatic AI calls. Verify with an isolated test bank and feedback report before deployment.
+
+### Version 1.0.10 — 17-column Question Bank
+Clinical_Search_Tags is a JSON array of exactly two strings: [subtopic, clinical keywords]. Preserve independent search weights. EXACT_MATCH is fixed. Explicit Response_Format is required. Back up and migrate offline before Verify Sheets; mixed legacy/new schemas are rejected. PDF pages, figure references, legacy formats and timestamps belong in offline QA. Question corrections retain IDs and use Audit_Log. No live data migration is performed by the installer.
+
+### Version 1.0.11 — Post-Test format expansion
+Append Option_E, Option_F, Response_Format to Post_Test_Questions (20 columns). Question_Index remains 17 columns. Historical blank response format is SINGLE_SELECT; bank format must be explicit. Post-Test supports A–F, SINGLE_SELECT and MULTI_SELECT, exact-set one-point scoring, 60% pass threshold; ordered response is excluded. Gemini generation remains V2.7/V2.7R four-option single-select. Back up and add headers before deploying. No historical score rewrite.
+
+### Version 1.0.12 — Clean Production Edition (Post-Test)
+For an undeployed installation with no pre-1.0.11 Post-Test records. Run Admin Verify Sheets on the updated backend; it safely creates or appends the required headers. No manual Post_Test_Questions header edits or migration scripts. Strict explicit SINGLE_SELECT/MULTI_SELECT is required, including stored review snapshots; missing/unsupported formats and old snapshots are rejected, not inferred. AI saves explicitly set SINGLE_SELECT without altering Gemini V2.7/V2.7R prompts. Only current 13-field AI original snapshots are supported. Preserve first verified originals, immutable submitted scores, locking, identity, recovery, and question analysis. No live writes/deployment by installer; Question_Index remains 17 columns and Post_Test_Questions remains 20 columns. If any legacy records actually exist, stop and use a compatible migration instead of clearing data.
+
+### Version 1.0.13 — Dedicated Question Bank Database
+Create a separate private Google spreadsheet and set QUESTION_BANK_SPREADSHEET_ID (ID only) in Apps Script Project Settings. The executing account needs edit access. Keep all other properties unchanged. Admin Verify Sheets preflights both spreadsheets and creates/verifies Question_Index only in the separate spreadsheet. Copy existing 17-column records, IDs, status, tags and image IDs without changing values; do not delete the old main tab until validation and backup. Verify Sheets never moves or deletes records. Old main Question_Index is ignored and reported for review. Quiz and post-test import share the external bank; quiz attempts, post-test questions and results, feedback and audit logs remain operational. Summary cache is source-specific; answer keys are read live. Full System Health checks the bank separately; routine health does not open it. No added routes, polling, dependencies or question data reads. No automatic deployment.

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
-const RELEASE = '1.0.9';
+const RELEASE = '1.0.13';
 const QUIZ_RELEASE = '1.0.2';
 const OLD_QUIZ = 'QuizPage-BNKr9auS.js';
 const obsolete = /(?:\.format|\[['"]format['"]\])\s*\.replace\s*\(/;
@@ -20,7 +20,7 @@ function verifyProductionBuild(outDir) {
   const attachments = path.join(root, 'assets', 'aistudio');
   if (fs.existsSync(attachments)) assert(!fs.readdirSync(attachments).some(n => require('./exclude-installers.cjs').isInstallerFilename(n)), 'Installer attachment in production output');
   const html = read('index.html').toString();
-  assert(/<meta\s+name="cne-release"\s+content="1\.0\.9"\s*\/?\s*>/.test(html), 'Wrong release HTML');
+  assert(/<meta\s+name="cne-release"\s+content="1\.0\.13"\s*\/?\s*>/.test(html), 'Wrong release HTML');
   const manifest = JSON.parse(read('.vite/manifest.json').toString());
   const entry = manifest['index.html'];
   assert(entry?.isEntry, 'Missing HTML entry in Vite manifest');

@@ -1,3 +1,18 @@
+// V1.0.12: explicit Post-Test response format; missing/unsupported values are invalid.
+function cnePostFormat111_(value){return String(value||'').trim().toUpperCase();}
+function cnePostOptions111_(row,cols){var o={};['A','B','C','D','E','F'].forEach(function(k){var v=String(row[cols['opt'+k]]||'');if(v.trim()||k<'E')o[k]=v;});return o;}
+function cnePostKey111_(value,format,options,isResponse){
+  var f=cnePostFormat111_(format),raw=String(value||'').trim().toUpperCase();
+  if(f!=='SINGLE_SELECT'&&f!=='MULTI_SELECT'||!/^[A-F](?:\s*,\s*[A-F])*$/.test(raw))return null;
+  var keys=raw.split(/\s*,\s*/);if(new Set(keys).size!==keys.length||f==='SINGLE_SELECT'&&keys.length!==1||(!isResponse&&f==='MULTI_SELECT'&&keys.length<2))return null;
+  if(options){var present=['A','B','C','D','E','F'].filter(function(k){return String(options[k]||'').trim();});if(keys.some(function(k){return present.indexOf(k)<0;})||(!isResponse&&f==='MULTI_SELECT'&&keys.length>=present.length))return null;}
+  return keys.sort().join(',');
+}
+function cnePostValid111_(format,options,key){
+  var present=['A','B','C','D','E','F'].filter(function(k){return String(options[k]||'').trim();});
+  return present.length>=4&&['A','B','C','D'].every(function(k){return present.indexOf(k)>=0;})&&new Set(present.map(function(k){return String(options[k]).trim().toLowerCase();})).size===present.length&&cnePostKey111_(key,format,options,false)!==null;
+}
+function cnePostRowValid111_(row,cols){return cnePostValid111_(row[cols.responseFormat],cnePostOptions111_(row,cols),row[cols.correctOption]);}
 /**
  * ============================================================================
  * PART 2: TOPIC REFERENCE, AI QUESTIONS, LOCKING, QR, POST-TEST & COMPLETION
@@ -1441,8 +1456,7 @@ function cneQuestionReadiness56_(qBlock,qCols) {
       var kind=String(qRow[qCols.questionType]||'').trim().toUpperCase();
       var valid=qStatus==='ACTIVE' && qid && String(qRow[qCols.question]||'').trim() &&
         (kind==='TEXT'||(kind==='IMAGE'&&cneQuestionImageFileId_(qRow[qCols.imageFileId]))) &&
-        [qCols.optA,qCols.optB,qCols.optC,qCols.optD].every(function(col){return !!String(qRow[col]||'').trim();}) &&
-        /^[ABCD]$/.test(String(qRow[qCols.correctOption]||'').trim().toUpperCase());
+        cnePostRowValid111_(qRow,qCols);
       if(!valid||seenQuestions[qid]){invalidQuestionSet=true;continue;}
       seenQuestions[qid]=true;finalizedCount++;
     }
@@ -1610,8 +1624,7 @@ function cne61QuestionSummary_(rows,cols){
  rows.forEach(function(r){if(String(r[cols.status]||'ACTIVE').trim().toUpperCase()!=='ACTIVE')return;
  var id=String(r[cols.qId]||'').trim(),text=String(r[cols.question]||'').trim(),stem=cneAiCanonicalQuestion_(text),kind=String(r[cols.questionType]||'').toUpperCase();
  var by=String(r[cols.createdBy]||'');if((id.indexOf('q_ai_')===0||by.indexOf('[AI:')>=0)&&by.indexOf('[AI61]')<0&&!/^AI (?:topic-based|reference-assisted) draft \(V2\.7R?[;)]/.test(String(r[cols.authoritativeSource]||'')))legacy=true;
- var opts=[cols.optA,cols.optB,cols.optC,cols.optD].map(function(c){return cneAiCanonicalQuestion_(r[c]);});
- if(!id||!stem||seen[id]||stems[stem]||opts.some(function(x){return !x;})||new Set(opts).size!==4||!/^[ABCD]$/.test(String(r[cols.correctOption]||'').trim().toUpperCase())||String(r[cols.explanation]||'').trim().length<5||(kind!=='TEXT'&&(kind!=='IMAGE'||!cneQuestionImageFileId_(r[cols.imageFileId]))))return;
+ if(!id||!stem||seen[id]||stems[stem]||!cnePostRowValid111_(r,cols)||String(r[cols.explanation]||'').trim().length<5||(kind!=='TEXT'&&(kind!=='IMAGE'||!cneQuestionImageFileId_(r[cols.imageFileId]))))return;
  seen[id]=true;stems[stem]=true;existing.push(text.slice(0,300));
  });return {count:existing.length,remaining:Math.max(0,5-existing.length),existing:existing.slice(0,5),legacy:legacy};
 }
@@ -2226,6 +2239,7 @@ function handleCommitAiQuota(params, session, includeReview, saveAudit63) {
           optB: optB,
           optC: optC,
           optD: optD,
+          responseFormat: 'SINGLE_SELECT', // Gemini V2.7/V2.7R generates single-best-answer items.
           correctOption: rawCorrect,
           explanation: expl,
           isFinalized: 'NO',
@@ -2711,21 +2725,34 @@ function cneAiCanonicalQuestion_(question) { return String(question || '').toLow
  */
 
 /** Smart Hybrid Question Bank: imported exam items are draft candidates, not clinical evidence.
- * The Question Index uses the 23 required headers, with an independently reviewed source status.
+ * The Question Index uses the 17 required headers, with an independently reviewed source status.
  * Clinical status must be reviewed independently by an educator before finalization.
  */
 function cneHybridQuestionBankSheet_() {
-  return getSpreadsheet('CNE').getSheetByName('Question_Index');
+  var sheet = getSpreadsheet('QUESTION_BANK').getSheetByName('Question_Index');
+  if (!sheet) throw new Error('QUESTION_BANK_MISSING: Question_Index is missing in the configured Question Bank spreadsheet. Run Admin Verify Sheets.');
+  return sheet;
 }
 function cneHybridBankFields_(sheet,headerRow) {
-  // The bank uses header-name mapping; optional extra columns never invalidate imports.
-  // Schema repair only adds required headers. The historical one-time migration remains separate.
   var map=Array.isArray(headerRow)?buildHeaderMapFromRow_(headerRow):getHeaderMap(sheet);
-  var names={questionId:'questionid',unit:'unit',topic:'topic',subtopic:'subtopic',keywords:'clinicalkeywords',type:'questiontype',question:'questiontext',a:'optiona',b:'optionb',c:'optionc',d:'optiond',correct:'correctanswer',rationale:'explanationrationale',qPage:'questionpdfpage',imageRef:'imagetablereference',status:'verificationstatus',imageId:'imagedrivefileid',originalFormat:'originalquestionformat',responseFormat:'responseformat',scoringMethod:'scoringmethod'};
+  var names={questionId:'questionid',unit:'unit',topic:'topic',tags:'clinicalsearchtags',type:'questiontype',question:'questiontext',a:'optiona',b:'optionb',c:'optionc',d:'optiond',extraE:'optione',extraF:'optionf',correct:'correctanswer',rationale:'explanationrationale',status:'verificationstatus',imageId:'imagedrivefileid',responseFormat:'responseformat'};
   var cols={};Object.keys(names).forEach(function(k){cols[k]=map[names[k]];});
-  cols.extraE=map['optione'];cols.extraF=map['optionf'];
   var missing=Object.keys(names).filter(function(k){return cols[k]===undefined;});
+  // Transitional read-only legacy mapping: retains all former guards until manual migration.
+  // Mixed old/new headers are rejected rather than treating blank tags as migrated data.
+  var legacy={subtopic:'subtopic',keywords:'clinicalkeywords',qPage:'questionpdfpage',imageRef:'imagetablereference',originalFormat:'originalquestionformat',scoringMethod:'scoringmethod'};
+  var hasLegacy=Object.keys(legacy).some(function(k){return map[legacy[k]]!==undefined;})||map.updatedat!==undefined;
+  if(cols.tags!==undefined && hasLegacy)return {success:false,missing:['mixed legacy and V1.0.10 schema; migrate offline']};
+  if(cols.tags===undefined && hasLegacy && Object.keys(legacy).every(function(k){return map[legacy[k]]!==undefined;})){
+    Object.keys(legacy).forEach(function(k){cols[k]=map[legacy[k]];});missing=missing.filter(function(k){return k!=='tags';});
+  }
   return missing.length?{success:false,missing:missing}:{success:true,cols:cols};
+}
+// JSON array of exactly two strings; preserves independent search weights losslessly.
+function cneBankSearchTags110_(row,cols){
+  if(cols.tags===undefined)return [String(row[cols.subtopic]||''),String(row[cols.keywords]||'')];
+  try{var v=JSON.parse(String(row[cols.tags]||''));if(Array.isArray(v)&&v.length===2&&v.every(function(x){return typeof x==='string';}))return v;}catch(e){}
+  return null;
 }
 /**
  * Clinical-topic-aware textbook search.
@@ -2874,21 +2901,20 @@ function cneHybridClinicalAnalyze_(title) {
     notice:concepts.length?'':'The CNE title does not identify a specific clinical concept. Enter the clinical subject to search.'};
 }
 function cneHybridBankCandidate_(row,cols,score) {
-  var id=String(row[cols.questionId]||'').trim();
-  return {
+  var id=String(row[cols.questionId]||'').trim(),tags=cneBankSearchTags110_(row,cols);
+  var candidate={
     questionId:id,unit:String(row[cols.unit]||''),
-    topic:String(row[cols.topic]||''),subtopic:String(row[cols.subtopic]||''),
+    topic:String(row[cols.topic]||''),subtopic:tags?tags[0]:'',
     questionType:String(row[cols.type]||'').trim().toUpperCase(),question:String(row[cols.question]||''),
-    originalQuestionFormat:String(row[cols.originalFormat]||''),
-    responseFormat:String(row[cols.responseFormat]||'').trim().toUpperCase(),
-    scoringMethod:String(row[cols.scoringMethod]||'').trim().toUpperCase(),
-    options:{A:String(row[cols.a]||''),B:String(row[cols.b]||''),C:String(row[cols.c]||''),D:String(row[cols.d]||'')},
+    responseFormat:tags?String(row[cols.responseFormat]||'').trim().toUpperCase():'INVALID_TAGS',
+    scoringMethod:cols.tags===undefined?String(row[cols.scoringMethod]||'').trim().toUpperCase():'EXACT_MATCH',
+    options:{A:String(row[cols.a]||''),B:String(row[cols.b]||''),C:String(row[cols.c]||''),D:String(row[cols.d]||''),E:String(row[cols.extraE]||''),F:String(row[cols.extraF]||'')},
     correctOption:String(row[cols.correct]||'').trim(),explanation:String(row[cols.rationale]||''),
-    questionPdfPage:String(row[cols.qPage]||''),
-    imageTableReference:String(row[cols.imageRef]||''),
     imageFileId:String(row[cols.imageId]||'').trim(),
     verificationStatus:String(row[cols.status]||''),matchScore:score
   };
+  if(cols.tags===undefined){candidate.originalQuestionFormat=String(row[cols.originalFormat]||'');candidate.questionPdfPage=String(row[cols.qPage]||'');candidate.imageTableReference=String(row[cols.imageRef]||'');}
+  return candidate;
 }
 /** Canonical clinical approval for source Question Bank MCQs.
  * Shared by CNE Question Bank import and Scored/Practice Quiz eligibility.
@@ -2898,19 +2924,11 @@ function cneQuestionBankClinicallyApproved_(status) {
   return String(status||'').trim().toUpperCase()==='CLINICALLY_APPROVED';
 }
 function cneHybridCanImportBank_(candidate) {
-  var answer=/^[A-D]$/.test(String(candidate.correctOption||'').trim().toUpperCase());
-  var options=candidate.options||{};
-  var texts=['A','B','C','D'].map(function(key){return String(options[key]||'').trim();});
-  var type=String(candidate.questionType||'').trim().toUpperCase();
+  var f=String(candidate.responseFormat||'').trim().toUpperCase(),type=String(candidate.questionType||'').trim().toUpperCase();
   var original=String(candidate.originalQuestionFormat||'').trim().toUpperCase();
-  var supportedOriginal=!/(MULTIPLE[_ -]?RESPONSE|MULTIPLE[_ -]?ANSWERS?|SELECT[_ -]?ALL|SATA|MULTI[._ -]?SELECT|ORDERED[_ -]?RESPONSE|SEQUENCING|TRUE[._ -]?FALSE|MATCHING)/.test(original);
-  var safeQuizFormat=!candidate.responseFormat||String(candidate.responseFormat).trim().toUpperCase()==='SINGLE_SELECT';
-  var safeScoring=!candidate.scoringMethod||String(candidate.scoringMethod).trim().toUpperCase()==='EXACT_MATCH';
-  var imageReady=type==='TEXT'?!String(candidate.imageFileId||'').trim():cneQuestionImageFileId_(candidate.imageFileId)!=='';
-  var clinicallyApproved=cneQuestionBankClinicallyApproved_(candidate.verificationStatus);
-  return Boolean(clinicallyApproved && (type==='TEXT'||type==='IMAGE') && supportedOriginal && safeQuizFormat && safeScoring && imageReady &&
-    candidate.question.length>=8 && candidate.explanation.trim().length>=5 && answer &&
-    texts.every(Boolean) && new Set(texts.map(function(t){return t.toLowerCase();})).size===4);
+  var incompatible=/(ORDERED[_ -]?RESPONSE|SEQUENCING|TRUE[._ -]?FALSE|MATCHING)/.test(original)||f==='SINGLE_SELECT'&&/(MULTIPLE[_ -]?RESPONSE|MULTIPLE[_ -]?ANSWERS?|SELECT[_ -]?ALL|SATA|MULTI[._ -]?SELECT)/.test(original);
+  var imageReady=type==='TEXT'?!String(candidate.imageFileId||'').trim():type==='IMAGE'&&cneQuestionImageFileId_(candidate.imageFileId)!=='';
+  return Boolean(cneQuestionBankClinicallyApproved_(candidate.verificationStatus)&&!incompatible&&(f==='SINGLE_SELECT'||f==='MULTI_SELECT')&&(!candidate.scoringMethod||candidate.scoringMethod==='EXACT_MATCH')&&imageReady&&candidate.question.length>=8&&candidate.explanation.trim().length>=5&&cnePostValid111_(f,candidate.options||{},candidate.correctOption));
 }
 /** ZIP49: a live, request-local projected index. Never cache answer keys or
  * physical row numbers across requests: educators may edit the Sheet directly.
@@ -2952,9 +2970,11 @@ function cneBankSearchRank_(rows,cols,topic,analyzed) {
   });});
   var fields=[['topic',55],['subtopic',50],['keywords',45],['question',40]];
   for(var i=0;i<rows.length;i++){
-    var score=0;
+    var score=0,tags=cneBankSearchTags110_(rows[i],cols);
+    if(!tags)continue;
     fields.forEach(function(pair){
-      var value=' '+cneHybridClinicalText_(rows[i][cols[pair[0]]])+' ';
+      var raw=pair[0]==='subtopic'?tags[0]:pair[0]==='keywords'?tags[1]:rows[i][cols[pair[0]]];
+      var value=' '+cneHybridClinicalText_(raw)+' ';
       variants.forEach(function(v){
         var exact=value.indexOf(v.phrase)!==-1;
         if(exact){score=Math.max(score,pair[1]+25);return;}
@@ -2970,13 +2990,11 @@ function cneBankSearchRank_(rows,cols,topic,analyzed) {
 }
 function cneBankSearchCandidate_(row,cols,score,session) {
   var candidate=cneHybridBankCandidate_(row,cols,score);
-  candidate.canImport=cneHybridCanImportBank_(candidate) &&
-    !(cols.extraE!==undefined && String(row[cols.extraE]||'').trim()) &&
-    !(cols.extraF!==undefined && String(row[cols.extraF]||'').trim());
+  candidate.canImport=cneHybridCanImportBank_(candidate);
   if(String(session.role||'').toUpperCase()!=='ADMIN'){
     delete candidate.unit;delete candidate.questionPdfPage;delete candidate.verificationStatus;
     delete candidate.imageTableReference;delete candidate.originalQuestionFormat;
-    delete candidate.responseFormat;delete candidate.scoringMethod;
+    delete candidate.scoringMethod;
   }
   return candidate;
 }
@@ -2996,14 +3014,16 @@ function handleSearchCNEReferenceQuestions(params,session) {
   var analyzed=cneHybridClinicalAnalyze_(query);
   var clinicalSearch={concepts:analyzed.concepts.map(function(c){return c.name;}),context:analyzed.context,
     requiresClarification:analyzed.requiresClarification,notice:analyzed.notice,manual:Boolean(override)};
-  var hits=[],out=[],full=null;
+  var hits=[],out=[],full=null,format=String(params.responseFormat||'ALL').toUpperCase();
+  if(['ALL','SINGLE_SELECT','MULTI_SELECT'].indexOf(format)<0)return {success:false,errorCode:'UNSUPPORTED_RESPONSE_FORMAT'};
+  function allowed(row,c){var f=String(row[c.responseFormat]||'').trim().toUpperCase();return (f==='SINGLE_SELECT'||f==='MULTI_SELECT')&&(format==='ALL'||f===format);}
   if(!analyzed.requiresClarification){
     // Small banks favor a single data read; larger banks avoid unrelated options/rationales.
     if(count>=100){
-      var keys=['questionId','topic','subtopic','keywords','question'],projectionCols=keys.map(function(k){return cols[k];});
+      var keys=cols.tags===undefined?['questionId','topic','subtopic','keywords','question','responseFormat']:['questionId','topic','tags','question','responseFormat'],projectionCols=keys.map(function(k){return cols[k];});
       var compactCols={};keys.forEach(function(k,i){compactCols[k]=i;});
       var projected=cneBankReadProjection_(sheet,projectionCols,count);
-      hits=cneBankSearchRank_(projected,compactCols,query,analyzed);
+      hits=cneBankSearchRank_(projected,compactCols,query,analyzed).filter(function(h){return allowed(projected[h.index],compactCols);});
       var top=hits.slice(0,20),shortlist=cneBankReadShortlist_(sheet,top.map(function(h){return h.index;}),width,count);
       // The selected rows must still have the same identity and ranking inputs.
       // If row layout changed or the shortlist is too dispersed, use one fresh full snapshot.
@@ -3017,7 +3037,7 @@ function handleSearchCNEReferenceQuestions(params,session) {
     if(full){
       fields=cneHybridBankFields_(sheet,full[0]);
       if(!fields.success)return {success:false,errorCode:'QUESTION_BANK_SCHEMA_INVALID',message:'Question Bank headers missing: '+fields.missing.join(', ')};
-      cols=fields.cols;var rows=full.slice(1);hits=cneBankSearchRank_(rows,cols,query,analyzed);
+      cols=fields.cols;var rows=full.slice(1);hits=cneBankSearchRank_(rows,cols,query,analyzed).filter(function(h){return allowed(rows[h.index],cols);});
       out=hits.slice(0,20).map(function(h){return cneBankSearchCandidate_(rows[h.index],cols,h.score,session);});
     }
   }
@@ -3046,9 +3066,7 @@ function handleImportCNEReferenceQuestion(params,session) {
   }
   if(matches.length!==1)return {success:false,errorCode:'SOURCE_QUESTION_NOT_UNIQUE',message:'The requested source question is absent or duplicated, or the source changed during retrieval.'};
   var item=cneHybridBankCandidate_(matches[0],cols,0);
-  if(!cneHybridCanImportBank_(item) ||
-     (cols.extraE!==undefined && String(matches[0][cols.extraE]||'').trim()) ||
-     (cols.extraF!==undefined && String(matches[0][cols.extraF]||'').trim()))return {success:false,errorCode:'SOURCE_QUESTION_NEEDS_REVIEW',message:'Only approved single-answer TEXT or IMAGE questions with four options, rationale and a valid image ID (for IMAGE questions) can be imported.'};
+  if(!cneHybridCanImportBank_(item))return {success:false,errorCode:'SOURCE_QUESTION_NEEDS_REVIEW',message:'Only approved SINGLE_SELECT or MULTI_SELECT questions with valid A–F options, answer key, rationale and image reference can be imported.'};
   if(item.questionType==='IMAGE') {
     var bankImageCheck=cneQuestionImageCheck_(item.imageFileId,'BANK');
     if(!bankImageCheck.success)return bankImageCheck;
@@ -3066,7 +3084,7 @@ function handleImportCNEReferenceQuestion(params,session) {
     for(var q=0;q<data.length;q++)if(String(data[q][qc.cneId]||'').trim().toUpperCase()===cneId.toUpperCase() && String(data[q][qc.qId]||'').toLowerCase()===id.toLowerCase())
       return {success:false,errorCode:'QUESTION_ALREADY_IMPORTED',message:'This source question is already in the CNE Question Bank. Open My Questions to review the saved record; do not import it again.'};
     var qType = item.questionType; // Explicit source type was validated above; never infer it from image metadata.
-    var stored=buildQuestionRowArray(qc,{cneId:cneId,id:id,question:item.question,optA:item.options.A,optB:item.options.B,optC:item.options.C,optD:item.options.D,correctOption:item.correctOption,explanation:item.explanation,isFinalized:'NO',isLocked:'NO',createdBy:session.employeeId+' [QB:'+sourceId+']',createdAt:new Date().toISOString(),authoritativeSource:'Question Bank',status:'ACTIVE',questionType:qType,imageFileId:qType==='IMAGE'?item.imageFileId:''},Math.max(15,sheet.getLastColumn()));
+    var stored=buildQuestionRowArray(qc,{cneId:cneId,id:id,question:item.question,optA:item.options.A,optB:item.options.B,optC:item.options.C,optD:item.options.D,optE:item.options.E,optF:item.options.F,responseFormat:item.responseFormat,correctOption:cnePostKey111_(item.correctOption,item.responseFormat,item.options,false),explanation:item.explanation,isFinalized:'NO',isLocked:'NO',createdBy:session.employeeId+' [QB:'+sourceId+']',createdAt:new Date().toISOString(),authoritativeSource:'Question Bank',status:'ACTIVE',questionType:qType,imageFileId:qType==='IMAGE'?item.imageFileId:''},Math.max(15,sheet.getLastColumn()));
     logPerf("Reference import [question rows and duplicates]",zip56Stage);zip56Stage=Date.now();
     var appendedAt=sheet.getLastRow()+1;
     sheet.appendRow(stored);SpreadsheetApp.flush();
@@ -3531,7 +3549,7 @@ function getCachedSanitizedQuestions(cneId) {
     var cached = CacheService.getScriptCache().get(cacheKey);
     if (cached) {
       var parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length >= 5) {
+      if (Array.isArray(parsed) && parsed.length >= 5 && parsed.every(function(q){return q.responseFormat==='SINGLE_SELECT'||q.responseFormat==='MULTI_SELECT';})) {
         return parsed;
       }
     }
@@ -3554,16 +3572,13 @@ function getCachedSanitizedQuestions(cneId) {
     var qStatus = String(qData[r][cols.status] || 'ACTIVE').trim().toUpperCase();
     var qType=cols.questionType===undefined?'':String(qData[r][cols.questionType]||'').trim().toUpperCase();
     var hasContent=String(qData[r][cols.qId]||'').trim()!=='' && String(qData[r][cols.question]||'').trim()!=='';
-    if (qCne === normCneId && isFin && qStatus !== 'INACTIVE' && qStatus !== 'REPLACED' && hasContent && (qType==='TEXT'||qType==='IMAGE')) {
+    if (qCne === normCneId && isFin && qStatus !== 'INACTIVE' && qStatus !== 'REPLACED' && qStatus !== 'INCOMPLETE' && hasContent && (qType==='TEXT'||qType==='IMAGE')) {
+      if(!cnePostRowValid111_(qData[r],cols)||sanitized.some(function(q){return q.id===String(qData[r][cols.qId]||'');}))return [];
       sanitized.push({
         id: String(qData[r][cols.qId] || ''),
         question: String(qData[r][cols.question] || ''),
-        options: {
-          A: String(qData[r][cols.optA] || ''),
-          B: String(qData[r][cols.optB] || ''),
-          C: String(qData[r][cols.optC] || ''),
-          D: String(qData[r][cols.optD] || '')
-        },
+        options: cnePostOptions111_(qData[r],cols),
+        responseFormat:cnePostFormat111_(qData[r][cols.responseFormat]),
         questionType: cols.questionType===undefined?'':String(qData[r][cols.questionType]||'').trim().toUpperCase(),
         imageFileId: cols.imageFileId===undefined?'':String(qData[r][cols.imageFileId]||'')
         // STRICT SECURITY: Correct Option, Explanation, and Authoritative Source are NEVER included in sanitized payload!
@@ -3603,7 +3618,7 @@ function getQuestionColIndexes(sheet, layout) {
   return {cneId:p[0],qId:p[1],question:p[2],optA:p[3],optB:p[4],optC:p[5],optD:p[6],
     correctOption:p[7],explanation:p[8],isFinalized:p[9],isLocked:p[10],
     createdAt:p[11],createdBy:p[12],authoritativeSource:p[13],status:p[14],
-    questionType:p[15],imageFileId:p[16]};
+    questionType:p[15],imageFileId:p[16],optE:p[17],optF:p[18],responseFormat:p[19]};
 }
 
 function buildQuestionRowArray(cols, item, totalCols, existingRow) {
@@ -3624,7 +3639,12 @@ function buildQuestionRowArray(cols, item, totalCols, existingRow) {
   if (cols.optB !== undefined) row[cols.optB] = item.optB || '';
   if (cols.optC !== undefined) row[cols.optC] = item.optC || '';
   if (cols.optD !== undefined) row[cols.optD] = item.optD || '';
-  if (cols.correctOption !== undefined) row[cols.correctOption] = item.correctOption || 'A';
+  if (cols.optE !== undefined) row[cols.optE] = item.optE || '';
+  if (cols.optF !== undefined) row[cols.optF] = item.optF || '';
+  var format=cnePostFormat111_(item.responseFormat);
+  if(cols.responseFormat===undefined || ['SINGLE_SELECT','MULTI_SELECT'].indexOf(format)<0)throw Error('Explicit Post-Test response format is required.');
+  row[cols.responseFormat]=format;
+  if (cols.correctOption !== undefined) row[cols.correctOption] = item.correctOption || '';
   if (cols.explanation !== undefined) row[cols.explanation] = item.explanation || '';
   if (cols.isFinalized !== undefined) row[cols.isFinalized] = item.isFinalized || 'NO';
   if (cols.isLocked !== undefined) row[cols.isLocked] = item.isLocked || 'NO';
@@ -3656,6 +3676,7 @@ function countActiveCNEQuestions(cneId) {
       var type=cols.questionType===undefined?'':String(data[r][cols.questionType]||'').trim().toUpperCase();
       var valid=String(data[r][cols.qId]||'').trim()!=='' && String(data[r][cols.question]||'').trim()!=='' && (type==='TEXT'||type==='IMAGE');
       if (valid && status === 'ACTIVE' && (isFinalized === 'YES' || isFinalized === 'TRUE')) {
+        if(!cnePostRowValid111_(data[r],cols))return 0;
         count++;
       }
     }
@@ -3861,7 +3882,7 @@ function saveUnifiedPostTest_(cneId, participantId, participantType, name, desig
   row[8]='COMPLETED';row[9]=responseId;
   row[10]=JSON.stringify(answers);row[11]=scored.score;row[12]=scored.total;
   row[13]=scored.percentage;row[14]=now;
-  row[15]=JSON.stringify(snapshot.answerKeys.map(function(q){return {id:q.id,correctOption:q.correctOption};}));
+  row[15]=JSON.stringify(snapshot.answerKeys.map(function(q){return {id:q.id,correctOption:q.correctOption,responseFormat:cnePostFormat111_(q.responseFormat),optionKeys:Object.keys(q.options||{}).filter(function(k){return String(q.options[k]||'').trim();})};}));
   row[16]=scored.status;
   if(row.length!==19)throw new Error('Invalid participant row width.');
   // Google Sheets cell size limits: fail without writing any result if too large.
@@ -4016,14 +4037,10 @@ function handleSaveCNEQuestions(params, session) {
     var optC = sanitizeCellInput(opts.C !== undefined ? opts.C : (opts.c || '')).trim();
     var optD = sanitizeCellInput(opts.D !== undefined ? opts.D : (opts.d || '')).trim();
 
-    if (!optA || !optB || !optC || !optD) {
-      return { success: false, message: 'Question ' + qNum + ': All four options (Option A, Option B, Option C, Option D) must be present and non-empty.' };
-    }
-
-    var rawCorrect = String(q.correctOption || '').trim().toUpperCase();
-    if (['A', 'B', 'C', 'D'].indexOf(rawCorrect) === -1) {
-      return { success: false, message: 'Question ' + qNum + ': A valid correct option (must be A, B, C, or D) is required.' };
-    }
+    var optE=sanitizeCellInput(opts.E||'').trim(),optF=sanitizeCellInput(opts.F||'').trim();
+    var format=cnePostFormat111_(q.responseFormat),postOptions={A:optA,B:optB,C:optC,D:optD,E:optE,F:optF};
+    var rawCorrect=cnePostKey111_(q.correctOption,format,postOptions,false);
+    if(!cnePostValid111_(format,postOptions,rawCorrect))return {success:false,message:'Question '+qNum+': distinct A–D options, optional E/F and a valid answer key for the response format are required.'};
 
     var expl = sanitizeCellInput(q.explanation || '').trim();
     if (!expl || expl.length < 5) {
@@ -4067,7 +4084,7 @@ function handleSaveCNEQuestions(params, session) {
       optA: optA,
       optB: optB,
       optC: optC,
-      optD: optD,
+      optD: optD,optE:optE,optF:optF,responseFormat:format,
       correctOption: rawCorrect,
       explanation: expl,
       isFinalized: isFin,
@@ -4166,13 +4183,12 @@ function handleSaveCNEQuestions(params, session) {
     var originalCandidates=[];
     for(var oi=0;oi<validatedList.length;oi++){
       var item2=validatedList[oi],row2=rowByNumber[existingRowMap[item2.id.toLowerCase()]];
-      if(!row2&&/^q_ai_.*__v/i.test(item2.id))return {success:false,errorCode:'AI_VERSION_NOT_ALLOWED',message:'Edit the existing AI question rather than creating another version.'};
+      if(/^q_ai_.*__v/i.test(item2.id))return {success:false,errorCode:'AI_VERSION_NOT_ALLOWED',message:'Edit the existing AI question rather than creating another version.'};
       if(!row2||!/^q_ai_/i.test(item2.id))continue;
       var old2=cneAiOriginalSnapshot2_(row2,cols);
-      var new2=[item2.question,item2.optA,item2.optB,item2.optC,item2.optD,item2.correctOption,item2.explanation,item2.authoritativeSource,item2.questionType,item2.imageFileId];
+      var new2=[item2.question,item2.optA,item2.optB,item2.optC,item2.optD,item2.correctOption,item2.explanation,item2.authoritativeSource,item2.questionType,item2.imageFileId,item2.optE,item2.optF,item2.responseFormat];
       if(JSON.stringify(old2.content)!==JSON.stringify(new2.map(function(x){return String(x||'');}))){
-        // Legacy version chains already retain the pre-edit row. Never mislabel a legacy revision as the original.
-        if(!/__v/i.test(item2.id))originalCandidates.push(old2);
+        originalCandidates.push(old2);
       }
     }
     if(originalCandidates.length){
@@ -4202,7 +4218,7 @@ function handleSaveCNEQuestions(params, session) {
         optA: item.optA,
         optB: item.optB,
         optC: item.optC,
-        optD: item.optD,
+        optD: item.optD,optE:item.optE,optF:item.optF,responseFormat:item.responseFormat,
         correctOption: item.correctOption,
         explanation: item.explanation,
         isFinalized: item.isFinalized,
@@ -4381,8 +4397,8 @@ function handleGetCNEQuestions(params, session, context) {
 
 /** Stage 2: first saved verified AI content, not raw generator output. */
 function cneAiOriginalSnapshot2_(row,cols){
-  var keys=['question','optA','optB','optC','optD','correctOption','explanation','authoritativeSource','questionType','imageFileId'];
-  return {id:String(row[cols.qId]||''),content:keys.map(function(k){return String(row[cols[k]]||'');}),createdBy:String(row[cols.createdBy]||''),createdAt:String(row[cols.createdAt]||'')};
+  var keys=['question','optA','optB','optC','optD','correctOption','explanation','authoritativeSource','questionType','imageFileId','optE','optF','responseFormat'];
+  return {id:String(row[cols.qId]||''),content:keys.map(function(k){return k==='responseFormat'?cnePostFormat111_(row[cols[k]]):String(row[cols[k]]||'');}),createdBy:String(row[cols.createdBy]||''),createdAt:String(row[cols.createdAt]||'')};
 }
 function cneAiOriginalRows2_(sheet,cneId,layout){
   var m=layout||cneHeaderLayout_(sheet,CNE_SHEET_HEADERS.AI_Question_Originals);
@@ -4392,7 +4408,7 @@ function cneAiOriginalRows2_(sheet,cneId,layout){
 function cnePreserveAiOriginals2_(cneId,candidates,actor){
   var out={},sheet=getOrCreateSheet('AI_Question_Originals',null,out),names=CNE_SHEET_HEADERS.AI_Question_Originals,layout=out.value||cneHeaderLayout_(sheet,names);
   var existing=Object.create(null),append=[];
-  function read(){var found=Object.create(null);cneAiOriginalRows2_(sheet,cneId,layout).forEach(function(row){var id=String(row[1]||'').toLowerCase();if(found[id])throw Error('Duplicate original');var saved=JSON.parse(String(row[2]||''));if(!saved||String(saved.id).toLowerCase()!==id||!Array.isArray(saved.content)||saved.content.length!==10)throw Error('Invalid original');found[id]=saved;});return found;}
+  function read(){var found=Object.create(null);cneAiOriginalRows2_(sheet,cneId,layout).forEach(function(row){var id=String(row[1]||'').toLowerCase();if(found[id])throw Error('Duplicate original');var saved=JSON.parse(String(row[2]||''));if(!saved||String(saved.id).toLowerCase()!==id||!Array.isArray(saved.content)||saved.content.length!==13||['SINGLE_SELECT','MULTI_SELECT'].indexOf(saved.content[12])<0)throw Error('Invalid original');found[id]=saved;});return found;}
   existing=read();candidates.forEach(function(q){var id=q.id.toLowerCase();if(existing[id])return;var json=JSON.stringify(q);if(json.length>48000)throw Error('Original too large');append.push([cneId,q.id,json,new Date().toISOString(),normalizeEmpId(actor)]);existing[id]=q;});
   if(!append.length)return;
   cneAppendHeaderRows_(sheet,names,append,layout);SpreadsheetApp.flush();var confirmed=read();
@@ -4403,10 +4419,17 @@ function cneGetAiOriginal2_(cneId,questionId){
   var sheet=getQuestionsSheet(),cols=getQuestionColIndexes(sheet),rows=cneQuestionRowsByCne_(sheet,cols.cneId,cneId).rows;
   var current=rows.filter(function(r){return String(r[cols.qId]||'')===id;});
   if(current.length!==1)return {success:false,message:'Question not found or ambiguous.'};
-  var original=null,base=id.split('__v')[0];
-  if(base!==id){var legacy=rows.filter(function(r){return String(r[cols.qId]||'')===base;});if(legacy.length===1)original=cneAiOriginalSnapshot2_(legacy[0],cols);}
-  else{var originals=getSpreadsheet('CNE').getSheetByName('AI_Question_Originals');if(originals){var matches=cneAiOriginalRows2_(originals,cneId).filter(function(r){return String(r[1]||'')===id;});if(matches.length>1)return {success:false,message:'Duplicate original records require administrator review.'};if(matches.length===1){original=JSON.parse(String(matches[0][2]||''));if(!original||original.id!==id||!Array.isArray(original.content)||original.content.length!==10)return {success:false,message:'Original record is invalid.'};}}}
-  return {success:true,data:{original:original,current:cneAiOriginalSnapshot2_(current[0],cols),legacy:base!==id}};
+  if(/__v/i.test(id))return {success:false,message:'Unsupported AI question version ID.'};
+  var original=null,originals=getSpreadsheet('CNE').getSheetByName('AI_Question_Originals');
+  if(originals){
+    var matches=cneAiOriginalRows2_(originals,cneId).filter(function(r){return String(r[1]||'')===id;});
+    if(matches.length>1)return {success:false,message:'Duplicate original records require administrator review.'};
+    if(matches.length===1){
+      original=JSON.parse(String(matches[0][2]||''));
+      if(!original||original.id!==id||!Array.isArray(original.content)||original.content.length!==13||['SINGLE_SELECT','MULTI_SELECT'].indexOf(original.content[12])<0)return {success:false,message:'Original record is invalid.'};
+    }
+  }
+  return {success:true,data:{original:original,current:cneAiOriginalSnapshot2_(current[0],cols)}};
 }
 /** On-demand aggregate of completed, confirmed submissions. Historical keys only. */
 function cnePostTestAnalysis2_(rows){
@@ -4415,9 +4438,19 @@ function cnePostTestAnalysis2_(rows){
   Object.keys(byIdentity).forEach(function(id){var entry=byIdentity[id],r=entry.row;if(entry.conflict){conflicts++;excluded++;return;}try{
     var keys=JSON.parse(String(r[15]||'')),answers=JSON.parse(String(r[10]||'')),seen=Object.create(null),score=0;
     if(!Array.isArray(keys)||keys.length<1||keys.length>10||!answers||typeof answers!=='object'||Array.isArray(answers)||!cneValidScoreNumber1_(r[11])||Number(r[12])!==keys.length||cneValidPostTestPercentage1_(r)===null)throw Error('Invalid submission');
-    var clean=keys.map(function(q){var qid=String(q&&q.id||''),key=String(q&&q.correctOption||'').trim().toUpperCase(),answer=Object.prototype.hasOwnProperty.call(answers,qid)?String(answers[qid]||'').trim().toUpperCase():'';if(!qid||seen[qid]||!/^[ABCD]$/.test(key)||!/^[ABCD]$/.test(answer))throw Error('Invalid answer');seen[qid]=true;if(answer===key)score++;return {id:qid,key:key,answer:answer};});
+    var clean=keys.map(function(q){
+      var qid=String(q&&q.id||''),f=cnePostFormat111_(q&&q.responseFormat),opts={};
+      if(!qid||seen[qid]||!Array.isArray(q.optionKeys)||q.optionKeys.length<4||q.optionKeys.length>6||
+          new Set(q.optionKeys).size!==q.optionKeys.length||q.optionKeys.some(function(k){return typeof k!=='string'||! /^[A-F]$/.test(k);})||
+          ['A','B','C','D'].some(function(k){return q.optionKeys.indexOf(k)<0;}))throw Error('Invalid question snapshot');
+      q.optionKeys.forEach(function(k){opts[k]=k;});
+      var key=cnePostKey111_(q.correctOption,f,opts,false),raw=Object.prototype.hasOwnProperty.call(answers,qid)?String(answers[qid]||'').trim():'',answer=raw?cnePostKey111_(raw,f,opts,true):'';
+      if(!key||answer===null)throw Error('Invalid answer');
+      seen[qid]=true;if(answer===key)score++;
+      return {id:qid,key:key,answer:answer,format:f,optionKeys:Object.keys(opts).sort()};
+    });
     if(score!==Number(r[11])||Object.keys(answers).some(function(k){return !seen[k];}))throw Error('Score mismatch');
-    valid++;clean.forEach(function(q){var bucket=JSON.stringify([q.id,q.key]);if(!items[bucket]){items[bucket]={questionId:q.id,correctOption:q.key,responses:0,correct:0,counts:{A:0,B:0,C:0,D:0}};order.push(bucket);}var item=items[bucket];item.responses++;item.counts[q.answer]++;if(q.answer===q.key)item.correct++;});
+    valid++;clean.forEach(function(q){var bucket=JSON.stringify([q.id,q.key,q.format,q.optionKeys]);if(!items[bucket]){items[bucket]={questionId:q.id,correctOption:q.key,responseFormat:q.format,optionKeys:q.optionKeys,responses:0,correct:0,counts:{A:0,B:0,C:0,D:0,E:0,F:0}};order.push(bucket);}var item=items[bucket];item.responses++;if(q.answer)q.answer.split(',').forEach(function(k){item.counts[k]++;});if(q.answer===q.key)item.correct++;});
   }catch(e){excluded++;}});
   return {validSubmissions:valid,excludedSubmissions:excluded,duplicateRows:duplicates,conflictingIdentities:conflicts,items:order.map(function(k){var x=items[k];x.incorrect=x.responses-x.correct;x.correctPercentage=Math.round(x.correct*1000/x.responses)/10;return x;})};
 }
@@ -4425,7 +4458,7 @@ function cneGetPostTestAnalysis2_(cneId){
   var result=cnePostTestAnalysis2_(cneParticipantRows_(cneId));
   // Historical JSON contains IDs and correct keys, not full question text. Label only matching locked stored rows.
   if(result.items.length){var sheet=getQuestionsSheet(),cols=getQuestionColIndexes(sheet),rows=cneQuestionRowsByCne_(sheet,cols.cneId,cneId).rows;
-    result.items.forEach(function(item){var matches=rows.filter(function(r){return String(r[cols.qId]||'')===item.questionId&&String(r[cols.correctOption]||'').toUpperCase()===item.correctOption&&String(r[cols.isLocked]||'').toUpperCase()==='YES';});if(matches.length===1)item.question=String(matches[0][cols.question]||'');});}
+    result.items.forEach(function(item){var matches=rows.filter(function(r){return String(r[cols.qId]||'')===item.questionId&&cnePostKey111_(r[cols.correctOption],r[cols.responseFormat],cnePostOptions111_(r,cols),false)===item.correctOption&&cnePostFormat111_(r[cols.responseFormat])===item.responseFormat&&String(r[cols.isLocked]||'').toUpperCase()==='YES';});if(matches.length===1)item.question=String(matches[0][cols.question]||'');});}
   return {success:true,data:result};
 }
 
@@ -4444,18 +4477,14 @@ function cneQuestionReviewData_(cneId,data,cols,isLocked) {
       if (qStatus !== 'INACTIVE' && qStatus !== 'REPLACED' && isValidQuestion) {
         qStatus = 'ACTIVE';
         activeCount++;
-        if (isFin) finalizedCount++;
+        if (isFin&&cnePostRowValid111_(data[r],cols)) finalizedCount++;
       }
       questions.push({
         id: String(data[r][cols.qId] || ''),
         question: String(data[r][cols.question] || ''),
-        options: {
-          A: String(data[r][cols.optA] || ''),
-          B: String(data[r][cols.optB] || ''),
-          C: String(data[r][cols.optC] || ''),
-          D: String(data[r][cols.optD] || '')
-        },
-        correctOption: String(data[r][cols.correctOption] || 'A'),
+        options:cnePostOptions111_(data[r],cols),
+        responseFormat:cnePostFormat111_(data[r][cols.responseFormat]),
+        correctOption: String(data[r][cols.correctOption] || ''),
         explanation: String(data[r][cols.explanation] || ''),
         authoritativeSource: authSrc,
         status: qStatus,

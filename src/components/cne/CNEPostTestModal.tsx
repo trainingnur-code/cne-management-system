@@ -413,9 +413,9 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
     }
   };
 
-  const handleSelectOption = (questionId: string, optionKey: string) => {
+  const handleSelectOption = (questionId: string, optionKey: string, multiple=false) => {
     if (submittingRef.current || isSubmitting || submissionResult) return;
-    setAnswers((prev) => ({ ...prev, [questionId]: optionKey }));
+    setAnswers(prev=>{const next={...prev};const selected=(prev[questionId]||'').split(',').filter(Boolean);const value=multiple?(selected.includes(optionKey)?selected.filter(k=>k!==optionKey):[...selected,optionKey]).sort().join(','):optionKey;if(value)next[questionId]=value;else delete next[questionId];return next;});
   };
 
   /** Reconcile an uncertain response without submitting answers twice. */
@@ -941,7 +941,8 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
               </section>
               <div className="grid grid-cols-1 gap-4 items-start">
                 {questions.map((q, idx) => {
-                  const selectedOption = answers[q.id];
+                  const selectedOption = answers[q.id]||'';
+                  const multiple=q.responseFormat==='MULTI_SELECT';
                   return (
                     <div id={`post-test-question-${idx}`} key={q.id || idx} className="scroll-mt-4 min-w-0 p-3 sm:p-4 rounded-xl border border-slate-200 bg-white shadow-xs space-y-3">
                       <div className="flex items-start gap-2.5">
@@ -951,8 +952,9 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
 
                       {q.questionType==='IMAGE' && <div className="sm:pl-8"><CNEQuestionImage cneId={resolvedCneId} questionId={q.id} imageFileId={q.imageFileId} qrToken={qrToken} participantVerificationToken={participantVerificationToken} onAvailabilityChange={ready=>setImagesReady(prev=>prev[q.id]===ready?prev:{...prev,[q.id]:ready})} /></div>}
                       <div className="space-y-2 sm:pl-8">
-                        {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
-                          const isSelected = selectedOption === optKey;
+                        {multiple&&<p className="text-sm font-medium text-slate-600">Select all that apply.</p>}
+                        {(['A', 'B', 'C', 'D', 'E', 'F'] as const).filter(k=>Boolean(String(q.options[k]||'').trim())).map((optKey) => {
+                          const isSelected = selectedOption.split(',').includes(optKey);
                           return (
                             <label
                               key={optKey}
@@ -963,10 +965,10 @@ export const CNEPostTestModal: React.FC<CNEPostTestModalProps> = ({
                               }`}
                             >
                               <input
-                                type="radio"
+                                type={multiple?'checkbox':'radio'}
                                 name={`q_${q.id}`}
                                 checked={isSelected}
-                                onChange={() => handleSelectOption(q.id, optKey)}
+                                onChange={() => handleSelectOption(q.id, optKey,multiple)}
                                 disabled={isSubmitting}
                                 className="accent-teal-700 focus:ring-teal-500"
                               />

@@ -230,7 +230,7 @@ function postTestRecoveredResult_(cneId, participantId, participantType, existin
   try {savedQuestionSet=JSON.parse(saved.questionsJson||'[]');} catch(e){savedQuestionSet=[];}
   if(!Array.isArray(savedQuestionSet) || savedQuestionSet.length!==snapshot.answerKeys.length ||
     savedQuestionSet.some(function(q,i){return String(q.id)!==String(snapshot.answerKeys[i].id) ||
-      String(q.correctOption)!==String(snapshot.answerKeys[i].correctOption);})) {
+      cnePostFormat111_(q.responseFormat)!==cnePostFormat111_(snapshot.answerKeys[i].responseFormat)||(!Array.isArray(q.optionKeys)||JSON.stringify(q.optionKeys)!==JSON.stringify(Object.keys(snapshot.answerKeys[i].options||{})))||cnePostKey111_(q.correctOption,q.responseFormat,snapshot.answerKeys[i].options,false)!==snapshot.answerKeys[i].correctOption;})) {
     return {success:false,errorCode:'POST_TEST_REVIEW_UNAVAILABLE',message:'Question snapshot mismatch. Saved score was not changed.'};
   }
   var reconstructed = scorePostTestAnswers_(snapshot.answerKeys, storedAnswers);
@@ -959,7 +959,7 @@ function handleSubmitPostTest(params, session) {
   if (!participantId) return { success: false, message: 'Verified participant identity is required.' };
 
   var answers = params.answers;
-  if (!answers || typeof answers !== 'object') return { success: false, message: 'Answers object is required.' };
+  if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return { success: false, message: 'Answers object is required.' };
 
   var record = getCNEScheduleRecord(cneId);
   if (!record) return { success: false, errorCode: 'CNE_NOT_FOUND', message: 'CNE record not found.' };
@@ -1070,6 +1070,10 @@ function handleSubmitPostTest(params, session) {
       scored = scorePostTestAnswers_(snapshot.answerKeys, answers);
     }
 
+    // Reject malformed or stale answer payloads before any participant write.
+    var normalizedAnswers=Object.create(null),badAnswer=Object.keys(answers).some(function(id){var item=snapshot.answerKeys.find(function(q){return q.id===id;});if(!item||typeof answers[id]!=='string')return true;var raw=answers[id].trim();if(!raw)return false;var key=cnePostKey111_(raw,item.responseFormat,item.options,true);if(key===null)return true;normalizedAnswers[id]=key;return false;});
+    if(badAnswer)return {success:false,errorCode:'INVALID_ANSWER',message:'An answer is invalid or the question set changed. Reload the Post-Test before submitting.'};
+    answers=normalizedAnswers;
     logPerf('QR submit [locked question preparation]',stageStart);
     stageStart=Date.now();
     // One participant-row write persists attendance, individual answers and score.
@@ -3789,9 +3793,7 @@ function cneQuizIsClinicallyApproved_(q){return cneQuestionBankClinicallyApprove
  * only additional Quiz metadata. The canonical Correct Answer supplies the
  * exact answer key and, for ORDERED_RESPONSE, the ordered subset of A-F.
  * No response metadata tab, immutable question snapshot, or column-index
- * assumptions are needed. Optional blank format means legacy SINGLE_SELECT;
- * known multi/ordered source formats without explicit classification are
- * excluded rather than silently treated as singles.
+ * assumptions are needed. Explicit response format is required for all bank rows.
  */
 function cneQuizTokens_(value){
   var x=String(value||'').toUpperCase().trim();
@@ -3806,8 +3808,8 @@ function cneQuizValidate_(q,detail){
   var d=detail||{},rawFormat=cneQuizCell_(d.format!==undefined?d.format:q.responseFormat),
       f=cneQuizFormat_(rawFormat),scoring=cneQuizCell_(d.scoring!==undefined?d.scoring:q.scoringMethod).toUpperCase(),
       answers=cneQuizTokens_(q.correctOption),o=q.options||{};
-  // Never silently interpret an unclassified SATA/sequence source as Single Select.
-  if(!rawFormat&&/(MULTIPLE[_ -]?RESPONSE|MULTIPLE[_ -]?ANSWERS?|SELECT[_ -]?ALL|SATA|MULTI[._ -]?SELECT|ORDERED[_ -]?RESPONSE|SEQUENCING)/i.test(q.originalQuestionFormat||''))
+  // V1.0.10 requires an explicit response format for every bank item.
+  if(!rawFormat)
     return fail('Response Format is required for this source item');
   if(CNE_QUIZ_FORMATS_.indexOf(f)<0)return fail('Unsupported response format');
   if(scoring&&scoring!=='EXACT_MATCH')return fail('Only EXACT_MATCH scoring is active');
@@ -4071,7 +4073,9 @@ function cneQuizAttemptPayload_(a){
     status:cneQuizCell_(a.row[6]),startedAt:String(a.row[7]||'')};
 }
 function cneQuizUnitSummary_(){
-  var key='cne_quiz_unit_summary_v3',cache=null,cached=null;
+  // Include the configured source ID before consulting the existing summary cache;
+  // no spreadsheet is opened on a cache hit and answer keys remain live.
+  var key='cne_quiz_unit_summary_v4_'+getQuestionBankSpreadsheetId_(),cache=null,cached=null;
   try{cache=CacheService.getScriptCache();cached=cache.get(key);if(cached)return JSON.parse(cached);}catch(e){}
   var pool=cneQuizApprovedPool_();if(!pool.success)return pool;
   var units=Object.create(null),images=0,formatCounts={SINGLE_SELECT:0,MULTI_SELECT:0,ORDERED_RESPONSE:0};
@@ -4773,7 +4777,7 @@ function cneQuestionReviewContent109_(fields){
 }
 function cneQuestionReviewRecord109_(sheet,id){
   if(!sheet||!id||id.length>150)return null;
-  var names=CNE_SHEET_HEADERS.Question_Index,m=cneHeaderLayout_(sheet,names),hits=findExactRowsInColumn_(sheet,m.positions[0],id,2);
+  var names=CNE_SHEET_HEADERS.Question_Index,m=cneHeaderLayout_(sheet,names);if(!cneHybridBankFields_(sheet,m.headerRow).success)return null;var hits=findExactRowsInColumn_(sheet,m.positions[0],id,2);
   if(hits.length!==1)return null;
   var row=cneReadHeaderRows_(sheet,names,hits[0],1,m)[0],fields={};
   names.forEach(function(n,i){var v=row[i];fields[n]=v instanceof Date?v.toISOString():String(v==null?'':v);});
@@ -4823,8 +4827,7 @@ function cneQuestionFeedbackReview109_(p,session){
     var response=String(p.response||'').trim(),resolve=p.resolve===true;
     if(response.length>4000||(resolve&&!response))return cneQuizResponseError_('INVALID_INPUT','Enter an administrator response to resolve feedback.');
     var actor=normalizeEmpId(session.employeeId),now=new Date(),revisionId='REV-'+Utilities.getUuid();
-    // Preserve all classification/source fields and advance only the system timestamp.
-    next.Updated_At=now.toISOString();changes.Updated_At=now;
+    // Preserve all classification fields. Revision time is stored in Audit_Log only.
     var detail=JSON.stringify({revisionId:revisionId,questionId:questionId,feedbackId:id,before:cneQuestionReviewContent109_(rec.fields),after:cneQuestionReviewContent109_(next)});
     if(detail.length>45000)return cneQuizResponseError_('INVALID_INPUT','Revision is too large to archive safely in the existing Audit Log. No changes saved.');
     // Strict write-ahead archive. If archival fails, the bank is not changed.
@@ -4834,9 +4837,9 @@ function cneQuestionFeedbackReview109_(p,session){
     if(String(proof[3])!==detail)return cneQuizResponseError_('SAVE_UNCERTAIN','Could not confirm revision archive. Bank was not changed.');
     // Serialize administrator writes; do not inspect or modify quiz attempts.
     try{cneUpdateHeaderFields_(bank,rec.rowNum,changes,rec.layout);SpreadsheetApp.flush();}
-    finally{_executionQuizApprovedPool_=null;_executionQuizScopedPools_=Object.create(null);try{CacheService.getScriptCache().remove('cne_quiz_unit_summary_v3');}catch(ignore){}}
+    finally{_executionQuizApprovedPool_=null;_executionQuizScopedPools_=Object.create(null);try{CacheService.getScriptCache().remove('cne_quiz_unit_summary_v4_'+getQuestionBankSpreadsheetId_());}catch(ignore){}}
     var saved=cneQuestionReviewRecord109_(bank,questionId);
-    if(!saved||Object.keys(changes).some(function(k){return k!=='Updated_At'&&String(saved.fields[k])!==String(next[k])&&String(saved.fields[k])!==String(changes[k]);}))return cneQuizResponseError_('SAVE_UNCERTAIN','Question save could not be confirmed. Reload the current question before retrying.');
+    if(!saved||Object.keys(changes).some(function(k){return String(saved.fields[k])!==String(next[k])&&String(saved.fields[k])!==String(changes[k]);}))return cneQuizResponseError_('SAVE_UNCERTAIN','Question save could not be confirmed. Reload the current question before retrying.');
     var warning='';try{cneUpdateHeaderFields_(audit,auditRow,{'Status':'SUCCESS'},am);SpreadsheetApp.flush();}catch(e){warning='Correction saved; revision archive remains PREPARED. ';}
     var reviewSaved=false;
     if(resolve){try{cneUpdateHeaderFields_(feedback,matches[0],{'Status':'Resolved','Admin_Response':sanitizeCellInput(response),'Reviewed_By':actor,'Reviewed_At':now},fm);SpreadsheetApp.flush();reviewSaved=true;}catch(e){warning+='Correction saved; feedback resolution could not be confirmed. Refresh and use Save review only.';}}

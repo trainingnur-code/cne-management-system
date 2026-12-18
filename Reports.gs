@@ -285,12 +285,12 @@ function cneReportApplicableTests_(sheet,selected,quality) {
   var result=Object.create(null);if(!sheet)throw new Error('MISSING_SHEET: Post_Test_Questions');if(sheet.getLastRow()<2)return result;
   // Verify a stored applicable question set (5–10 distinct active finalized questions).
   // Read the minimal question metadata and answer option for structural validity; never return answer keys or retrieve Drive images.
-  var names=['CNE_ID','Question_ID','Question_Text','Is_Finalized','Status','Question_Type','Option_A','Option_B','Option_C','Option_D','Correct_Option','Image_Drive_File_ID'];
+  var names=['CNE_ID','Question_ID','Question_Text','Is_Finalized','Status','Question_Type','Option_A','Option_B','Option_C','Option_D','Correct_Option','Image_Drive_File_ID','Option_E','Option_F','Response_Format'];
   var rows=cneReadNamedColumns_(sheet,names,2,sheet.getLastRow()-1), counts=Object.create(null), seen=Object.create(null), invalid=Object.create(null);
   rows.forEach(function(r){var id=String(r[0]||'').trim().toUpperCase(),qid=String(r[1]||'').trim(),status=String(r[4]||'ACTIVE').trim().toUpperCase(),type=String(r[5]||'').trim().toUpperCase();
     if(!selected[id]||selected[id].status!=='Completed'||String(r[3]||'').trim().toUpperCase()!=='YES'||status==='INACTIVE'||status==='REPLACED')return;
     // Historical applicability is based on valid stored metadata, not live Drive accessibility.
-    if(status!=='ACTIVE'||!qid||!String(r[2]||'').trim()||(type!=='TEXT'&&(type!=='IMAGE'||!cneQuestionImageFileId_(r[11])))||!r.slice(6,10).every(function(v){return !!String(v||'').trim();})||!/^[ABCD]$/.test(String(r[10]||'').trim().toUpperCase())){invalid[id]=true;return;}
+    if(status!=='ACTIVE'||!qid||!String(r[2]||'').trim()||(type!=='TEXT'&&(type!=='IMAGE'||!cneQuestionImageFileId_(r[11])))||!cnePostValid111_(r[14],{A:r[6],B:r[7],C:r[8],D:r[9],E:r[12],F:r[13]},r[10])){invalid[id]=true;return;}
     var pair=JSON.stringify([id,qid]);if(seen[pair]){invalid[id]=true;return;}seen[pair]=true;counts[id]=(counts[id]||0)+1;
   });
   Object.keys(counts).forEach(function(k){if(!invalid[k]&&counts[k]>=5&&counts[k]<=10)result[k]=true;else invalid[k]=true;});Object.keys(invalid).forEach(function(id){if(selected[id])selected[id].unverifiedPostTest=true;});if(quality)quality.unverifiedPostTestSessions=Object.keys(invalid).length;return result;

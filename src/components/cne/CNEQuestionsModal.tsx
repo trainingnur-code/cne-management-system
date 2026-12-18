@@ -50,13 +50,16 @@ const isActiveQuestion = (q: CNEQuestion) => normalizeQuestionStatus(q.status) =
 
 const isQuestionComplete = (q: CNEQuestion) => {
   const options = q.options || ({} as CNEQuestion['options']);
+  const keys=String(q.correctOption||'').trim().toUpperCase().split(/\s*,\s*/);
+  const present=(['A','B','C','D','E','F'] as const).filter(k=>String(options[k]||'').trim());
+  const validKey=(q.responseFormat==='SINGLE_SELECT'||q.responseFormat==='MULTI_SELECT')&&keys.every(k=>present.includes(k as typeof present[number]))&&new Set(keys).size===keys.length&&new Set(present.map(k=>String(options[k]).trim().toLowerCase())).size===present.length&&(q.responseFormat==='MULTI_SELECT'?keys.length>=2&&keys.length<present.length:keys.length===1);
   return Boolean(
     String(q.question || '').trim().length >= 8 &&
     String(options.A || '').trim() &&
     String(options.B || '').trim() &&
     String(options.C || '').trim() &&
     String(options.D || '').trim() &&
-    ['A', 'B', 'C', 'D'].includes(String(q.correctOption || '').trim().toUpperCase()) &&
+    validKey &&
     String(q.explanation || '').trim().length >= 5 &&
     // Educator-authored manual questions can be saved without a citation; AI/bank questions retain source provenance.
     (String(q.id || '').startsWith('q_manual_') || String(q.authoritativeSource || '').trim().length >= 3) &&
@@ -118,6 +121,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [editingIndex, activeView, questions.length]);
+  const [bankFormat,setBankFormat]=useState<'ALL'|'SINGLE_SELECT'|'MULTI_SELECT'>('ALL');
   const [bankMatches, setBankMatches] = useState<CNEReferenceBankItem[]>([]);
   const [bankLoading, setBankLoading] = useState(false);
   const [bankSearched, setBankSearched] = useState(false);
@@ -236,7 +240,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
   }, [cneId]);
 
   const editableQuestionFingerprint = (q: CNEQuestion): string => JSON.stringify({
-    question: q.question, options: q.options, correctOption: q.correctOption,
+    question: q.question, options: q.options, correctOption: q.correctOption,responseFormat:q.responseFormat,
     explanation: q.explanation, authoritativeSource: q.authoritativeSource,
     status: normalizeQuestionStatus(q.status), isFinalized: Boolean(q.isFinalized),
     questionType:q.questionType||'',imageFileId:q.imageFileId||''
@@ -430,13 +434,13 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     if (!bankSearched && !bankLoading) void searchBank();
   };
 
-  const searchBank = async (searchOverride?: string) => {
+  const searchBank = async (searchOverride?: string, format=bankFormat) => {
     if (!canModify || isGenerating || isSaving) return;
     const id = ++bankRequestRef.current;
     const target = cneId;
     setBankLoading(true);setBankError(null);
     try {
-      const res=await ApiService.searchCNEReferenceQuestions(target, searchOverride !== undefined ? searchOverride : bankSearchOverride);
+      const res=await ApiService.searchCNEReferenceQuestions(target, searchOverride !== undefined ? searchOverride : bankSearchOverride,format);
       if(id!==bankRequestRef.current || target!==currentCneIdRef.current)return;
       if(!res.success){setBankError(res.message || 'Question Bank search unavailable.');setBankMatches([]);setBankClinicalSearch(null);}
       else {setBankMatches((res.data || []).slice(0, 20));setBankClinicalSearch(res.clinicalSearch || null);setBankSearched(true);setEditingBankConcept(false);}
@@ -692,7 +696,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     const newQ: CNEQuestion = {
       id: `q_manual_${Date.now()}_${versionSequenceRef.current++}`,
       question: '',
-      options: { A: '', B: '', C: '', D: '' },
+      options: { A: '', B: '', C: '', D: '', E:'', F:'' },
+      responseFormat:'SINGLE_SELECT',
       correctOption: 'A',
       explanation: '',
       authoritativeSource: '',
@@ -742,7 +747,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     finally{setUploadingImageId(null);}
   };
 
-  const handleOptionChange = (idx: number, optKey: 'A' | 'B' | 'C' | 'D', value: string) => {
+  const handleOptionChange = (idx: number, optKey: 'A' | 'B' | 'C' | 'D' | 'E' | 'F', value: string) => {
     if (!canModify) return;
     const target = questions[idx];
     if (!target) return;
@@ -791,7 +796,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
     if (!target || !isActiveQuestion(target)) return;
     if(!target.isFinalized && questions.filter(q=>isActiveQuestion(q)&&q.isFinalized).length>=10){error('A Post-Test can contain at most 10 finalized questions.');return;}
     if (!target.isFinalized && !isQuestionComplete(target)) {
-      error('Complete the question, all four options, and clinical rationale before marking it Finalized.');
+      error('Complete the question, options A–D, any additional options, a valid answer key, and clinical rationale before marking it Finalized.');
       return;
     }
     setQuestions((prev) => {
@@ -1002,18 +1007,19 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
               <button type="submit" disabled={bankLoading || !!importingBankId || !canModify} className="self-end px-3 py-2 bg-indigo-700 text-white rounded-md font-semibold disabled:opacity-40">Search concept</button>
               {bankSearchOverride && <button type="button" onClick={() => {setBankSearchOverride('');setBankClinicalSearch(null);setBankSearched(false);setBankMatches([]);void searchBank('');}} disabled={bankLoading} className="self-end px-2 py-2 underline text-indigo-800">Use CNE topic</button>}
             </form>}
+            <label className="block text-sm font-semibold">Response format <select aria-label="Question Bank response format" value={bankFormat} disabled={bankLoading||!!importingBankId} onChange={e=>{const format=e.target.value as typeof bankFormat;setBankFormat(format);setBankMatches([]);void searchBank(undefined,format);}} className="ml-2 rounded border px-2 py-2"><option value="ALL">All supported formats</option><option value="SINGLE_SELECT">Single Select</option><option value="MULTI_SELECT">Multiple Select</option></select></label>
             {bankLoading && <div role="status" className="flex items-center gap-2 text-indigo-800"><Loader2 className="w-4 h-4 animate-spin" /> Searching clinically relevant Question Bank entries…</div>}
             {bankError && <div role="alert" className="text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">{bankError} Reopen Question Bank to retry the search.</div>}
             {!bankLoading && !bankError && bankSearched && !bankMatches.length && <div role="status" className="rounded-lg border border-slate-200 bg-white p-3 space-y-1">
               <div className="font-bold text-slate-800">{bankClinicalSearch?.requiresClarification ? 'Clarify the clinical topic to search' : 'No clinically relevant Question Bank questions found'}</div>
               <p className="text-slate-600">{bankClinicalSearch?.requiresClarification ? 'Use Edit concept to enter a specific disease, procedure, nursing practice or an expanded abbreviation.' : 'No indexed textbook MCQs matched the clinical concept. Unrelated care/patient questions have been excluded. You can use AI Question Generation or Add Manual Question under My Questions.'}</p>
             </div>}
-            {bankMatches.map(q => {
+            {bankMatches.filter(q=>q.responseFormat==='SINGLE_SELECT'||q.responseFormat==='MULTI_SELECT').map(q => {
               const sourceId = 'q_bank_' + q.questionId.replace(/[^a-zA-Z0-9_-]/g, '_');
               const alreadyImported = questions.some(item => item.id === sourceId || String(item.id || '').startsWith(sourceId + '__v'));
               return <div key={q.questionId} className="border border-indigo-100 bg-white rounded-xl p-4 space-y-3 shadow-xs">
                 <div className="font-semibold text-slate-900 text-sm">{q.question}</div>
-                <span className="text-[10px] font-bold uppercase rounded bg-indigo-50 px-2 py-1">{q.questionType} · {q.responseFormat||'SINGLE_SELECT'}</span>
+                <span className="text-[10px] font-bold uppercase rounded bg-indigo-50 px-2 py-1">{q.questionType} · {q.responseFormat}</span>
                 {q.questionType==='IMAGE' && <div className="space-y-1">
                   <button type="button" className="text-indigo-700 font-semibold underline" onClick={()=>setBankImagePreviewIds(prev=>{const next=new Set(prev);next.has(q.questionId)?next.delete(q.questionId):next.add(q.questionId);return next;})}>{bankImagePreviewIds.has(q.questionId)?'Hide image':'Preview clinical image'}</button>
                   {bankImagePreviewIds.has(q.questionId)&& <CNEQuestionImage cneId={cneId} sourceQuestionId={q.questionId} imageFileId={q.imageFileId} />}
@@ -1029,7 +1035,7 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                     {importingBankId === q.questionId ? 'Importing…' : 'Import as Draft'}
                   </button>
                 )}
-                {!q.canImport && <span className="ml-2 text-amber-700">{q.responseFormat&&q.responseFormat!=='SINGLE_SELECT'?'This format is supported in standalone Quiz only; CNE-class post-test import currently requires single-select.':'Not available for CNE-class import. Review question validity and format.'}</span>}
+                {!q.canImport && <span className="ml-2 text-amber-700">Not available for CNE-class import. Review clinical approval, answer key, options and image readiness.</span>}
               </div>;
             })}
           </div>
@@ -1241,11 +1247,12 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
 
                           {q.questionType==='IMAGE' && q.imageFileId && <CNEQuestionImage cneId={cneId} questionId={persistedQuestionIdsRef.current.has(q.id)?q.id:undefined} imageFileId={q.imageFileId} localPreview={localImagePreviews[q.imageFileId]} compact />}
                           <div className="grid grid-cols-1 gap-2">
-                            {(['A', 'B', 'C', 'D'] as const).map((optKey) => (
+                            {(['A', 'B', 'C', 'D', 'E', 'F'] as const).map((optKey) => (
                               <div key={optKey} className="flex items-center gap-2">
                                 <span className="font-bold text-slate-700 w-4">{optKey}:</span>
                                 <textarea rows={2} aria-label={`Option ${optKey}`}
-                                  value={q.options[optKey]}
+                                  value={q.options[optKey]||''}
+                                  placeholder={optKey==='E'||optKey==='F'?'Optional':undefined}
                                   onChange={(e) => handleOptionChange(idx, optKey, e.target.value)}
                                   className="flex-1 min-w-0 min-h-12 resize-y [field-sizing:content] p-2 bg-slate-50 border border-slate-300 rounded-lg text-base sm:text-sm"
                                 />
@@ -1253,16 +1260,17 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                             ))}
                           </div>
 
-                          <div className="flex items-center gap-3 pt-1">
-                            <label className="text-[11px] font-bold text-slate-700">Correct Option:</label>
-                            <div className="flex gap-2">
-                              {(['A', 'B', 'C', 'D'] as const).map((optKey) => (
+                          <label className="block text-sm font-semibold">Response format <select aria-label="Question response format" value={q.responseFormat||''} onChange={e=>handleUpdateQuestion(idx,{responseFormat:e.target.value as 'SINGLE_SELECT'|'MULTI_SELECT',correctOption:''})} className="ml-2 rounded border px-2 py-2"><option value="" disabled>Select response format</option><option value="SINGLE_SELECT">Single Select</option><option value="MULTI_SELECT">Multiple Select</option></select></label>
+                          <div className="flex flex-wrap items-center gap-3 pt-1">
+                            <label className="text-[11px] font-bold text-slate-700">Correct Option(s):</label>
+                            <div className="flex flex-wrap gap-2">
+                              {(['A', 'B', 'C', 'D', 'E', 'F'] as const).filter(k=>Boolean(String(q.options[k]||'').trim())).map((optKey) => (
                                 <label key={optKey} className="flex items-center gap-1 cursor-pointer">
                                   <input
-                                    type="radio"
+                                    type={q.responseFormat==='MULTI_SELECT'?'checkbox':'radio'}
                                     name={`correct_${idx}`}
-                                    checked={q.correctOption === optKey}
-                                    onChange={() => handleUpdateQuestion(idx, { correctOption: optKey })}
+                                    checked={q.correctOption.split(',').map(k=>k.trim()).includes(optKey)}
+                                    onChange={()=>{const keys=q.correctOption.split(',').filter(Boolean);handleUpdateQuestion(idx,{correctOption:q.responseFormat==='MULTI_SELECT'?(keys.includes(optKey)?keys.filter(k=>k!==optKey):[...keys,optKey]).sort().join(','):optKey});}}
                                     className="text-purple-600 focus:ring-purple-500"
                                   />
                                   <span className="font-bold">{optKey}</span>
@@ -1300,8 +1308,8 @@ export const CNEQuestionsModal: React.FC<CNEQuestionsModalProps> = ({
                           
 
                           <div className="grid grid-cols-1 gap-1.5">
-                            {(['A', 'B', 'C', 'D'] as const).map((optKey) => {
-                              const isCorrect = q.correctOption === optKey;
+                            {(['A', 'B', 'C', 'D', 'E', 'F'] as const).filter(k=>Boolean(String(q.options[k]||'').trim())).map((optKey) => {
+                              const isCorrect = q.correctOption.split(',').map(k=>k.trim()).includes(optKey);
                               return (
                                 <div
                                   key={optKey}

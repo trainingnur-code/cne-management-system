@@ -5,7 +5,7 @@ import { formatEventTimestampIST } from '../../utils';
 import { QuizClinicalExplanation } from '../QuizClinicalExplanation';
 import { CNEQuestionImage } from './CNEQuestionImage';
 
-const LETTERS = ['A','B','C','D'] as const;
+const LETTERS = ['A','B','C','D','E','F'] as const;
 type Item = PostTestSubmissionResult['review'][number];
 type Filter = 'all' | 'correct' | 'incorrect' | 'unanswered';
 export function postTestReviewStatus(item: Item): Exclude<Filter, 'all'> {
@@ -18,8 +18,8 @@ export function postTestReviewCounts(review: Item[]) {
 }
 function explanationQuestion(item: Item): QuizQuestion {
   return {questionId:item.questionId, unit:'', topic:'', questionType:item.questionType || 'TEXT', question:item.question,
-    options:{A:item.options?.A||'', B:item.options?.B||'', C:item.options?.C||'', D:item.options?.D||'', E:'', F:''},
-    responseFormat:'SINGLE_SELECT', scoringMethod:'EXACT_MATCH', correctOption:item.correctAnswer, explanation:item.explanation};
+    options:{A:item.options?.A||'', B:item.options?.B||'', C:item.options?.C||'', D:item.options?.D||'', E:item.options?.E||'', F:item.options?.F||''},
+    responseFormat:item.responseFormat, scoringMethod:'EXACT_MATCH', correctOption:item.correctAnswer, explanation:item.explanation};
 }
 
 export function PostTestResults({result,topic,participantLabel,qrToken,participantVerificationToken}: {
@@ -66,7 +66,7 @@ export function PostTestResults({result,topic,participantLabel,qrToken,participa
         <div id={`post-test-review-${item.index}`} hidden={!open} className="space-y-3 border-t border-slate-100 p-3 sm:p-4">
           {openedImages.includes(item.key)&&item.questionType==='IMAGE'&&item.imageFileId&&<CNEQuestionImage cneId={result.cneId} questionId={item.questionId} imageFileId={item.imageFileId} qrToken={qrToken} participantVerificationToken={participantVerificationToken}/>}
           {item.questionType==='IMAGE'&&!item.imageFileId&&<p className="text-sm text-slate-600">Clinical image unavailable.</p>}
-          {item.options ? LETTERS.map(letter=>{const right=item.correctAnswer===letter,chosen=item.userAnswer===letter;return <div key={letter} className={`flex min-w-0 items-start gap-2 rounded-lg border p-3 text-sm sm:text-base ${right?'border-emerald-300 bg-emerald-50 text-emerald-900':chosen?'border-rose-300 bg-rose-50 text-rose-900':'border-slate-200 text-slate-700'}`}><strong>{letter}.</strong><div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]"><span className="whitespace-pre-wrap">{item.options?.[letter] || 'Option text unavailable'}</span>{(right||chosen)&&<span className="mt-1 block text-xs font-bold">{right?'Correct answer':''}{right&&chosen?' · ':''}{chosen?'Your answer':''}</span>}</div>{right?<CheckCircle2 className="h-5 w-5 shrink-0"/>:chosen?<XCircle className="h-5 w-5 shrink-0"/>:null}</div>}) : <p className="rounded-lg bg-slate-50 p-3 text-sm">Your answer: {item.userAnswer||'Unanswered'} · Correct answer: {item.correctAnswer} · Full option text unavailable.</p>}
+          {item.options ? LETTERS.filter(letter=>Boolean(item.options?.[letter])).map(letter=>{const right=item.correctAnswer.split(',').includes(letter),chosen=item.userAnswer.split(',').includes(letter);return <div key={letter} className={`flex min-w-0 items-start gap-2 rounded-lg border p-3 text-sm sm:text-base ${right?'border-emerald-300 bg-emerald-50 text-emerald-900':chosen?'border-rose-300 bg-rose-50 text-rose-900':'border-slate-200 text-slate-700'}`}><strong>{letter}.</strong><div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]"><span className="whitespace-pre-wrap">{item.options?.[letter] || 'Option text unavailable'}</span>{(right||chosen)&&<span className="mt-1 block text-xs font-bold">{right?'Correct answer':''}{right&&chosen?' · ':''}{chosen?'Your answer':''}</span>}</div>{right?<CheckCircle2 className="h-5 w-5 shrink-0"/>:chosen?<XCircle className="h-5 w-5 shrink-0"/>:null}</div>}) : <p className="rounded-lg bg-slate-50 p-3 text-sm">Your answer: {item.userAnswer||'Unanswered'} · Correct answer: {item.correctAnswer} · Full option text unavailable.</p>}
           {status==='unanswered'&&<p className="text-sm font-medium text-amber-800">You did not answer this question.</p>}
           <QuizClinicalExplanation question={explanationQuestion(item)}/>
         </div>

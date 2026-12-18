@@ -71,7 +71,8 @@ var _areaInchargeHeaderMeta = null;
 
 // Global Configuration & Sheet Resolution (Strict separation: Officers Roster requires DROPDOWN_SPREADSHEET_ID)
 function getSpreadsheet(type) {
-  var cacheKey = String(type || 'CNE').toUpperCase() === 'OFFICERS' ? 'OFFICERS' : 'CNE';
+  var requested = String(type || 'CNE').toUpperCase();
+  var cacheKey = requested === 'OFFICERS' ? 'OFFICERS' : requested === 'QUESTION_BANK' ? 'QUESTION_BANK' : 'CNE';
   if (_executionSpreadsheetCache && _executionSpreadsheetCache[cacheKey]) {
     return _executionSpreadsheetCache[cacheKey];
   }
@@ -89,6 +90,13 @@ function getSpreadsheet(type) {
     } catch (e) {
       throw new Error('Could not open Employee Master spreadsheet with DROPDOWN_SPREADSHEET_ID: ' + e.message);
     }
+  } else if (cacheKey === 'QUESTION_BANK') {
+    var bankId = getQuestionBankSpreadsheetId_(props);
+    try {
+      spreadsheet = SpreadsheetApp.openById(bankId);
+    } catch (e) {
+      throw new Error('QUESTION_BANK_UNAVAILABLE: Cannot open the configured Question Bank spreadsheet. Check QUESTION_BANK_SPREADSHEET_ID and Apps Script account access.');
+    }
   } else {
     var cneId = props.getProperty('CNE_SPREADSHEET_ID') || props.getProperty('SPREADSHEET_ID');
     if (!cneId || cneId.trim() === '') {
@@ -103,6 +111,23 @@ function getSpreadsheet(type) {
 
   _executionSpreadsheetCache[cacheKey] = spreadsheet;
   return spreadsheet;
+}
+
+// Cache only the resolved configuration within this execution; handleRequest
+// already resets this cache. Never substitute the operational database.
+function getQuestionBankSpreadsheetId_(props) {
+  if (_executionSpreadsheetCache.QUESTION_BANK_ID) return _executionSpreadsheetCache.QUESTION_BANK_ID;
+  var settings = (props || PropertiesService.getScriptProperties()).getProperties();
+  var id = String(settings.QUESTION_BANK_SPREADSHEET_ID || '').trim();
+  if (!id || !/^[A-Za-z0-9_-]{1,150}$/.test(id)) {
+    throw new Error('QUESTION_BANK_CONFIG: Set QUESTION_BANK_SPREADSHEET_ID to the spreadsheet ID (not the URL or tab gid) in Script Properties.');
+  }
+  var otherIds = [settings.CNE_SPREADSHEET_ID || settings.SPREADSHEET_ID, settings.DROPDOWN_SPREADSHEET_ID, settings.CNE_STAFF_COUNT_SPREADSHEET_ID];
+  if (otherIds.some(function(other){return String(other || '').trim() === id;})) {
+    throw new Error('QUESTION_BANK_CONFIG: QUESTION_BANK_SPREADSHEET_ID must identify a separate spreadsheet, not another configured database.');
+  }
+  _executionSpreadsheetCache.QUESTION_BANK_ID = id;
+  return id;
 }
 
 function getCNESpreadsheet() {
@@ -702,12 +727,14 @@ function getPostTestAnswerSnapshot_(cneId) {
     var isFin = String(row[cols.isFinalized] || 'NO').toUpperCase() === 'YES';
     var qStatus = String(row[cols.status] || 'ACTIVE').trim().toUpperCase();
     if (qCne === target && isFin && qStatus !== 'INACTIVE' && qStatus !== 'REPLACED' && qStatus !== 'INCOMPLETE') {
+      if(!cnePostRowValid111_(row,cols)||!String(row[cols.qId]||'').trim()||!String(row[cols.question]||'').trim()||['TEXT','IMAGE'].indexOf(String(row[cols.questionType]||'').trim().toUpperCase())<0||answerKeys.some(function(q){return q.id===String(row[cols.qId]||'');}))return {qSheet:qSheet,cols:cols,answerKeys:[],questionRowsToLock:[]};
       answerKeys.push({
         id: String(row[cols.qId] || ''),
         question: String(row[cols.question] || ''),
-        correctOption: String(row[cols.correctOption] || 'A').toUpperCase(),
+        correctOption:cnePostKey111_(row[cols.correctOption],row[cols.responseFormat],cnePostOptions111_(row,cols),false),
+        responseFormat:cnePostFormat111_(row[cols.responseFormat]),
         explanation: String(row[cols.explanation] || ''),
-        options: {A:String(row[cols.optA]||''), B:String(row[cols.optB]||''), C:String(row[cols.optC]||''), D:String(row[cols.optD]||'')},
+        options:cnePostOptions111_(row,cols),
         questionType: String(row[cols.questionType]||'').trim().toUpperCase()==='IMAGE'?'IMAGE':'TEXT',
         imageFileId: String(row[cols.questionType]||'').trim().toUpperCase()==='IMAGE'?String(row[cols.imageFileId]||'').trim():''
       });
@@ -723,13 +750,16 @@ function scorePostTestAnswers_(answerKeys, answers) {
   for (var i = 0; i < answerKeys.length; i++) {
     var item = answerKeys[i];
     var submittedAns = String((answers || {})[item.id] || '').trim().toUpperCase();
-    var isCorrect = submittedAns === item.correctOption;
+    var format=cnePostFormat111_(item.responseFormat),key=cnePostKey111_(item.correctOption,format,item.options,false),normalized=cnePostKey111_(submittedAns,format,item.options,true);
+    var isCorrect=key!==null&&normalized===key;
+    if(normalized!==null)submittedAns=normalized;
     if (isCorrect) score++;
     detailedReview.push({
       questionId: item.id,
       question: item.question,
       userAnswer: submittedAns,
-      correctAnswer: item.correctOption,
+      correctAnswer: key||item.correctOption,
+      responseFormat:format,
       isCorrect: isCorrect,
       explanation: item.explanation,
       options: item.options,
